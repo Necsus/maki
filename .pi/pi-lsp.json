@@ -1,0 +1,6 @@
+{
+  "gopls": {
+    "command": ["/Users/necsus/Library/Application Support/Zed/languages/gopls/gopls_0.25.0_go_1.27.2"],
+    "extensions": [".go"]
+  }
+}
