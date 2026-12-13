@@ -39,8 +39,9 @@ type event struct {
 	Code     string   `json:"code"`
 	Error    *Failure `json:"error"`
 	Response struct {
-		Status string   `json:"status"`
-		Error  *Failure `json:"error"`
+		Status string          `json:"status"`
+		Error  *Failure        `json:"error"`
+		Usage  json.RawMessage `json:"usage"`
 	} `json:"response"`
 }
 
@@ -84,9 +85,34 @@ func readEvent(ctx context.Context, scanner *bufio.Scanner) (event, error) {
 	return event{}, errors.New("flux interrompu avant confirmation")
 }
 
+// Les statistiques facultatives ne conditionnent pas la validité du texte.
+func readUsage(raw json.RawMessage) agent.Usage {
+	var u struct {
+		Input   *int `json:"input_tokens"`
+		Output  *int `json:"output_tokens"`
+		Details struct {
+			Cached *int `json:"cached_tokens"`
+		} `json:"input_tokens_details"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &u) != nil {
+		return agent.Usage{}
+	}
+	if u.Input != nil && *u.Input < 0 {
+		u.Input = nil
+	}
+	if u.Output != nil && *u.Output < 0 {
+		u.Output = nil
+	}
+	cached := u.Details.Cached
+	if cached != nil && (*cached < 0 || u.Input != nil && *cached > *u.Input) {
+		cached = nil
+	}
+	return agent.Usage{Input: u.Input, Output: u.Output, Cached: cached}
+}
+
 // ReadStream écrit les fragments sans attendre la fin. Seul response.completed
 // confirme le succès, même si le dernier fragment est déjà affiché.
-func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(string, ...any)) error {
+func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(string, ...any)) (agent.Usage, error) {
 	scanner := bufio.NewScanner(io.LimitReader(r, maxStream))
 	scanner.Buffer(make([]byte, 4096), maxEvent)
 	var written int
@@ -94,7 +120,7 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 	for {
 		e, err := readEvent(ctx, scanner)
 		if err != nil {
-			return err
+			return agent.Usage{}, err
 		}
 		// Les événements bruts peuvent contenir des métadonnées sensibles.
 		if trace != nil {
@@ -105,13 +131,13 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 			}
 		}
 		if e.Response.Error != nil {
-			return e.Response.Error
+			return agent.Usage{}, e.Response.Error
 		}
 		if e.Error != nil {
 			if e.Error.Code == "" {
 				e.Error.Code = e.Code
 			}
-			return e.Error
+			return agent.Usage{}, e.Error
 		}
 		switch e.Type {
 		case "response.output_text.delta":
@@ -119,29 +145,29 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 				continue
 			}
 			if written+len(e.Delta) > maxAnswer {
-				return errors.New("réponse trop volumineuse")
+				return agent.Usage{}, errors.New("réponse trop volumineuse")
 			}
 			n, err := io.WriteString(out, e.Delta)
 			if err != nil {
-				return err
+				return agent.Usage{}, err
 			}
 			if n != len(e.Delta) {
-				return io.ErrShortWrite
+				return agent.Usage{}, io.ErrShortWrite
 			}
 			written += n
 			hasText = hasText || strings.TrimSpace(e.Delta) != ""
 		case "response.failed", "error":
-			return &Failure{Code: e.Code}
+			return agent.Usage{}, &Failure{Code: e.Code}
 		case "response.incomplete":
-			return errors.New("réponse incomplète")
+			return agent.Usage{}, errors.New("réponse incomplète")
 		case "response.completed":
 			if e.Response.Status != "" && e.Response.Status != "completed" {
-				return errors.New("réponse incomplète")
+				return agent.Usage{}, errors.New("réponse incomplète")
 			}
 			if !hasText {
-				return errors.New("réponse vide")
+				return agent.Usage{}, errors.New("réponse vide")
 			}
-			return nil
+			return readUsage(e.Response.Usage), nil
 		}
 	}
 }

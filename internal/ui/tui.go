@@ -41,15 +41,18 @@ type tui struct {
 	width    int
 	height   int
 
-	exchanges []*exchange
-	history   string // rendu jusqu’à la dernière question incluse
-	turn      *turn
-	frame     int
-	quitting  bool
+	conversation *agent.Conversation
+	inspection   string
+	exchanges    []*exchange
+	history      string // rendu jusqu’à la dernière question incluse
+	turn         *turn
+	frame        int
+	quitting     bool
 }
 
 func newTUI(ctx context.Context, a *agent.Agent, provider, model string, color bool) *tui {
 	m := &tui{ctx: ctx, agent: a, styles: newPalette(color)}
+	m.conversation = initialContext(provider, true)
 	m.model = statusText(provider + " · " + model)
 	m.dir = launchDir()
 	m.viewport = viewport.New(0, 0)
@@ -184,6 +187,11 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case tea.KeyEsc:
 			if m.turn != nil {
 				m.turn.cancel()
+			} else if m.inspection != "" {
+				m.inspection = ""
+				m.reflow()
+				m.viewport.GotoBottom()
+				return m, nil
 			}
 		case tea.KeyEnter:
 			if m.turn == nil && !m.quitting {
@@ -221,12 +229,30 @@ func (m *tui) submit() tea.Cmd {
 		return tea.Quit
 	}
 	m.editor.Reset()
+	wasInspecting := m.inspection != ""
+	m.inspection = ""
+	if text := contextCommand(m.conversation, question); text != "" {
+		m.layout(false)
+		if strings.TrimSpace(question) == "/clear" {
+			m.exchanges = append(m.exchanges, &exchange{question: text})
+			m.reflow()
+			m.viewport.GotoBottom()
+		} else {
+			m.inspection = "Contexte · Échap pour revenir\n\n" + text
+			m.reflow()
+			m.viewport.GotoTop()
+		}
+		return nil
+	}
 	m.editor.Blur()
 	m.layout(false)
 	m.exchanges = append(m.exchanges, &exchange{question: terminalSafe(question)})
 	m.frame = 0
-	m.turn = startTurn(m.ctx, m.agent, question)
+	m.turn = startTurn(m.ctx, m.agent, m.conversation, question)
 	m.reflow()
+	if wasInspecting {
+		m.viewport.GotoBottom()
+	}
 	return tea.Batch(tick(m.turn), m.turn.next)
 }
 
@@ -254,11 +280,23 @@ func (m *tui) header() string {
 }
 
 func (m *tui) footer() string {
+	var stats string
+	if m.conversation != nil {
+		stats = "  " + indicators(m.conversation.Usage)
+		if lipgloss.Width(stats)+3 > m.width {
+			stats = ""
+		}
+	}
+	space := m.width - lipgloss.Width(stats)
 	dir := m.dir
-	if lipgloss.Width(dir) > m.width {
+	if lipgloss.Width(dir) > space {
 		dir = filepath.Join("…", filepath.Base(dir))
 	}
-	return m.styles.gray.paint(lipgloss.NewStyle().MaxWidth(m.width).Render(dir))
+	dir = lipgloss.NewStyle().MaxWidth(space).Render(dir)
+	if stats != "" {
+		dir += strings.Repeat(" ", space-lipgloss.Width(dir)) + stats
+	}
+	return m.styles.gray.paint(dir)
 }
 
 func (m *tui) View() string {

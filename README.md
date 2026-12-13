@@ -47,7 +47,7 @@ Autorise Maki dans le navigateur. Le retour OAuth écoute temporairement sur `12
 go run ./cmd/maki -provider openai -model NOM_DU_MODELE
 ```
 
-Maki envoie ta question à OpenAI avec `store: false`.
+Maki transmet ta question et le [contexte de la session](#contexte-et-cache-openai) à OpenAI avec `store: false`.
 
 La session est renouvelée automatiquement. Le fichier `maki/openai.enc` du répertoire de configuration utilisateur est chiffré avec une clé conservée dans le trousseau système. Un trousseau accessible est requis. Pour un autre compte, ajoute `-account travail` à chaque commande, y compris à la déconnexion. Sans `-account`, le profil s’appelle `default`.
 
@@ -63,7 +63,7 @@ Maki vérifie le modèle avant d’ouvrir l’éditeur (délai de 5 secondes hor
 
 Dans un terminal interactif compatible, Maki s’ouvre en plein écran. Saisis ta question entre les deux traits. Le fournisseur et le modèle apparaissent en haut à droite de la zone de saisie. En bas à gauche, Maki indique le dossier de lancement (`~` désigne ton dossier personnel). Ce chemin reste local. L’éditeur grandit vers le haut, puis défile dès que le texte dépasse 30 % de la hauteur de la fenêtre.
 
-La conversation suit la réponse en cours. Remonte pour relire un passage sans que les nouveaux fragments déplacent le texte. Reviens en bas pour reprendre le suivi. Ces échanges restent en mémoire uniquement pour l’affichage : seul le message courant est transmis au fournisseur. À la sortie, le terminal précédent réapparaît sans que Maki y réimprime la conversation.
+La conversation suit la réponse en cours. Remonte pour relire un passage sans que les nouveaux fragments déplacent le texte. Reviens en bas pour reprendre le suivi. À la sortie, le terminal précédent réapparaît sans que Maki y réimprime la conversation.
 
 | Touche | Action |
 | --- | --- |
@@ -80,6 +80,19 @@ Au-dessus de la saisie, à gauche, l’animation `◉ Cooking…` reste active p
 
 Si l’entrée ou la sortie est redirigée, si le terminal est incompatible ou si les traces de debug partagent le terminal, Maki conserve le mode texte : `Toi :`, une question par ligne, `Maki :` puis la réponse. Tape `/quit` pour quitter.
 
+### Contexte et cache OpenAI
+
+Quand tu saisis tes questions au clavier avec OpenAI, Maki renvoie à chaque requête **tous les échanges réussis de la session**, du plus ancien au plus récent, puis ta question. Cela fonctionne aussi en mode texte avec `-debug`. Une réponse interrompue ou en erreur peut rester à l’écran, mais ni sa question ni son texte ne rejoignent le prochain envoi. Avec Ollama, oMLX ou une entrée standard redirigée, chaque question reste indépendante.
+
+Deux commandes locales sont disponibles en session interactive OpenAI :
+
+- `/context` montre les messages qui précéderont ta prochaine question et les compteurs entiers de la dernière inférence réussie. En plein écran, fais défiler le détail et reviens avec `Échap`.
+- `/clear` remet à zéro le contexte et les indicateurs. Les échanges précédents restent visibles, séparés par la mention `Contexte réinitialisé.`. La commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
+
+En bas à droite, `↑ 12.4k  ↓ 842  ◈ 10.2k  82.6%` signifie par exemple : 12 400 tokens en entrée, 842 en sortie et 10 240 réutilisés **parmi** les tokens d’entrée. Le pourcentage indique la part réutilisée, pas le remplissage de la fenêtre. `—` indique une mesure absente ou un taux impossible à calculer. Sur écran étroit, utilise `/context` pour voir les chiffres.
+
+Maki ne sauvegarde pas la conversation sur disque. Relancer Maki repart de zéro, même avec le même profil. Le volume renvoyé augmente à chaque tour, sans résumé ni suppression automatique. Si le modèle refuse une requête trop longue, tu peux inspecter le contexte puis utiliser `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
+
 ## Voir les échanges HTTP
 
 ```powershell
@@ -90,14 +103,14 @@ go run ./cmd/maki -model qwen3:4b -debug
 
 Si les traces et les réponses partagent le terminal, Maki désactive l’animation et affiche la réponse en un bloc après validation du flux. Pour garder l’éditeur et le rendu progressif, omets `-debug` ou redirige uniquement `stderr`. Par exemple, `-debug 2>traces.log` écrit les traces et les erreurs dans un fichier.
 
-**Attention :** les traces contiennent tes questions et les réponses, même partielles. Ne les partage pas si elles contiennent des données sensibles.
+**Attention :** les traces contiennent tes questions et les réponses, même partielles. Avec OpenAI, chaque `input` peut reprendre toute la conversation. Utilise des données non sensibles, notamment si tu rediriges les traces vers un fichier.
 
 Dans l’interface interactive, les questions apparaissent sur un fond distinct et les réponses sur le fond du terminal. Avec `NO_COLOR`, les questions sont plus en retrait que les réponses. En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute pas de couleurs aux sorties redirigées ni lorsque `NO_COLOR` est défini.
 
 ## Organisation du code
 
 - [`cmd/maki`](cmd/maki) lit les arguments et assemble le fournisseur, le moteur et le terminal.
-- [`internal/agent`](internal/agent) transmet chaque question au modèle sélectionné. Il définit l’interface `Provider` dont il a besoin, sans dépendre de HTTP ni du terminal.
+- [`internal/agent`](internal/agent) construit la liste des messages et propose le contexte suivant après un tour réussi. Il définit l’interface `Provider` dont il a besoin, sans dépendre de HTTP ni du terminal.
 - [`internal/provider`](internal/provider) traduit ces appels pour Ollama, oMLX et [OpenAI](internal/provider/openai).
 - [`internal/ui`](internal/ui) gère le mode texte et l’interface interactive. Bubble Tea orchestre les événements, Bubbles fournit l’éditeur et la zone de défilement de la conversation. Lip Gloss gère la mise en page. Le fournisseur envoie ses fragments à la boucle d’affichage sans écrire directement dans le terminal.
 
@@ -105,12 +118,12 @@ Dans l’interface interactive, les questions apparaissent sur un fond distinct 
 
 Implémente `agent.Provider`, raccorde-le dans [`provider.New`](internal/provider/provider.go) et complète l’aide de `-provider` dans [`cmd/maki`](cmd/maki/main.go). Le fournisseur vérifie le modèle, gère son authentification et traduit ses erreurs. S’il utilise Responses, reprends [`responses.NewRequest` et `responses.ReadStream`](internal/provider/responses/responses.go) comme dans [Ollama](internal/provider/ollama.go).
 
-Pour un autre protocole, décode le flux dans `Chat` et écris les fragments dans l’`io.Writer` reçu, sans modifier l’agent ni le terminal. Propage les erreurs d’écriture et ne renvoie `nil` qu’après confirmation de fin par le protocole. Avec un transport simulé, vérifie que le premier fragment est déjà écrit avant de livrer le suivant.
+Pour un autre protocole, décode le flux dans `Chat` et écris les fragments dans l’`io.Writer` reçu, sans modifier l’agent ni le terminal. Propage les erreurs d’écriture et ne signale le succès qu’après confirmation de fin par le protocole. Retourne les mesures disponibles dans `agent.Usage`, en laissant à `nil` celles que le fournisseur ne communique pas. Avec un transport simulé, vérifie que le premier fragment est déjà écrit avant de livrer le suivant.
 
 ## Tests
 
 Après une modification des dépendances, synchroniser `go.mod` et `go.sum` avec `go mod tidy`.
 
-`go test ./...` vérifie l’indépendance des requêtes, les protocoles HTTP et la boucle de l’interface avec des fournisseurs et des événements simulés, sans terminal interactif, serveur local ni clé réelle.
+`go test ./...` vérifie la construction du contexte, les requêtes indépendantes, les statistiques, les protocoles HTTP et la boucle de l’interface avec des fournisseurs et des événements simulés, sans terminal interactif, serveur local ni clé réelle.
 
 Licence : [MIT](LICENSE).

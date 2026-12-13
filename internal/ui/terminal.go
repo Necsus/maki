@@ -17,10 +17,12 @@ func Run(ctx context.Context, a *agent.Agent, provider, model string, debug bool
 	output := newTerminalText(os.Stdout, "\x1b[32m")
 	defer output.close()
 	buffered := debug && sameTerminal(os.Stdout, os.Stderr)
-	if useTUI(interactiveDevice(os.Stdin), output.interactive, buffered) {
+	interactive := interactiveDevice(os.Stdin)
+	if useTUI(interactive, output.interactive, buffered) {
 		return runTUI(ctx, a, provider, model, output.color != "")
 	}
-	return output.runText(ctx, a, buffered)
+	output.conversation = initialContext(provider, interactive)
+	return output.runText(ctx, a, os.Stdin, buffered)
 }
 
 func useTUI(input, output, sharedDebug bool) bool {
@@ -37,10 +39,10 @@ func interactiveDevice(file *os.File) bool {
 	return err != nil || !os.SameFile(info, null)
 }
 
-func (output *terminalText) runText(ctx context.Context, a *agent.Agent, buffered bool) error {
-	input := bufio.NewScanner(os.Stdin)
+func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Reader, buffered bool) error {
+	input := bufio.NewScanner(r)
 	for {
-		if _, err := fmt.Print("Toi : "); err != nil {
+		if _, err := fmt.Fprint(output.file, "Toi : "); err != nil {
 			return fmt.Errorf("afficher l’invite : %w", err)
 		}
 		if !input.Scan() {
@@ -56,11 +58,25 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, buffere
 		if text == "" {
 			continue
 		}
+		if local := contextCommand(output.conversation, text); local != "" {
+			if err := output.printf("%s\n", local); err != nil {
+				return err
+			}
+			continue
+		}
+		if output.conversation != nil {
+			text = input.Text()
+		}
 		turn, stop := signal.NotifyContext(ctx, os.Interrupt)
 		err := output.answer(turn, a, text, buffered)
 		stop()
 		if err != nil {
-			return err
+			if output.conversation == nil || ctx.Err() != nil {
+				return err
+			}
+			if writeErr := output.printf("Erreur : %s\n", terminalSafe(err.Error())); writeErr != nil {
+				return writeErr
+			}
 		}
 	}
 }
@@ -87,10 +103,11 @@ func NewTrace() (printf func(string, ...any), closeTrace func()) {
 }
 
 type terminalText struct {
-	file        io.Writer
-	color       string
-	interactive bool
-	restore     func() error
+	file         io.Writer
+	color        string
+	interactive  bool
+	restore      func() error
+	conversation *agent.Conversation
 }
 
 func newTerminalText(file *os.File, color string) *terminalText {

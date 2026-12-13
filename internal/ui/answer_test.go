@@ -16,8 +16,8 @@ type chatFunc func(context.Context, io.Writer) error
 
 func (chatFunc) CheckModel(context.Context, string) error { return nil }
 
-func (f chatFunc) Chat(ctx context.Context, _ string, _ []agent.Message, out io.Writer) error {
-	return f(ctx, out)
+func (f chatFunc) Chat(ctx context.Context, _ string, _ []agent.Message, out io.Writer) (agent.Usage, error) {
+	return agent.Usage{}, f(ctx, out)
 }
 
 func testAgent(t *testing.T, f chatFunc) *agent.Agent {

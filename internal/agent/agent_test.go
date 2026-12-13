@@ -20,16 +20,16 @@ func (p *fakeProvider) CheckModel(_ context.Context, model string) error {
 	return p.err
 }
 
-func (p *fakeProvider) Chat(_ context.Context, model string, messages []Message, out io.Writer) error {
+func (p *fakeProvider) Chat(_ context.Context, model string, messages []Message, out io.Writer) (Usage, error) {
 	if model != p.model {
-		return errors.New("modèle différent de celui vérifié au démarrage")
+		return Usage{}, errors.New("modèle différent de celui vérifié au démarrage")
 	}
 	p.messages = slices.Clone(messages)
 	if p.err != nil {
-		return p.err
+		return Usage{}, p.err
 	}
 	_, err := io.WriteString(out, "réponse à "+messages[len(messages)-1].Content)
-	return err
+	return Usage{}, err
 }
 
 func TestAskSendsOnlyCurrentQuestion(t *testing.T) {
@@ -40,7 +40,10 @@ func TestAskSendsOnlyCurrentQuestion(t *testing.T) {
 	}
 	for _, question := range []string{"Q1", "Q2", "Q3"} {
 		var answer strings.Builder
-		err := a.Ask(t.Context(), question, &answer)
+		next, err := a.Ask(t.Context(), nil, question, &answer)
+		if next != nil {
+			t.Fatal("historique créé en mode indépendant")
+		}
 		if err != nil || answer.String() != "réponse à "+question {
 			t.Fatalf("%s : réponse %q, erreur %v", question, answer.String(), err)
 		}
@@ -63,11 +66,12 @@ func TestProviderFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.err = failure
-	if err := a.Ask(t.Context(), "échec", io.Discard); !errors.Is(err, failure) {
+	current := &Conversation{}
+	if _, err := a.Ask(t.Context(), current, "échec", io.Discard); !errors.Is(err, failure) {
 		t.Fatalf("erreur de conversation inattendue : %v", err)
 	}
 	p.err = nil
-	if err := a.Ask(t.Context(), "nouvel essai", io.Discard); err != nil {
+	if _, err := a.Ask(t.Context(), current, "nouvel essai", io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(p.messages, []Message{{"user", "nouvel essai"}}) {

@@ -28,20 +28,21 @@ func (o ollama) CheckModel(ctx context.Context, model string) error {
 	}
 }
 
-func (o ollama) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) error {
+func (o ollama) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) (agent.Usage, error) {
 	request := responses.NewRequest(model, messages)
 	think := false
 	request.Think = &think
 	response, err := o.api.request(ctx, http.MethodPost, "/v1/responses", request)
 	if err != nil {
-		return fmt.Errorf("joindre Ollama : %w", err)
+		return agent.Usage{}, fmt.Errorf("joindre Ollama : %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("Ollama : HTTP %d sur /v1/responses", response.StatusCode)
+		return agent.Usage{}, fmt.Errorf("Ollama : HTTP %d sur /v1/responses", response.StatusCode)
 	}
-	if err := responses.ReadStream(ctx, response.Body, out, o.api.trace); err != nil {
-		return fmt.Errorf("Ollama : %w", err)
+	usage, err := responses.ReadStream(ctx, response.Body, out, o.api.trace)
+	if err != nil {
+		return agent.Usage{}, fmt.Errorf("Ollama : %w", err)
 	}
-	return nil
+	return usage, nil
 }

@@ -40,19 +40,20 @@ func (o omlx) CheckModel(ctx context.Context, model string) error {
 	return fmt.Errorf("modèle %q introuvable dans oMLX ; vérifier les identifiants dans %s/v1/models", model, o.api.baseURL)
 }
 
-func (o omlx) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) error {
+func (o omlx) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) (agent.Usage, error) {
 	request := responses.NewRequest(model, messages)
 	store := false
 	request.Store = &store
 	response, err := o.request(ctx, http.MethodPost, "/v1/responses", request)
 	if err != nil {
-		return err
+		return agent.Usage{}, err
 	}
 	defer response.Body.Close()
-	if err := responses.ReadStream(ctx, response.Body, out, o.api.trace); err != nil {
-		return fmt.Errorf("oMLX : %w", err)
+	usage, err := responses.ReadStream(ctx, response.Body, out, o.api.trace)
+	if err != nil {
+		return agent.Usage{}, fmt.Errorf("oMLX : %w", err)
 	}
-	return nil
+	return usage, nil
 }
 
 func (o omlx) request(ctx context.Context, method, path string, payload any) (*http.Response, error) {

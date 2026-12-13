@@ -65,7 +65,7 @@ func TestChatGPT(t *testing.T) {
 		t.Fatal(err)
 	}
 	var answer strings.Builder
-	err := p.Chat(t.Context(), "visible", messages, &answer)
+	_, err := p.Chat(t.Context(), "visible", messages, &answer)
 	if answer.String() != "Bonjour" || err != nil {
 		t.Fatalf("réponse %q, erreur %v", answer.String(), err)
 	}

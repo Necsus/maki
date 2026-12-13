@@ -91,32 +91,34 @@ func (p *Provider) CheckModel(ctx context.Context, model string) error {
 	return fmt.Errorf("modèle %q indisponible pour ce profil ChatGPT ; modèles accessibles : %s", model, strings.Join(available, ", "))
 }
 
-func (p *Provider) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) error {
+func (p *Provider) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) (agent.Usage, error) {
 	request := responses.NewRequest(model, messages)
 	store := false
 	request.Store = &store
 	body, err := json.Marshal(request)
 	if err != nil {
-		return errors.New("encodage de la requête ChatGPT impossible")
+		return agent.Usage{}, errors.New("encodage de la requête ChatGPT impossible")
 	}
 	resp, err := p.request(ctx, http.MethodPost, "/responses", body)
 	if err != nil {
-		return err
+		return agent.Usage{}, err
 	}
 	defer resp.Body.Close()
-	err = responses.ReadStream(ctx, resp.Body, out, p.trace)
+	usage, err := responses.ReadStream(ctx, resp.Body, out, p.trace)
 	var failure *responses.Failure
 	if errors.As(err, &failure) {
-		return apiFailure(0, failure.Code)
+		return agent.Usage{}, apiFailure(0, failure.Code)
 	}
 	if err != nil {
-		return fmt.Errorf("ChatGPT : %w", err)
+		return agent.Usage{}, fmt.Errorf("ChatGPT : %w", err)
 	}
-	return nil
+	return usage, nil
 }
 
 func apiFailure(status int, code string) error {
 	switch {
+	case code == "context_length_exceeded":
+		return errors.New("ChatGPT : fenêtre de contexte dépassée")
 	case code == "subscription_sharing_usage_limit_exceeded" || status == http.StatusTooManyRequests:
 		return errors.New("limite d’utilisation ChatGPT atteinte : https://chatgpt.com/settings/usage")
 	case code == "subscription_sharing_usage_unavailable" || status == http.StatusServiceUnavailable:

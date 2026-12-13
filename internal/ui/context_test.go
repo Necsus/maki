@@ -1,0 +1,205 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"io"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/necsus/maki/internal/agent"
+)
+
+type contextProvider struct {
+	chatFunc
+	inputs  [][]agent.Message
+	waiting chan struct{}
+}
+
+func (p *contextProvider) Chat(ctx context.Context, _ string, messages []agent.Message, out io.Writer) (agent.Usage, error) {
+	p.inputs = append(p.inputs, slices.Clone(messages))
+	q := messages[len(messages)-1].Content
+	if q == "refus" {
+		return agent.Usage{}, errors.New("contexte trop long")
+	}
+	if q == "avant" {
+		close(p.waiting)
+	} else {
+		if _, err := io.WriteString(out, " Bon\njour \x1b[2J"); err != nil {
+			return agent.Usage{}, err
+		}
+	}
+	if q == "avant" || q == "après" {
+		<-ctx.Done()
+		return agent.Usage{}, ctx.Err()
+	}
+	if q == "sans mesures" {
+		return agent.Usage{}, nil
+	}
+	input, output, cached := 12400, 842, 10240
+	return agent.Usage{Input: &input, Output: &output, Cached: &cached}, nil
+}
+
+func contextAgent(t *testing.T) (*agent.Agent, *contextProvider) {
+	t.Helper()
+	p := &contextProvider{waiting: make(chan struct{})}
+	a, err := agent.New(t.Context(), p, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, p
+}
+
+func TestContextTUI(t *testing.T) {
+	a, p := contextAgent(t)
+	m := newTUI(t.Context(), a, "openai", "test", false)
+	send := func(q string) {
+		m.editor.SetValue(q)
+		m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	}
+	send("/context")
+	if m.turn != nil || !strings.Contains(m.View(), "Contexte vide.") {
+		t.Fatal("inspection initiale incorrecte")
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if strings.Contains(m.View(), "Contexte vide.") {
+		t.Fatal("inspection toujours visible")
+	}
+	send("  Q1\n suite ")
+	m.Update(m.turn.next())
+	if !strings.Contains(m.View(), "Bon") || len(m.conversation.Messages) != 0 {
+		t.Fatal("le premier fragment doit être visible, mais non mémorisé")
+	}
+	m.Update(m.turn.next())
+	const stats = "↑ 12.4k  ↓ 842  ◈ 10.2k  82.6%"
+	if !strings.HasSuffix(m.footer(), stats) || lipgloss.Width(m.footer()) != m.width {
+		t.Fatal(m.footer())
+	}
+	checkFailedTurns(t, m, p, send)
+	send("/context")
+	if m.turn != nil || len(p.inputs) != 5 || strings.ContainsAny(m.inspection, "\x1b") || !strings.Contains(m.inspection, "user :\n  Q1\n suite \n\nassistant :\n Bon\njour [2J") {
+		t.Fatalf("inspection incorrecte : %q", m.inspection)
+	}
+	for _, width := range []int{8, 24, 36, 80} {
+		m.resize(width, 12)
+		if lipgloss.Width(m.View()) != width || lipgloss.Height(m.View()) != 12 {
+			t.Fatalf("inspection à %d colonnes : %q", width, m.View())
+		}
+	}
+	send("sans mesures")
+	m.Update(m.turn.next())
+	m.Update(m.turn.next())
+	want := []agent.Message{{Role: "user", Content: "  Q1\n suite "}, {Role: "assistant", Content: " Bon\njour \x1b[2J"}, {Role: "user", Content: "sans mesures"}}
+	if !slices.Equal(p.inputs[5], want) || !strings.HasSuffix(m.footer(), "↑ —  ↓ —  ◈ —  —") {
+		t.Fatalf("reprise : %#v, %q", p.inputs[5], m.footer())
+	}
+	send("/clear")
+	if len(m.conversation.Messages) != 0 || m.turn != nil || !strings.Contains(m.View(), "Contexte réinitialisé.") {
+		t.Fatal("réinitialisation incorrecte")
+	}
+	send("Q4")
+	m.Update(m.turn.next())
+	m.Update(m.turn.next())
+	if len(p.inputs) != 7 || len(p.inputs[6]) != 1 || p.inputs[6][0].Content != "Q4" {
+		t.Fatalf("historique après /clear : %#v", p.inputs)
+	}
+	other := newTUI(t.Context(), a, "openai", "test", false)
+	if len(other.conversation.Messages) != 0 || other.conversation.Usage.Input != nil {
+		t.Fatal("contexte partagé entre deux sessions")
+	}
+}
+
+func checkFailedTurns(t *testing.T, m *tui, p *contextProvider, send func(string)) {
+	t.Helper()
+	previous, footer := m.conversation, m.footer()
+	for _, q := range []string{"avant", "après", "tardive", "refus"} {
+		send(q)
+		switch q {
+		case "avant":
+			select {
+			case <-p.waiting:
+			case <-time.After(3 * time.Second):
+				t.Fatal("le fournisseur n’a pas démarré")
+			}
+			m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		case "après":
+			m.Update(m.turn.next())
+			m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		case "tardive":
+			m.Update(m.turn.next())
+		}
+		end := m.turn.next()
+		if q == "tardive" {
+			// Le fournisseur a fini, mais la TUI n’a pas encore accepté le tour.
+			m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+		}
+		m.Update(end)
+		if m.turn != nil || m.conversation != previous || m.footer() != footer {
+			t.Fatalf("%s : contexte modifié", q)
+		}
+	}
+}
+
+func TestContextText(t *testing.T) {
+	for _, buffered := range []bool{false, true} {
+		a, p := contextAgent(t)
+		var output strings.Builder
+		out := &terminalText{file: &output, conversation: initialContext("openai", true)}
+		input := "  Q1  \nrefus\n/context\nQ3\n/clear\n/context\nQ4\n/quit\n"
+		if err := out.runText(t.Context(), a, strings.NewReader(input), buffered); err != nil {
+			t.Fatal(err)
+		}
+		text := output.String()
+		for _, want := range []string{"contexte trop long", "Entrée : 12400   Sortie : 842   Cache : 10240   Taux : 82.6%", "user :\n  Q1  ", "Contexte vide."} {
+			if !strings.Contains(text, want) || strings.Contains(text, "\x1b") {
+				t.Fatalf("sortie : %q", text)
+			}
+		}
+		if len(p.inputs) != 4 || len(p.inputs[2]) != 3 || p.inputs[2][0].Content != "  Q1  " || p.inputs[2][2].Content != "Q3" || len(p.inputs[3]) != 1 {
+			t.Fatalf("commandes ou tour échoué transmis : %#v", p.inputs)
+		}
+	}
+}
+
+func TestIndependentText(t *testing.T) {
+	for _, provider := range []string{"openai", "ollama", "omlx"} {
+		a, p := contextAgent(t)
+		out := &terminalText{file: io.Discard, conversation: initialContext(provider, provider != "openai")}
+		if err := out.runText(t.Context(), a, strings.NewReader("Q1\n/context\n/clear\n"), false); err != nil {
+			t.Fatal(err)
+		}
+		if len(p.inputs) != 3 || len(p.inputs[1]) != 1 || len(p.inputs[2]) != 1 || out.conversation != nil {
+			t.Fatalf("%s : questions non indépendantes : %#v", provider, p.inputs)
+		}
+	}
+}
+
+func TestContextOutputFailure(t *testing.T) {
+	for _, buffered := range []bool{false, true} {
+		a, _ := contextAgent(t)
+		out := &terminalText{file: io.Discard, conversation: &agent.Conversation{}}
+		if err := out.answer(t.Context(), a, "Q1", buffered); err != nil {
+			t.Fatal(err)
+		}
+		before := out.conversation
+		out.file = frameWriter(func([]byte) (int, error) { return 0, io.ErrClosedPipe })
+		if err := out.answer(t.Context(), a, "Q2", buffered); !errors.Is(err, io.ErrClosedPipe) || out.conversation != before {
+			t.Fatalf("erreur d’écriture : %v, contexte %+v", err, out.conversation)
+		}
+	}
+}
+
+func TestCacheRate(t *testing.T) {
+	zero, ten := 0, 10
+	if got := indicators(agent.Usage{Input: &ten, Cached: &zero}); got != "↑ 10  ↓ —  ◈ 0  0.0%" {
+		t.Fatal(got)
+	}
+	if got := indicators(agent.Usage{Input: &zero, Cached: &zero}); got != "↑ 0  ↓ —  ◈ 0  —" {
+		t.Fatal(got)
+	}
+}

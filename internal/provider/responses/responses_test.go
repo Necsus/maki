@@ -23,9 +23,30 @@ func TestStreamConfirmation(t *testing.T) {
 		{": keepalive\n\n" + delta("A") + completed + delta("B"), "A", ""},
 	} {
 		var text strings.Builder
-		err := ReadStream(t.Context(), strings.NewReader(tc.stream), &text, nil)
+		_, err := ReadStream(t.Context(), strings.NewReader(tc.stream), &text, nil)
 		if text.String() != tc.text || (err == nil) != (tc.want == "") || (err != nil && !strings.Contains(err.Error(), tc.want)) {
 			t.Errorf("attendu %q (%s), obtenu %q (%v)", tc.text, tc.want, text.String(), err)
+		}
+	}
+}
+
+func TestOptionalUsage(t *testing.T) {
+	for _, tc := range []struct {
+		usage     string
+		wantInput bool
+		wantCache bool
+	}{
+		{`null`, false, false},
+		{`{"input_tokens":0}`, true, false},
+		{`{"input_tokens":0,"input_tokens_details":{"cached_tokens":0}}`, true, true},
+		{`{"input_tokens":0,"input_tokens_details":{"cached_tokens":1}}`, true, false},
+		{`{"input_tokens":-1}`, false, false},
+		{`{"input_tokens":"inconnu"}`, false, false},
+	} {
+		stream := delta("a") + `data: {"type":"response.completed","response":{"usage":` + tc.usage + "}}\n\n"
+		u, err := ReadStream(t.Context(), strings.NewReader(stream), io.Discard, nil)
+		if err != nil || (u.Input != nil) != tc.wantInput || (u.Cached != nil) != tc.wantCache || u.Output != nil {
+			t.Errorf("usage %s : %+v (%v)", tc.usage, u, err)
 		}
 	}
 }
@@ -34,14 +55,14 @@ func TestStreamLimits(t *testing.T) {
 	t.Run("réponse cumulée", func(t *testing.T) {
 		full := delta(strings.Repeat("a", maxAnswer))
 		var text strings.Builder
-		err := ReadStream(t.Context(), strings.NewReader(full+delta("b")+completed), &text, nil)
+		_, err := ReadStream(t.Context(), strings.NewReader(full+delta("b")+completed), &text, nil)
 		if err == nil || !strings.Contains(err.Error(), "trop volumineuse") || text.Len() != maxAnswer {
 			t.Fatalf("taille reçue %d, erreur %v", text.Len(), err)
 		}
 	})
 	t.Run("événement multiligne", func(t *testing.T) {
 		line := "data: " + strings.Repeat(" ", maxEvent/2) + "\n"
-		err := ReadStream(t.Context(), strings.NewReader(line+line+delta("a")+completed), io.Discard, nil)
+		_, err := ReadStream(t.Context(), strings.NewReader(line+line+delta("a")+completed), io.Discard, nil)
 		if err == nil || !strings.Contains(err.Error(), "trop volumineux") {
 			t.Fatalf("taille d’événement non contrôlée : %v", err)
 		}
@@ -56,7 +77,7 @@ func TestStreamLimits(t *testing.T) {
 		}
 		parts = append(parts, strings.NewReader(delta("a")+completed))
 		var text strings.Builder
-		err := ReadStream(t.Context(), io.MultiReader(parts...), &text, nil)
+		_, err := ReadStream(t.Context(), io.MultiReader(parts...), &text, nil)
 		if err == nil || text.Len() != 0 {
 			t.Fatalf("dépassement du flux : %q (%v)", text.String(), err)
 		}
@@ -68,7 +89,7 @@ type shortWriter struct{}
 func (shortWriter) Write(b []byte) (int, error) { return len(b) - 1, nil }
 
 func TestShortWrite(t *testing.T) {
-	err := ReadStream(t.Context(), strings.NewReader(delta("texte")+completed), shortWriter{}, nil)
+	_, err := ReadStream(t.Context(), strings.NewReader(delta("texte")+completed), shortWriter{}, nil)
 	if !errors.Is(err, io.ErrShortWrite) {
 		t.Fatalf("écriture partielle non signalée : %v", err)
 	}

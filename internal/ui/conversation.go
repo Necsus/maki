@@ -24,6 +24,14 @@ func (m *tui) inset() int {
 
 // Ne pas remettre en forme les tours précédents à chaque fragment.
 func (m *tui) reflow() {
+	if m.inspection != "" {
+		m.viewport.SetContent(lipgloss.NewStyle().Width(m.width).Render(m.inspection))
+		return
+	}
+	if len(m.exchanges) == 0 {
+		m.viewport.SetContent("")
+		return
+	}
 	var content strings.Builder
 	padding := m.inset()
 	if m.styles.question == "" {

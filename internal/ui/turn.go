@@ -16,14 +16,16 @@ type turn struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	fragments chan string
-	err       error // lu seulement après fermeture du canal
+	// Le résultat n’est lu qu’après fermeture du canal.
+	result *agent.Conversation
+	err    error
 }
 
-func startTurn(ctx context.Context, a *agent.Agent, question string) *turn {
+func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string) *turn {
 	ctx, cancel := context.WithCancel(ctx)
 	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan string)}
 	go func() {
-		t.err = a.Ask(ctx, question, t)
+		t.result, t.err = a.Ask(ctx, current, question, t)
 		close(t.fragments)
 	}()
 	return t
@@ -73,6 +75,8 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 			message = "Réponse partielle : " + message
 		}
 		x.notice = m.styles.red.paint(message)
+	} else {
+		m.conversation = t.result
 	}
 	t.cancel()
 	m.turn = nil

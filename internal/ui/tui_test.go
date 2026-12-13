@@ -379,10 +379,10 @@ type captureProvider struct {
 	questions chan []agent.Message
 }
 
-func (p captureProvider) Chat(_ context.Context, _ string, messages []agent.Message, out io.Writer) error {
+func (p captureProvider) Chat(_ context.Context, _ string, messages []agent.Message, out io.Writer) (agent.Usage, error) {
 	p.questions <- messages
 	_, err := io.WriteString(out, "réponse")
-	return err
+	return agent.Usage{}, err
 }
 
 func TestTUIQuestions(t *testing.T) {
