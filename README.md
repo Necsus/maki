@@ -61,17 +61,22 @@ La déconnexion retire les jetons du profil et conserve son enregistrement. Si M
 
 Maki vérifie le modèle avant d’ouvrir l’éditeur (délai de 5 secondes hors connexion OAuth). En cas d’échec, il quitte sans télécharger de modèle ni changer de fournisseur.
 
-Dans un terminal interactif compatible, saisis ta question après `❯`. Le fournisseur et le modèle figurent sous l’éditeur. Les échanges restent dans le défilement du terminal après la sortie. Chaque question reste indépendante : seul le message courant est transmis au fournisseur.
+Dans un terminal interactif compatible, Maki s’ouvre en plein écran. Saisis ta question entre les deux traits. Le fournisseur et le modèle apparaissent en haut à droite de la zone de saisie. En bas à gauche, Maki indique le dossier de lancement (`~` désigne ton dossier personnel). Ce chemin reste local. L’éditeur grandit vers le haut, puis défile dès que le texte dépasse 30 % de la hauteur de la fenêtre.
+
+La conversation suit la réponse en cours. Remonte pour relire un passage sans que les nouveaux fragments déplacent le texte. Reviens en bas pour reprendre le suivi. Ces échanges restent en mémoire uniquement pour l’affichage : seul le message courant est transmis au fournisseur. À la sortie, le terminal précédent réapparaît sans que Maki y réimprime la conversation.
 
 | Touche | Action |
 | --- | --- |
+| Molette, pavé tactile, `Page précédente` ou `Page suivante` | Faire défiler la conversation |
 | Flèches | Déplacer le curseur dans le brouillon |
 | `Ctrl+J` | Insérer une nouvelle ligne |
 | `Entrée` | Envoyer la question |
 | `Échap` | Interrompre la génération et revenir à l’éditeur |
 | `Ctrl+C` ou `/quit` à l’invite | Quitter Maki (`Ctrl+C` fonctionne aussi pendant la génération) |
 
-Pendant l’attente, un arc tourne autour du maki `◉` devant `Working…`. Le premier fragment remplace l’animation par `◉` et le texte de la réponse. Si le flux échoue en cours de route, Maki signale que la réponse est partielle.
+**`Maj+Espace` dans iTerm2 (facultatif).** Dans `Settings > Profiles`, sélectionne ton profil, puis ouvre [Keys > Key Mappings](https://iterm2.com/documentation-preferences-profiles-keys.html). Avec `+`, associe `Maj+Espace` à l’action `Send Hex Code` et saisis `0x0a` (le même octet que `Ctrl+J`). Ce réglage s’applique à tout le profil. Teste-le dans iTerm2, puis dans Herdr. Si Maki reçoit un espace ordinaire, il l’insère : utilise alors `Ctrl+J` pour changer de ligne.
+
+Au-dessus de la saisie, à gauche, l’animation `◉ Cooking…` reste active pendant l’attente et toute la génération. Juste à droite, `Esc for interrupt` (ou `Esc` si la fenêtre est étroite) rappelle comment interrompre la réponse. La réponse apparaît progressivement sans préfixe. L’animation s’arrête à la fin du flux ou en cas d’interruption. Si le flux échoue après le premier fragment, Maki signale que la réponse est partielle.
 
 Si l’entrée ou la sortie est redirigée, si le terminal est incompatible ou si les traces de debug partagent le terminal, Maki conserve le mode texte : `Toi :`, une question par ligne, `Maki :` puis la réponse. Tape `/quit` pour quitter.
 
@@ -87,14 +92,14 @@ Si les traces et les réponses partagent le terminal, Maki désactive l’animat
 
 **Attention :** les traces contiennent tes questions et les réponses, même partielles. Ne les partage pas si elles contiennent des données sensibles.
 
-L’interface interactive garde la couleur de texte du terminal et distingue les réponses par un `◉` saumon. En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute pas de couleurs aux sorties redirigées ni lorsque `NO_COLOR` est défini.
+Dans l’interface interactive, les questions apparaissent sur un fond distinct et les réponses sur le fond du terminal. Avec `NO_COLOR`, les questions sont plus en retrait que les réponses. En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute pas de couleurs aux sorties redirigées ni lorsque `NO_COLOR` est défini.
 
 ## Organisation du code
 
 - [`cmd/maki`](cmd/maki) lit les arguments et assemble le fournisseur, le moteur et le terminal.
 - [`internal/agent`](internal/agent) transmet chaque question au modèle sélectionné. Il définit l’interface `Provider` dont il a besoin, sans dépendre de HTTP ni du terminal.
 - [`internal/provider`](internal/provider) traduit ces appels pour Ollama, oMLX et [OpenAI](internal/provider/openai).
-- [`internal/ui`](internal/ui) gère le mode texte et l’interface interactive. Bubble Tea orchestre les événements, Bubbles fournit l’éditeur et Lip Gloss applique les styles. Le fournisseur envoie ses fragments à la boucle d’affichage sans écrire directement dans le terminal.
+- [`internal/ui`](internal/ui) gère le mode texte et l’interface interactive. Bubble Tea orchestre les événements, Bubbles fournit l’éditeur et la zone de défilement de la conversation. Lip Gloss gère la mise en page. Le fournisseur envoie ses fragments à la boucle d’affichage sans écrire directement dans le terminal.
 
 ### Ajouter un fournisseur
 

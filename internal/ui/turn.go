@@ -57,64 +57,30 @@ func (t *turn) next() tea.Msg {
 
 func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 	t := m.turn
-	if msg.done {
-		// Réactiver l’éditeur seulement après publication de la dernière ligne.
-		last := m.finalText()
-		m.line.Reset()
-		t.cancel()
-		if last == "" {
-			return m.release()
+	x := m.current()
+	if !msg.done {
+		if t.ctx.Err() == nil {
+			x.answer.WriteString(terminalSafe(msg.text))
+			m.refresh()
 		}
-		return tea.Sequence(tea.Println(m.wrap(last)), func() tea.Msg { return publishedMsg{t} })
-	}
-	if t.ctx.Err() != nil {
 		return t.next
 	}
-	if !m.started {
-		m.started = true
-		m.line.WriteString(m.styles.salmon.Render("◉"))
-		m.line.WriteByte(' ')
-	}
-	// Seule la ligne en cours appartient à View. Les lignes terminées vont
-	// dans le défilement natif, dans l’ordre, avant de lire la suite du flux.
-	text := terminalSafe(msg.text)
-	last := strings.LastIndexByte(text, '\n')
-	if last < 0 {
-		m.line.WriteString(text)
-		return t.next
-	}
-	m.line.WriteString(text[:last])
-	lines := m.line.String()
-	m.line.Reset()
-	m.line.WriteString(text[last+1:])
-	return tea.Sequence(tea.Println(m.wrap(lines)), t.next)
-}
-
-func (m *tui) finalText() string {
-	t := m.turn
-	var lines []string
-	if m.line.Len() != 0 {
-		lines = append(lines, m.line.String())
-	}
 	if t.ctx.Err() != nil {
-		lines = append(lines, m.styles.gray.Render("Génération interrompue."))
+		x.notice = m.styles.gray.paint("Génération interrompue.")
 	} else if t.err != nil {
 		message := terminalSafe(t.err.Error())
-		if m.started {
+		if x.answer.Len() > 0 {
 			message = "Réponse partielle : " + message
 		}
-		lines = append(lines, m.styles.red.Render(message))
+		x.notice = m.styles.red.paint(message)
 	}
-	return strings.Join(lines, "\n")
-}
-
-type publishedMsg struct{ turn *turn }
-
-func (m *tui) release() tea.Cmd {
+	t.cancel()
 	m.turn = nil
 	if m.quitting {
 		return tea.Quit
 	}
+	m.editor.Focus()
+	m.refresh()
 	return nil
 }
 
