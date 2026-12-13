@@ -59,11 +59,21 @@ La déconnexion retire les jetons du profil et conserve son enregistrement. Si M
 
 ### Conversation
 
-Avant d’afficher `Toi :`, Maki vérifie le modèle auprès du fournisseur choisi (délai de 5 secondes hors connexion OAuth). Si le modèle est absent ou si la vérification échoue, Maki affiche une erreur et quitte sans télécharger de modèle ni changer de fournisseur.
+Maki vérifie le modèle avant d’ouvrir l’éditeur (délai de 5 secondes hors connexion OAuth). En cas d’échec, il quitte sans télécharger de modèle ni changer de fournisseur.
 
-À l’invite `Toi :`, saisis un message et appuie sur Entrée. Chaque question est indépendante : Maki transmet uniquement le message courant au fournisseur. Tape `/quit` pour quitter.
+Dans un terminal interactif compatible, saisis ta question après `❯`. Le fournisseur et le modèle figurent sous l’éditeur. Les échanges restent dans le défilement du terminal après la sortie. Chaque question reste indépendante : seul le message courant est transmis au fournisseur.
 
-Pendant l’attente, un arc tourne autour du maki `◉` devant `Working…`. Au premier texte, l’indicateur laisse place à `Maki :`. Les trois fournisseurs affichent les fragments dès leur réception. Si le flux échoue après le premier fragment, Maki signale que le texte affiché est partiel. L’animation est désactivée si la sortie est redirigée ou le terminal incompatible.
+| Touche | Action |
+| --- | --- |
+| Flèches | Déplacer le curseur dans le brouillon |
+| `Ctrl+J` | Insérer une nouvelle ligne |
+| `Entrée` | Envoyer la question |
+| `Échap` | Interrompre la génération et revenir à l’éditeur |
+| `Ctrl+C` ou `/quit` à l’invite | Quitter Maki (`Ctrl+C` fonctionne aussi pendant la génération) |
+
+Pendant l’attente, un arc tourne autour du maki `◉` devant `Working…`. Le premier fragment remplace l’animation par `◉` et le texte de la réponse. Si le flux échoue en cours de route, Maki signale que la réponse est partielle.
+
+Si l’entrée ou la sortie est redirigée, si le terminal est incompatible ou si les traces de debug partagent le terminal, Maki conserve le mode texte : `Toi :`, une question par ligne, `Maki :` puis la réponse. Tape `/quit` pour quitter.
 
 ## Voir les échanges HTTP
 
@@ -73,18 +83,18 @@ go run ./cmd/maki -model qwen3:4b -debug
 
 `-debug` affiche sur `stderr` la méthode, l’URL, le JSON envoyé et le statut HTTP. Pour `POST /v1/responses`, tu vois ensuite le type de chaque événement SSE et les fragments `response.output_text.delta` dès leur réception. Un statut HTTP 200 ne suffit pas : Maki attend `response.completed` pour confirmer la fin du texte. Les en-têtes, les catalogues, les échanges OAuth et les erreurs brutes du serveur ne sont pas affichés.
 
-Si les traces et les réponses partagent le terminal, Maki désactive l’animation et affiche la réponse en un bloc après validation du flux. Pour garder le rendu progressif, omets `-debug` ou redirige `stderr`. Par exemple, `-debug 2>traces.log` écrit les traces et les erreurs dans un fichier.
+Si les traces et les réponses partagent le terminal, Maki désactive l’animation et affiche la réponse en un bloc après validation du flux. Pour garder l’éditeur et le rendu progressif, omets `-debug` ou redirige uniquement `stderr`. Par exemple, `-debug 2>traces.log` écrit les traces et les erreurs dans un fichier.
 
 **Attention :** les traces contiennent tes questions et les réponses, même partielles. Ne les partage pas si elles contiennent des données sensibles.
 
-Dans un terminal compatible ANSI, le texte du debug apparaît en cyan et les réponses de Maki en vert. Maki n’ajoute pas de codes couleur aux sorties redirigées ni lorsque `NO_COLOR` est défini.
+L’interface interactive garde la couleur de texte du terminal et distingue les réponses par un `◉` saumon. En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute pas de couleurs aux sorties redirigées ni lorsque `NO_COLOR` est défini.
 
 ## Organisation du code
 
 - [`cmd/maki`](cmd/maki) lit les arguments et assemble le fournisseur, le moteur et le terminal.
 - [`internal/agent`](internal/agent) transmet chaque question au modèle sélectionné. Il définit l’interface `Provider` dont il a besoin, sans dépendre de HTTP ni du terminal.
 - [`internal/provider`](internal/provider) traduit ces appels pour Ollama, oMLX et [OpenAI](internal/provider/openai).
-- [`internal/ui`](internal/ui) gère la saisie, `/quit`, l’affichage et les couleurs du terminal.
+- [`internal/ui`](internal/ui) gère le mode texte et l’interface interactive. Bubble Tea orchestre les événements, Bubbles fournit l’éditeur et Lip Gloss applique les styles. Le fournisseur envoie ses fragments à la boucle d’affichage sans écrire directement dans le terminal.
 
 ### Ajouter un fournisseur
 
@@ -96,6 +106,6 @@ Pour un autre protocole, décode le flux dans `Chat` et écris les fragments dan
 
 Après une modification des dépendances, synchroniser `go.mod` et `go.sum` avec `go mod tidy`.
 
-`go test ./...` vérifie l’indépendance des requêtes avec un fournisseur simulé et les protocoles HTTP avec des réponses simulées, sans terminal interactif, serveur local ni clé réelle.
+`go test ./...` vérifie l’indépendance des requêtes, les protocoles HTTP et la boucle de l’interface avec des fournisseurs et des événements simulés, sans terminal interactif, serveur local ni clé réelle.
 
 Licence : [MIT](LICENSE).

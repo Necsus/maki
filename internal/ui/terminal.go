@@ -13,10 +13,31 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
-func Run(ctx context.Context, a *agent.Agent, debug bool) error {
+func Run(ctx context.Context, a *agent.Agent, provider, model string, debug bool) error {
 	output := newTerminalText(os.Stdout, "\x1b[32m")
 	defer output.close()
 	buffered := debug && sameTerminal(os.Stdout, os.Stderr)
+	if useTUI(interactiveDevice(os.Stdin), output.interactive, buffered) {
+		return runTUI(ctx, a, provider, model, output.color != "")
+	}
+	return output.runText(ctx, a, buffered)
+}
+
+func useTUI(input, output, sharedDebug bool) bool {
+	return input && output && !sharedDebug
+}
+
+func interactiveDevice(file *os.File) bool {
+	info, err := file.Stat()
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	// Le périphérique nul est aussi un périphérique caractère.
+	null, err := os.Stat(os.DevNull)
+	return err != nil || !os.SameFile(info, null)
+}
+
+func (output *terminalText) runText(ctx context.Context, a *agent.Agent, buffered bool) error {
 	input := bufio.NewScanner(os.Stdin)
 	for {
 		if _, err := fmt.Print("Toi : "); err != nil {
@@ -45,15 +66,15 @@ func Run(ctx context.Context, a *agent.Agent, debug bool) error {
 }
 
 func sameTerminal(stdout, stderr *os.File) bool {
-	a, err := stdout.Stat()
-	if err != nil || a.Mode()&os.ModeCharDevice == 0 {
+	if !interactiveDevice(stdout) || !interactiveDevice(stderr) {
 		return false
 	}
-	b, err := stderr.Stat()
-	if err != nil || b.Mode()&os.ModeCharDevice == 0 {
-		return false
+	if runtime.GOOS == "windows" {
+		return true
 	}
-	return runtime.GOOS == "windows" || os.SameFile(a, b)
+	a, errA := stdout.Stat()
+	b, errB := stderr.Stat()
+	return errA == nil && errB == nil && os.SameFile(a, b)
 }
 
 func NewTrace() (printf func(string, ...any), closeTrace func()) {
@@ -78,10 +99,15 @@ func newTerminalText(file *os.File, color string) *terminalText {
 		return out
 	}
 	out.interactive, out.restore = enableANSI(file)
-	if _, noColor := os.LookupEnv("NO_COLOR"); !noColor && out.interactive {
+	if colorsEnabled(out.interactive) {
 		out.color = color
 	}
 	return out
+}
+
+func colorsEnabled(interactive bool) bool {
+	_, disabled := os.LookupEnv("NO_COLOR")
+	return interactive && !disabled
 }
 
 func (out *terminalText) close() {

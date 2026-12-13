@@ -24,9 +24,12 @@ func startSpinner(ctx context.Context, out *terminalText, abort context.CancelFu
 	}
 }
 
+var frames = [...]string{"◜◉ ", " ◉◝", " ◉◞", "◟◉ "}
+
+const frameInterval = 120 * time.Millisecond
+
 func animate(ctx context.Context, out *terminalText) error {
-	frames := [...]string{"◜◉ ", " ◉◝", " ◉◞", "◟◉ "}
-	ticker := time.NewTicker(120 * time.Millisecond)
+	ticker := time.NewTicker(frameInterval)
 	defer ticker.Stop()
 	for i := 0; ; i = (i + 1) % len(frames) {
 		frame := frames[i]
