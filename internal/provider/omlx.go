@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -33,7 +34,7 @@ func (o omlx) CheckModel(ctx context.Context, model string) error {
 	return fmt.Errorf("modèle %q introuvable dans oMLX ; vérifier les identifiants dans %s/models", model, o.api.baseURL)
 }
 
-func (o omlx) Chat(ctx context.Context, model string, messages []agent.Message) (string, error) {
+func (o omlx) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) error {
 	request := struct {
 		Model    string          `json:"model"`
 		Messages []agent.Message `json:"messages"`
@@ -46,20 +47,21 @@ func (o omlx) Chat(ctx context.Context, model string, messages []agent.Message) 
 		} `json:"choices"`
 	}
 	if err := o.query(ctx, http.MethodPost, "/chat/completions", request, &result); err != nil {
-		return "", err
+		return err
 	}
 	if len(result.Choices) == 0 {
-		return "", errors.New("réponse oMLX sans résultat")
+		return errors.New("réponse oMLX sans résultat")
 	}
 	choice := result.Choices[0]
 	if choice.FinishReason != "stop" {
-		return "", fmt.Errorf("réponse oMLX incomplète (finish_reason : %q)", choice.FinishReason)
+		return fmt.Errorf("réponse oMLX incomplète (finish_reason : %q)", choice.FinishReason)
 	}
 	answer := strings.TrimSpace(choice.Message.Content)
 	if choice.Message.Role != "assistant" || answer == "" {
-		return "", errors.New("réponse oMLX vide ou invalide")
+		return errors.New("réponse oMLX vide ou invalide")
 	}
-	return answer, nil
+	_, err := io.WriteString(out, answer)
+	return err
 }
 
 func (o omlx) query(ctx context.Context, method, path string, payload, result any) error {

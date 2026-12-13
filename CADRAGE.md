@@ -10,7 +10,7 @@ Le critère de progrès : pouvoir expliquer ce que le modèle a reçu, ce qu’i
 
 ## Point de départ
 
-Maki est aujourd’hui un [client de conversation local pour Ollama et oMLX](README.md). Il conserve par défaut les dix derniers échanges en mémoire et permet d’inspecter les échanges HTTP avec `-debug`. Il n’exécute pas encore d’outils.
+Maki est aujourd’hui un [client de conversation pour Ollama, oMLX et OpenAI](README.md). Chaque requête contient uniquement la question en cours. Il n’exécute pas encore d’outils.
 
 ## Ce que l’on veut maîtriser
 
@@ -25,7 +25,7 @@ On privilégie une implémentation directe en Go pour les mécanismes étudiés.
 
 Partir d’une question précise. Décrire le comportement attendu, puis modifier un seul facteur autant que possible. Comparer les observations avec l’attendu et décider de conserver, d’ajuster ou d’abandonner la modification. Distinguer ce que le code garantit de ce qui dépend des réponses variables du modèle.
 
-**Exemple réalisable aujourd’hui : que voit le modèle au onzième tour ?** Avec `-debug`, envoyer onze messages courts numérotés et sans données sensibles. Examiner le tableau `messages` de la onzième requête : il doit contenir les dix échanges précédents et la nouvelle question. À la douzième requête, le premier échange doit avoir disparu. La trace montre ce que Maki transmet, pas ce que le modèle utilise pour répondre.
+**Exemple : que reçoit le modèle à la deuxième question ?** Avec `-debug`, envoyer deux questions distinctes sans données sensibles. Dans la deuxième requête, le tableau `messages` (Ollama ou oMLX) ou `input` (OpenAI) doit contenir uniquement la deuxième question. La trace montre ce que Maki transmet, pas ce que le modèle utilise pour répondre.
 
 ## Limites du cadrage
 

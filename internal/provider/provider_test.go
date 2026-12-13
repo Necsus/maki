@@ -19,7 +19,7 @@ func (f transportFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func TestUnknownProvider(t *testing.T) {
-	if _, err := New("autre", nil, nil); err == nil || !strings.Contains(err.Error(), "autre") {
+	if _, err := New("autre", "", nil, nil); err == nil || !strings.Contains(err.Error(), "autre") {
 		t.Fatalf("fournisseur inconnu non signalé : %v", err)
 	}
 }
@@ -52,7 +52,7 @@ func TestOllamaCheckModel(t *testing.T) {
 			}
 			return &http.Response{StatusCode: tc.status, Body: http.NoBody}, nil
 		})}
-		provider, err := New("ollama", client, nil)
+		provider, err := New("ollama", "", client, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,7 +68,7 @@ func TestOllamaCheckModel(t *testing.T) {
 }
 
 func TestOllamaChat(t *testing.T) {
-	history := []agent.Message{{Role: "user", Content: "Bonjour"}}
+	messages := []agent.Message{{Role: "user", Content: "Bonjour"}}
 	client := &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
 		defer req.Body.Close()
 		if req.Method != http.MethodPost || req.URL.Path != "/api/chat" || req.Header.Get("Content-Type") != "application/json" {
@@ -77,18 +77,19 @@ func TestOllamaChat(t *testing.T) {
 		var body struct {
 			Messages []agent.Message `json:"messages"`
 		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || !slices.Equal(body.Messages, history) {
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || !slices.Equal(body.Messages, messages) {
 			t.Fatalf("messages inattendus : %v (%v)", body.Messages, err)
 		}
 		data := `{"message":{"role":"assistant","content":"Salut"},"done":true}`
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(data))}, nil
 	})}
-	provider, err := New("ollama", client, nil)
+	provider, err := New("ollama", "", client, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	answer, err := provider.Chat(t.Context(), "test:1", history)
-	if err != nil || answer != "Salut" {
-		t.Fatalf("réponse inattendue : %q (%v)", answer, err)
+	var answer strings.Builder
+	err = provider.Chat(t.Context(), "test:1", messages, &answer)
+	if err != nil || answer.String() != "Salut" {
+		t.Fatalf("réponse inattendue : %q (%v)", answer.String(), err)
 	}
 }

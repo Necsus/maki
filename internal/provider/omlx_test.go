@@ -13,7 +13,7 @@ import (
 
 func TestOMLX(t *testing.T) {
 	t.Setenv("OMLX_API_KEY", "test-only")
-	history := []agent.Message{
+	messages := []agent.Message{
 		{Role: "user", Content: "Q1"},
 		{Role: "assistant", Content: "R1"},
 		{Role: "user", Content: "Q2"},
@@ -38,7 +38,7 @@ func TestOMLX(t *testing.T) {
 			if err := decoder.Decode(&body); err != nil {
 				t.Fatal(err)
 			}
-			if body.Model != "local" || body.Stream == nil || *body.Stream || !slices.Equal(body.Messages, history) {
+			if body.Model != "local" || body.Stream == nil || *body.Stream || !slices.Equal(body.Messages, messages) {
 				t.Fatalf("requête oMLX incorrecte : %+v", body)
 			}
 			data = `{"choices":[{"message":{"role":"assistant","content":" R2 "},"finish_reason":"stop"}]}`
@@ -47,16 +47,17 @@ func TestOMLX(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(data))}, nil
 	})}
-	provider, err := New("omlx", client, nil)
+	provider, err := New("omlx", "", client, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := provider.CheckModel(t.Context(), "local"); err != nil {
 		t.Fatal(err)
 	}
-	answer, err := provider.Chat(t.Context(), "local", history)
-	if err != nil || answer != "R2" {
-		t.Fatalf("réponse inattendue : %q (%v)", answer, err)
+	var answer strings.Builder
+	err = provider.Chat(t.Context(), "local", messages, &answer)
+	if err != nil || answer.String() != "R2" {
+		t.Fatalf("réponse inattendue : %q (%v)", answer.String(), err)
 	}
 }
 
@@ -85,12 +86,12 @@ func TestOMLXErrors(t *testing.T) {
 			}
 			return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 		})}
-		provider, err := New("omlx", client, nil)
+		provider, err := New("omlx", "", client, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if tc.chat {
-			_, err = provider.Chat(t.Context(), "local", []agent.Message{{Role: "user", Content: "Q"}})
+			err = provider.Chat(t.Context(), "local", []agent.Message{{Role: "user", Content: "Q"}}, io.Discard)
 		} else {
 			err = provider.CheckModel(t.Context(), "local")
 		}

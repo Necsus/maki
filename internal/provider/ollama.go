@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -29,7 +30,7 @@ func (o ollama) CheckModel(ctx context.Context, model string) error {
 	}
 }
 
-func (o ollama) Chat(ctx context.Context, model string, messages []agent.Message) (string, error) {
+func (o ollama) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) error {
 	request := struct {
 		Model    string          `json:"model"`
 		Messages []agent.Message `json:"messages"`
@@ -38,12 +39,12 @@ func (o ollama) Chat(ctx context.Context, model string, messages []agent.Message
 	}{Model: model, Messages: messages, Stream: false, Think: false}
 	response, err := o.api.request(ctx, http.MethodPost, "/chat", request)
 	if err != nil {
-		return "", fmt.Errorf("joindre Ollama : %w", err)
+		return fmt.Errorf("joindre Ollama : %w", err)
 	}
 	defer response.Body.Close()
 	data, err := o.api.readBody(response)
 	if err != nil {
-		return "", fmt.Errorf("Ollama : %w", err)
+		return fmt.Errorf("Ollama : %w", err)
 	}
 
 	var result struct {
@@ -53,17 +54,18 @@ func (o ollama) Chat(ctx context.Context, model string, messages []agent.Message
 	}
 	decodeErr := json.Unmarshal(data, &result)
 	if result.Error != "" && decodeErr == nil {
-		return "", fmt.Errorf("Ollama : %s", result.Error)
+		return fmt.Errorf("Ollama : %s", result.Error)
 	}
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Ollama : HTTP %d", response.StatusCode)
+		return fmt.Errorf("Ollama : HTTP %d", response.StatusCode)
 	}
 	if decodeErr != nil {
-		return "", fmt.Errorf("décoder la réponse Ollama : %w", decodeErr)
+		return fmt.Errorf("décoder la réponse Ollama : %w", decodeErr)
 	}
 	answer := strings.TrimSpace(result.Message.Content)
 	if !result.Done || result.Message.Role != "assistant" || answer == "" {
-		return "", errors.New("réponse Ollama vide ou incomplète")
+		return errors.New("réponse Ollama vide ou incomplète")
 	}
-	return answer, nil
+	_, err = io.WriteString(out, answer)
+	return err
 }

@@ -3,7 +3,9 @@ package agent
 import (
 	"context"
 	"errors"
+	"io"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -18,52 +20,54 @@ func (p *fakeProvider) CheckModel(_ context.Context, model string) error {
 	return p.err
 }
 
-func (p *fakeProvider) Chat(_ context.Context, model string, messages []Message) (string, error) {
+func (p *fakeProvider) Chat(_ context.Context, model string, messages []Message, out io.Writer) error {
 	if model != p.model {
-		return "", errors.New("modèle différent de celui vérifié au démarrage")
+		return errors.New("modèle différent de celui vérifié au démarrage")
 	}
 	p.messages = slices.Clone(messages)
 	if p.err != nil {
-		return "", p.err
+		return p.err
 	}
-	return "réponse à " + messages[len(messages)-1].Content, nil
+	_, err := io.WriteString(out, "réponse à "+messages[len(messages)-1].Content)
+	return err
 }
 
-func TestConversation(t *testing.T) {
+func TestAskSendsOnlyCurrentQuestion(t *testing.T) {
 	p := &fakeProvider{}
-	a, err := New(t.Context(), p, "local", 1)
+	a, err := New(t.Context(), p, "local")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, question := range []string{"Q1", "Q2", "Q3"} {
-		answer, err := a.Ask(t.Context(), question)
-		if err != nil || answer != "réponse à "+question {
-			t.Fatalf("%s : réponse %q, erreur %v", question, answer, err)
+		var answer strings.Builder
+		err := a.Ask(t.Context(), question, &answer)
+		if err != nil || answer.String() != "réponse à "+question {
+			t.Fatalf("%s : réponse %q, erreur %v", question, answer.String(), err)
 		}
-	}
-	want := []Message{{"user", "Q2"}, {"assistant", "réponse à Q2"}, {"user", "Q3"}}
-	if !slices.Equal(p.messages, want) {
-		t.Errorf("troisième requête : obtenu %v, attendu %v", p.messages, want)
+		want := []Message{{Role: "user", Content: question}}
+		if !slices.Equal(p.messages, want) {
+			t.Errorf("%s : obtenu %v, attendu %v", question, p.messages, want)
+		}
 	}
 }
 
 func TestProviderFailure(t *testing.T) {
 	failure := errors.New("modèle indisponible")
 	p := &fakeProvider{err: failure}
-	if _, err := New(t.Context(), p, "local", 2); !errors.Is(err, failure) {
+	if _, err := New(t.Context(), p, "local"); !errors.Is(err, failure) {
 		t.Fatalf("erreur de démarrage inattendue : %v", err)
 	}
 	p.err = nil
-	a, err := New(t.Context(), p, "local", 2)
+	a, err := New(t.Context(), p, "local")
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.err = failure
-	if _, err := a.Ask(t.Context(), "échec"); !errors.Is(err, failure) {
+	if err := a.Ask(t.Context(), "échec", io.Discard); !errors.Is(err, failure) {
 		t.Fatalf("erreur de conversation inattendue : %v", err)
 	}
 	p.err = nil
-	if _, err := a.Ask(t.Context(), "nouvel essai"); err != nil {
+	if err := a.Ask(t.Context(), "nouvel essai", io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(p.messages, []Message{{"user", "nouvel essai"}}) {

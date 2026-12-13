@@ -4,15 +4,19 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
+	"os/signal"
+	"runtime"
 	"strings"
 
 	"github.com/necsus/maki/internal/agent"
 )
 
-func Run(ctx context.Context, a *agent.Agent) error {
+func Run(ctx context.Context, a *agent.Agent, debug bool) error {
 	output := newTerminalText(os.Stdout, "\x1b[32m")
 	defer output.close()
+	buffered := debug && sameTerminal(os.Stdout, os.Stderr)
 	input := bufio.NewScanner(os.Stdin)
 	for {
 		if _, err := fmt.Print("Toi : "); err != nil {
@@ -31,14 +35,25 @@ func Run(ctx context.Context, a *agent.Agent) error {
 		if text == "" {
 			continue
 		}
-		answer, err := a.Ask(ctx, text)
+		turn, stop := signal.NotifyContext(ctx, os.Interrupt)
+		err := output.answer(turn, a, text, buffered)
+		stop()
 		if err != nil {
 			return err
 		}
-		if err := output.printf("Maki : %s\n", answer); err != nil {
-			return fmt.Errorf("afficher la réponse : %w", err)
-		}
 	}
+}
+
+func sameTerminal(stdout, stderr *os.File) bool {
+	a, err := stdout.Stat()
+	if err != nil || a.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	b, err := stderr.Stat()
+	if err != nil || b.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	return runtime.GOOS == "windows" || os.SameFile(a, b)
 }
 
 func NewTrace() (printf func(string, ...any), closeTrace func()) {
@@ -51,18 +66,20 @@ func NewTrace() (printf func(string, ...any), closeTrace func()) {
 }
 
 type terminalText struct {
-	file    *os.File
-	color   string
-	restore func() error
+	file        io.Writer
+	color       string
+	interactive bool
+	restore     func() error
 }
 
 func newTerminalText(file *os.File, color string) *terminalText {
 	out := &terminalText{file: file}
-	if _, noColor := os.LookupEnv("NO_COLOR"); noColor || os.Getenv("TERM") == "dumb" {
+	if os.Getenv("TERM") == "dumb" {
 		return out
 	}
-	if enabled, restore := enableANSI(file); enabled {
-		out.color, out.restore = color, restore
+	out.interactive, out.restore = enableANSI(file)
+	if _, noColor := os.LookupEnv("NO_COLOR"); !noColor && out.interactive {
+		out.color = color
 	}
 	return out
 }
