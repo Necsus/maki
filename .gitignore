@@ -1,0 +1,23 @@
+# Configuration locale de Pi
+.pi/
+
+# Binaires Go
+/maki
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+
+# Couverture et profils Go
+/coverage/
+coverage.out
+coverage.html
+*.coverprofile
+*.prof
+
+# Espace de travail Go local
+/go.work
+/go.work.sum
