@@ -1,7 +1,6 @@
 package openai
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider/responses"
 )
 
 func (p *Provider) request(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
@@ -39,6 +39,9 @@ func (p *Provider) request(ctx context.Context, method, path string, body []byte
 	}
 	resp, err := p.client.Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errors.New("service ChatGPT inaccessible ou délai dépassé")
 	}
 	if p.trace != nil {
@@ -47,7 +50,7 @@ func (p *Provider) request(ctx context.Context, method, path string, body []byte
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
 		var problem struct {
-			Error apiError `json:"error"`
+			Error responses.Failure `json:"error"`
 		}
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&problem); err != nil {
 			return nil, apiFailure(resp.StatusCode, "")
@@ -89,12 +92,10 @@ func (p *Provider) CheckModel(ctx context.Context, model string) error {
 }
 
 func (p *Provider) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) error {
-	body, err := json.Marshal(struct {
-		Model  string          `json:"model"`
-		Input  []agent.Message `json:"input"`
-		Store  bool            `json:"store"`
-		Stream bool            `json:"stream"`
-	}{Model: model, Input: messages, Store: false, Stream: true})
+	request := responses.NewRequest(model, messages)
+	store := false
+	request.Store = &store
+	body, err := json.Marshal(request)
 	if err != nil {
 		return errors.New("encodage de la requête ChatGPT impossible")
 	}
@@ -103,11 +104,15 @@ func (p *Provider) Chat(ctx context.Context, model string, messages []agent.Mess
 		return err
 	}
 	defer resp.Body.Close()
-	return p.readStream(resp.Body, out)
-}
-
-type apiError struct {
-	Code string `json:"code"`
+	err = responses.ReadStream(ctx, resp.Body, out, p.trace)
+	var failure *responses.Failure
+	if errors.As(err, &failure) {
+		return apiFailure(0, failure.Code)
+	}
+	if err != nil {
+		return fmt.Errorf("ChatGPT : %w", err)
+	}
+	return nil
 }
 
 func apiFailure(status int, code string) error {
@@ -125,85 +130,4 @@ func apiFailure(status int, code string) error {
 	default:
 		return errors.New("échec de la génération ChatGPT")
 	}
-}
-
-// Une coupure peut survenir après le dernier fragment : attendre response.completed.
-func (p *Provider) readStream(r io.Reader, out io.Writer) error {
-	const maxAnswer = 1 << 20
-	const maxEvent = 4 << 20
-	scanner := bufio.NewScanner(io.LimitReader(r, 32<<20))
-	scanner.Buffer(make([]byte, 4096), maxEvent)
-	var data strings.Builder
-	var written int
-	var hasText bool
-	for scanner.Scan() {
-		line := scanner.Text()
-		if value, ok := strings.CutPrefix(line, "data:"); ok {
-			if data.Len()+len(value)+1 > maxEvent {
-				return errors.New("événement ChatGPT trop volumineux")
-			}
-			data.WriteString(strings.TrimPrefix(value, " "))
-			data.WriteByte('\n')
-		}
-		if line != "" || data.Len() == 0 {
-			continue
-		}
-		var event struct {
-			Type     string   `json:"type"`
-			Delta    string   `json:"delta"`
-			Code     string   `json:"code"`
-			Error    apiError `json:"error"`
-			Response struct {
-				Error apiError `json:"error"`
-			} `json:"response"`
-		}
-		if err := json.Unmarshal([]byte(data.String()), &event); err != nil {
-			return errors.New("événement ChatGPT invalide")
-		}
-		data.Reset()
-		// Ne pas recopier les objets SSE bruts : ils peuvent inclure des métadonnées sensibles.
-		if p.trace != nil {
-			if event.Type == "response.output_text.delta" {
-				p.trace("<<< SSE %q delta=%q\n", event.Type, event.Delta)
-			} else {
-				p.trace("<<< SSE %q\n", event.Type)
-			}
-		}
-		switch event.Type {
-		case "response.output_text.delta":
-			if event.Delta == "" {
-				continue
-			}
-			if written+len(event.Delta) > maxAnswer {
-				return errors.New("réponse ChatGPT trop volumineuse")
-			}
-			n, err := io.WriteString(out, event.Delta)
-			if err != nil {
-				return err
-			}
-			if n != len(event.Delta) {
-				return io.ErrShortWrite
-			}
-			written += n
-			hasText = hasText || strings.TrimSpace(event.Delta) != ""
-		case "response.failed":
-			return apiFailure(0, event.Response.Error.Code)
-		case "error":
-			if event.Code == "" {
-				event.Code = event.Error.Code
-			}
-			return apiFailure(0, event.Code)
-		case "response.incomplete":
-			return errors.New("réponse ChatGPT incomplète")
-		case "response.completed":
-			if !hasText {
-				return errors.New("réponse ChatGPT vide")
-			}
-			return nil
-		}
-	}
-	if scanner.Err() != nil {
-		return errors.New("lecture du flux ChatGPT impossible")
-	}
-	return errors.New("flux ChatGPT interrompu avant confirmation")
 }

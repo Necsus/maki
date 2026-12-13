@@ -25,7 +25,7 @@ On privilégie une implémentation directe en Go pour les mécanismes étudiés.
 
 Partir d’une question précise. Décrire le comportement attendu, puis modifier un seul facteur autant que possible. Comparer les observations avec l’attendu et décider de conserver, d’ajuster ou d’abandonner la modification. Distinguer ce que le code garantit de ce qui dépend des réponses variables du modèle.
 
-**Exemple : que reçoit le modèle à la deuxième question ?** Avec `-debug`, envoyer deux questions distinctes sans données sensibles. Dans la deuxième requête, le tableau `messages` (Ollama ou oMLX) ou `input` (OpenAI) doit contenir uniquement la deuxième question. La trace montre ce que Maki transmet, pas ce que le modèle utilise pour répondre.
+**Exemple : que reçoit le modèle à la deuxième question ?** Avec `-debug`, envoyer deux questions distinctes sans données sensibles. Dans le deuxième `POST /v1/responses`, le tableau `input` doit contenir uniquement la deuxième question, quel que soit le fournisseur. La trace montre ce que Maki transmet, pas ce que le modèle utilise pour répondre.
 
 ## Limites du cadrage
 

@@ -6,11 +6,11 @@ Le [cadrage du projet](CADRAGE.md) présente les objectifs d’apprentissage en 
 
 ## Démarrage
 
-Maki fonctionne sous Windows, Linux et macOS avec Go 1.24+. Pour Ollama et oMLX, démarre le serveur local avant Maki.
+Maki fonctionne sous Windows, Linux et macOS avec Go 1.24+. Pour Ollama et oMLX, démarre le serveur local avant Maki. Il doit prendre en charge `POST /v1/responses` en flux SSE (Server-Sent Events), y compris `response.completed`. Maki ne renvoie pas la question sur une autre route en cas d’échec.
 
 ### Ollama (par défaut)
 
-Sans `-provider`, Maki utilise `-provider ollama`. Si nécessaire, lance `ollama serve` dans un terminal séparé.
+Sans `-provider`, Maki utilise `-provider ollama`. Ollama propose [Responses depuis la version 0.13.3](https://docs.ollama.com/api/openai-compatibility#responses-api). Maki envoie `think: false`. Si nécessaire, lance `ollama serve` dans un terminal séparé.
 
 Depuis le dépôt, liste les modèles installés puis lance Maki avec le nom de celui que tu veux utiliser :
 
@@ -26,10 +26,10 @@ Remplace `qwen3:4b` par un modèle installé, ou installe cet exemple avec `olla
 Remplace `NOM_DU_MODELE` par l’identifiant exact (`data[].id`) annoncé par ton serveur oMLX dans `http://127.0.0.1:8000/v1/models`.
 
 ```sh
-go run ./cmd/maki -provider omlx -model NOM_DU_MODELE -debug
+go run ./cmd/maki -provider omlx -model NOM_DU_MODELE
 ```
 
-Si ton serveur exige une clé, Maki lit `OMLX_API_KEY` dans l’environnement du processus et l’envoie uniquement à oMLX. Sans cette variable, Maki n’envoie pas d’en-tête d’autorisation.
+Maki demande à oMLX de ne pas stocker la réponse (`store: false`). Si ton serveur exige une clé, Maki lit `OMLX_API_KEY` dans l’environnement du processus et l’envoie uniquement à oMLX. Sans cette variable, Maki n’envoie pas d’en-tête d’autorisation.
 
 ### OpenAI avec un abonnement ChatGPT
 
@@ -47,7 +47,7 @@ Autorise Maki dans le navigateur. Le retour OAuth écoute temporairement sur `12
 go run ./cmd/maki -provider openai -model NOM_DU_MODELE
 ```
 
-Maki envoie ta question à OpenAI avec `store: false`. Les fragments de texte s’affichent dès leur réception. Si le flux échoue après le premier fragment, Maki signale que la réponse affichée est partielle.
+Maki envoie ta question à OpenAI avec `store: false`.
 
 La session est renouvelée automatiquement. Le fichier `maki/openai.enc` du répertoire de configuration utilisateur est chiffré avec une clé conservée dans le trousseau système. Un trousseau accessible est requis. Pour un autre compte, ajoute `-account travail` à chaque commande, y compris à la déconnexion. Sans `-account`, le profil s’appelle `default`.
 
@@ -63,7 +63,7 @@ Avant d’afficher `Toi :`, Maki vérifie le modèle auprès du fournisseur choi
 
 À l’invite `Toi :`, saisis un message et appuie sur Entrée. Chaque question est indépendante : Maki transmet uniquement le message courant au fournisseur. Tape `/quit` pour quitter.
 
-Pendant l’attente, un arc tourne autour du maki `◉` devant `Working…`. Au premier texte, l’indicateur laisse place à `Maki :`. OpenAI affiche le texte progressivement, Ollama et oMLX répondent en un bloc. L’animation est désactivée si la sortie est redirigée ou le terminal incompatible.
+Pendant l’attente, un arc tourne autour du maki `◉` devant `Working…`. Au premier texte, l’indicateur laisse place à `Maki :`. Les trois fournisseurs affichent les fragments dès leur réception. Si le flux échoue après le premier fragment, Maki signale que le texte affiché est partiel. L’animation est désactivée si la sortie est redirigée ou le terminal incompatible.
 
 ## Voir les échanges HTTP
 
@@ -71,9 +71,7 @@ Pendant l’attente, un arc tourne autour du maki `◉` devant `Working…`. Au 
 go run ./cmd/maki -model qwen3:4b -debug
 ```
 
-`-debug` affiche sur `stderr` la méthode, l’URL, le JSON envoyé et le statut HTTP, sans les en-têtes. Pour Ollama et oMLX, il affiche aussi le JSON reçu pour `/api/chat` et les réponses réussies d’oMLX.
-
-Avec OpenAI, tu vois le JSON de `POST /responses`, puis le type de chaque événement SSE et les fragments `response.output_text.delta` dès leur réception. Seul `response.completed` valide la réponse finale. Le catalogue, les échanges OAuth et les corps d’erreur bruts d’OpenAI ne sont pas affichés.
+`-debug` affiche sur `stderr` la méthode, l’URL, le JSON envoyé et le statut HTTP. Pour `POST /v1/responses`, tu vois ensuite le type de chaque événement SSE et les fragments `response.output_text.delta` dès leur réception. Un statut HTTP 200 ne suffit pas : Maki attend `response.completed` pour confirmer la fin du texte. Les en-têtes, les catalogues, les échanges OAuth et les erreurs brutes du serveur ne sont pas affichés.
 
 Si les traces et les réponses partagent le terminal, Maki désactive l’animation et affiche la réponse en un bloc après validation du flux. Pour garder le rendu progressif, omets `-debug` ou redirige `stderr`. Par exemple, `-debug 2>traces.log` écrit les traces et les erreurs dans un fichier.
 
@@ -87,6 +85,12 @@ Dans un terminal compatible ANSI, le texte du debug apparaît en cyan et les ré
 - [`internal/agent`](internal/agent) transmet chaque question au modèle sélectionné. Il définit l’interface `Provider` dont il a besoin, sans dépendre de HTTP ni du terminal.
 - [`internal/provider`](internal/provider) traduit ces appels pour Ollama, oMLX et [OpenAI](internal/provider/openai).
 - [`internal/ui`](internal/ui) gère la saisie, `/quit`, l’affichage et les couleurs du terminal.
+
+### Ajouter un fournisseur
+
+Implémente `agent.Provider`, raccorde-le dans [`provider.New`](internal/provider/provider.go) et complète l’aide de `-provider` dans [`cmd/maki`](cmd/maki/main.go). Le fournisseur vérifie le modèle, gère son authentification et traduit ses erreurs. S’il utilise Responses, reprends [`responses.NewRequest` et `responses.ReadStream`](internal/provider/responses/responses.go) comme dans [Ollama](internal/provider/ollama.go).
+
+Pour un autre protocole, décode le flux dans `Chat` et écris les fragments dans l’`io.Writer` reçu, sans modifier l’agent ni le terminal. Propage les erreurs d’écriture et ne renvoie `nil` qu’après confirmation de fin par le protocole. Avec un transport simulé, vérifie que le premier fragment est déjà écrit avant de livrer le suivant.
 
 ## Tests
 

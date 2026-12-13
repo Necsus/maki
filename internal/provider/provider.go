@@ -13,10 +13,10 @@ func New(name, account string, client *http.Client, trace func(string, ...any)) 
 	api := localAPI{client: client, trace: trace}
 	switch name {
 	case "ollama":
-		api.baseURL = "http://127.0.0.1:11434/api"
+		api.baseURL = "http://127.0.0.1:11434"
 		return ollama{api}, nil
 	case "omlx":
-		api.baseURL = "http://127.0.0.1:8000/v1"
+		api.baseURL = "http://127.0.0.1:8000"
 		api.key = os.Getenv("OMLX_API_KEY")
 		return omlx{api}, nil
 	case "openai":

@@ -35,6 +35,9 @@ func TestChatGPT(t *testing.T) {
 		case "GET /v1/models":
 			return reply(200, `{"models":[{"slug":"visible","visibility":"list"},{"slug":"privé","visibility":"hide"}]}`)
 		case "POST /v1/responses":
+			if r.Header.Get("Accept") != "text/event-stream" || r.Header.Get("Content-Type") != "application/json" {
+				t.Fatal("types HTTP incorrects")
+			}
 			var body struct {
 				Model  string          `json:"model"`
 				Input  []agent.Message `json:"input"`
@@ -90,17 +93,18 @@ func TestChatGPT(t *testing.T) {
 
 func TestStreamTraceExcludesRawErrors(t *testing.T) {
 	var trace strings.Builder
-	p := &Provider{trace: func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) }}
+	p := connectedProvider(t)
+	p.trace = func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) }
 	stream := fragment + `data: {"type":"response.failed","response":{"error":{"message":"test-access"}}}` + "\n\n"
 	var text strings.Builder
-	err := p.readStream(strings.NewReader(stream), &text)
+	err := chatStream(t, p, strings.NewReader(stream), &text)
 	if text.String() != "Bon" || err == nil || !strings.Contains(trace.String(), "response.failed") || strings.Contains(trace.String(), "test-access") {
 		t.Fatal("une erreur SSE après un fragment doit être signalée sans exposer son contenu")
 	}
 }
 
 func TestIncompleteStreams(t *testing.T) {
-	p := &Provider{}
+	p := connectedProvider(t)
 	for _, tc := range []struct{ event, want string }{
 		{"", "interrompu"},
 		{`{"type":"response.incomplete"}`, "incomplète"},
@@ -113,7 +117,7 @@ func TestIncompleteStreams(t *testing.T) {
 			stream += "data: " + tc.event + "\n\n"
 		}
 		var text strings.Builder
-		err := p.readStream(strings.NewReader(stream), &text)
+		err := chatStream(t, p, strings.NewReader(stream), &text)
 		if text.String() != "Bon" || err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("attendu %s après le premier fragment, reçu %q (%v)", tc.want, text.String(), err)
 		}

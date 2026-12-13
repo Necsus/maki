@@ -1,0 +1,147 @@
+// Package responses gère le texte en flux de l’API Responses.
+package responses
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+
+	"github.com/necsus/maki/internal/agent"
+)
+
+type Request struct {
+	Model string          `json:"model"`
+	Input []agent.Message `json:"input"`
+	// nil omet l’option ; false doit être transmis explicitement.
+	Store  *bool `json:"store,omitempty"`
+	Think  *bool `json:"think,omitempty"`
+	Stream bool  `json:"stream"`
+}
+
+func NewRequest(model string, messages []agent.Message) Request {
+	return Request{Model: model, Input: messages, Stream: true}
+}
+
+// Failure permet au fournisseur de traduire un code sans exposer l’erreur brute.
+type Failure struct {
+	Code string `json:"code"`
+}
+
+func (*Failure) Error() string { return "échec de la génération" }
+
+type event struct {
+	Type     string   `json:"type"`
+	Delta    string   `json:"delta"`
+	Code     string   `json:"code"`
+	Error    *Failure `json:"error"`
+	Response struct {
+		Status string   `json:"status"`
+		Error  *Failure `json:"error"`
+	} `json:"response"`
+}
+
+const (
+	maxAnswer = 1 << 20
+	maxEvent  = 4 << 20
+	maxStream = 32 << 20
+)
+
+// Un événement SSE se termine sur une ligne vide et peut contenir plusieurs
+// lignes data:. Les commentaires et les autres champs ne font pas partie du JSON.
+func readEvent(ctx context.Context, scanner *bufio.Scanner) (event, error) {
+	var data bytes.Buffer
+	for ctx.Err() == nil && scanner.Scan() {
+		if err := ctx.Err(); err != nil {
+			return event{}, err
+		}
+		line := scanner.Text()
+		if value, ok := strings.CutPrefix(line, "data:"); ok {
+			if data.Len()+len(value)+1 > maxEvent {
+				return event{}, errors.New("événement SSE trop volumineux")
+			}
+			data.WriteString(strings.TrimPrefix(value, " "))
+			data.WriteByte('\n')
+		}
+		if line != "" || data.Len() == 0 {
+			continue
+		}
+		var e event
+		if err := json.Unmarshal(data.Bytes(), &e); err != nil || e.Type == "" {
+			return event{}, errors.New("événement Responses invalide")
+		}
+		return e, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return event{}, err
+	}
+	if scanner.Err() != nil {
+		return event{}, errors.New("lecture du flux SSE impossible")
+	}
+	return event{}, errors.New("flux interrompu avant confirmation")
+}
+
+// ReadStream écrit les fragments sans attendre la fin. Seul response.completed
+// confirme le succès, même si le dernier fragment est déjà affiché.
+func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(string, ...any)) error {
+	scanner := bufio.NewScanner(io.LimitReader(r, maxStream))
+	scanner.Buffer(make([]byte, 4096), maxEvent)
+	var written int
+	var hasText bool
+	for {
+		e, err := readEvent(ctx, scanner)
+		if err != nil {
+			return err
+		}
+		// Les événements bruts peuvent contenir des métadonnées sensibles.
+		if trace != nil {
+			if e.Type == "response.output_text.delta" {
+				trace("<<< SSE %q delta=%q\n", e.Type, e.Delta)
+			} else {
+				trace("<<< SSE %q\n", e.Type)
+			}
+		}
+		if e.Response.Error != nil {
+			return e.Response.Error
+		}
+		if e.Error != nil {
+			if e.Error.Code == "" {
+				e.Error.Code = e.Code
+			}
+			return e.Error
+		}
+		switch e.Type {
+		case "response.output_text.delta":
+			if e.Delta == "" {
+				continue
+			}
+			if written+len(e.Delta) > maxAnswer {
+				return errors.New("réponse trop volumineuse")
+			}
+			n, err := io.WriteString(out, e.Delta)
+			if err != nil {
+				return err
+			}
+			if n != len(e.Delta) {
+				return io.ErrShortWrite
+			}
+			written += n
+			hasText = hasText || strings.TrimSpace(e.Delta) != ""
+		case "response.failed", "error":
+			return &Failure{Code: e.Code}
+		case "response.incomplete":
+			return errors.New("réponse incomplète")
+		case "response.completed":
+			if e.Response.Status != "" && e.Response.Status != "completed" {
+				return errors.New("réponse incomplète")
+			}
+			if !hasText {
+				return errors.New("réponse vide")
+			}
+			return nil
+		}
+	}
+}
