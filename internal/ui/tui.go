@@ -17,8 +17,8 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
-func runTUI(ctx context.Context, a *agent.Agent, provider, model string, color bool) error {
-	m := newTUI(ctx, a, provider, model, color)
+func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool) error {
+	m := newTUI(ctx, a, session, color)
 	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(os.Stdin),
 		tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	// Une fermeture externe du terminal peut court-circuiter les touches de sortie.
@@ -36,6 +36,7 @@ type tui struct {
 	editor   textarea.Model
 	viewport viewport.Model
 	styles   palette
+	session  SessionInfo
 	model    string
 	dir      string
 	width    int
@@ -50,10 +51,10 @@ type tui struct {
 	quitting     bool
 }
 
-func newTUI(ctx context.Context, a *agent.Agent, provider, model string, color bool) *tui {
-	m := &tui{ctx: ctx, agent: a, styles: newPalette(color)}
-	m.conversation = initialContext(provider, true)
-	m.model = statusText(provider + " · " + model)
+func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool) *tui {
+	m := &tui{ctx: ctx, agent: a, session: session, styles: newPalette(color)}
+	m.conversation = initialContext(session.Provider, true)
+	m.model = statusText(session.Provider + " · " + session.Model)
 	m.dir = launchDir()
 	m.viewport = viewport.New(0, 0)
 	m.editor = textarea.New()
@@ -129,6 +130,10 @@ func (m *tui) layout(resized bool) {
 		m.editor, _ = m.editor.Update(nil)
 	}
 	m.layoutViewport(follow)
+	if changed && !resized && len(m.exchanges) == 0 && m.inspection == "" {
+		// Un brouillon multiligne peut réduire la place disponible pour le logo.
+		m.reflow()
+	}
 }
 
 func launchDir() string {
@@ -190,7 +195,9 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else if m.inspection != "" {
 				m.inspection = ""
 				m.reflow()
-				m.viewport.GotoBottom()
+				if len(m.exchanges) > 0 {
+					m.viewport.GotoBottom()
+				}
 				return m, nil
 			}
 		case tea.KeyEnter:
@@ -250,7 +257,7 @@ func (m *tui) submit() tea.Cmd {
 	m.frame = 0
 	m.turn = startTurn(m.ctx, m.agent, m.conversation, question)
 	m.reflow()
-	if wasInspecting {
+	if wasInspecting || len(m.exchanges) == 1 {
 		m.viewport.GotoBottom()
 	}
 	return tea.Batch(tick(m.turn), m.turn.next)

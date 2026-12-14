@@ -7,7 +7,11 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-const commandColor = 0xC4A7E7
+const (
+	commandColor = 0xC4A7E7
+	grayColor    = 0x909090
+	greenColor   = 0x69B578
+)
 
 type palette struct {
 	salmon, green, gray, red, command, question, rule tint
@@ -23,8 +27,8 @@ func newPalette(color bool) palette {
 	}
 	return palette{
 		salmon:   newTint(0xFA8072, false),
-		green:    newTint(0x69B578, false),
-		gray:     newTint(0x909090, false),
+		green:    newTint(greenColor, false),
+		gray:     newTint(grayColor, false),
 		red:      newTint(0xE05A5A, false),
 		command:  newTint(commandColor, false),
 		question: newTint(accent, true),

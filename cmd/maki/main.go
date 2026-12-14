@@ -62,9 +62,14 @@ func run(providerName, model, account string, debug, logout bool) error {
 	if err != nil {
 		return err
 	}
+	session := ui.SessionInfo{Provider: providerName, Model: model, Profile: account}
+	if debug || logout {
+		if err := session.WriteProfile(os.Stderr); err != nil {
+			return err
+		}
+	}
 	ctx := context.Background()
 	if remote, ok := p.(*openai.Provider); ok {
-		fmt.Fprintf(os.Stderr, "Profil ChatGPT : %s\n", account)
 		if logout {
 			if err := remote.Logout(ctx); err != nil {
 				return err
@@ -82,5 +87,5 @@ func run(providerName, model, account string, debug, logout bool) error {
 	if err != nil {
 		return err
 	}
-	return ui.Run(ctx, a, providerName, model, debug)
+	return ui.Run(ctx, a, session, debug)
 }

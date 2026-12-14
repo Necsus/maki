@@ -13,15 +13,67 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
-func Run(ctx context.Context, a *agent.Agent, provider, model string, debug bool) error {
+type SessionInfo struct {
+	Provider string
+	Model    string
+	Profile  string
+}
+
+func (s SessionInfo) providerLabel() string {
+	switch s.Provider {
+	case "openai":
+		return "OpenAI"
+	case "ollama":
+		return "Ollama"
+	case "omlx":
+		return "oMLX"
+	default:
+		return statusText(s.Provider)
+	}
+}
+
+func (s SessionInfo) writeDebugInfo(w io.Writer, color bool) error {
+	var label, value tint
+	if color {
+		label = newTint(grayColor, false)
+		value = newTint(greenColor, false)
+	}
+	_, err := fmt.Fprintf(w, "\n%s    %s\n%s       %s\n\n",
+		label.paint("Provider"), value.paint(s.providerLabel()),
+		label.paint("Model"), value.paint(statusText(s.Model)))
+	return err
+}
+
+func (s SessionInfo) WriteProfile(w io.Writer) error {
+	if s.Provider != "openai" {
+		return nil
+	}
+	if _, err := fmt.Fprintf(w, "Profil ChatGPT : %s\n", s.Profile); err != nil {
+		return fmt.Errorf("afficher le profil ChatGPT : %w", err)
+	}
+	return nil
+}
+
+func Run(ctx context.Context, a *agent.Agent, session SessionInfo, debug bool) error {
 	output := newTerminalText(os.Stdout, "\x1b[32m")
 	defer output.close()
 	buffered := debug && sameTerminal(os.Stdout, os.Stderr)
+	if debug {
+		if err := session.writeDebugInfo(os.Stderr, buffered && output.color != ""); err != nil {
+			return fmt.Errorf("afficher le fournisseur et le modèle : %w", err)
+		}
+	}
 	interactive := interactiveDevice(os.Stdin)
 	if useTUI(interactive, output.interactive, buffered) {
-		return runTUI(ctx, a, provider, model, output.color != "")
+		return runTUI(ctx, a, session, output.color != "")
 	}
-	output.conversation = initialContext(provider, interactive)
+	// En debug, le profil précède déjà les traces de connexion.
+	if !debug {
+		if err := session.WriteProfile(os.Stderr); err != nil {
+			return err
+		}
+	}
+	output.conversation = initialContext(session.Provider, interactive)
 	return output.runText(ctx, a, os.Stdin, buffered)
 }
 

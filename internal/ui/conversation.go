@@ -30,11 +30,15 @@ func (m *tui) reflow() {
 		m.viewport.SetContent(m.styles.command.paint(text))
 		return
 	}
+	welcome := m.welcome()
 	if len(m.exchanges) == 0 {
-		m.viewport.SetContent("")
+		m.viewport.SetContent(welcome)
+		m.viewport.GotoTop()
 		return
 	}
 	var content strings.Builder
+	content.WriteString(welcome)
+	content.WriteString("\n\n")
 	padding := m.inset()
 	if m.styles.question == "" {
 		// Sans fond ni préfixe, le retrait distingue la question de la réponse.

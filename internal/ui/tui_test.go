@@ -41,7 +41,7 @@ func TestTUIMode(t *testing.T) {
 }
 
 func TestTUIEditor(t *testing.T) {
-	m := newTUI(t.Context(), nil, "local", "modèle", false)
+	m := newTUI(t.Context(), nil, SessionInfo{Provider: "local", Model: "modèle"}, false)
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if m.turn != nil {
 		t.Fatal("question vide envoyée")
@@ -73,7 +73,7 @@ func newConversation(t *testing.T, f chatFunc) *tui {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	t.Cleanup(cancel)
-	m := newTUI(ctx, testAgent(t, f), "local", "test", false)
+	m := newTUI(ctx, testAgent(t, f), SessionInfo{Provider: "local", Model: "test"}, false)
 	m.editor.SetValue("Question")
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	return m
@@ -238,7 +238,7 @@ func TestTUILaunchDir(t *testing.T) {
 	for _, key := range []string{"HOME", "USERPROFILE"} {
 		t.Setenv(key, filepath.Dir(dir))
 	}
-	m := newTUI(t.Context(), nil, "local", "test", false)
+	m := newTUI(t.Context(), nil, SessionInfo{Provider: "local", Model: "test"}, false)
 	for _, key := range []string{"HOME", "USERPROFILE"} {
 		t.Setenv(key, dir)
 	}
@@ -255,7 +255,7 @@ func TestTUILaunchDir(t *testing.T) {
 }
 
 func TestTUIEditorHeight(t *testing.T) {
-	m := newTUI(t.Context(), nil, "local", "test", false)
+	m := newTUI(t.Context(), nil, SessionInfo{Provider: "local", Model: "test"}, false)
 	m.resize(20, 10)
 	checkLayout(t, m, 1)
 	write := func(s string) { m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}) }
@@ -302,7 +302,7 @@ func TestTUIEditorHeight(t *testing.T) {
 }
 
 func TestTUIPasteAndDelete(t *testing.T) {
-	m := newTUI(t.Context(), nil, "local", "test", false)
+	m := newTUI(t.Context(), nil, SessionInfo{Provider: "local", Model: "test"}, false)
 	m.resize(40, 10)
 	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Paste: true, Runes: []rune("un\ndeux\ntrois\nquatre\n")})
 	checkLayout(t, m, 3)
@@ -391,7 +391,7 @@ func TestTUIQuestions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := newTUI(t.Context(), a, "local", "test", false)
+	m := newTUI(t.Context(), a, SessionInfo{Provider: "local", Model: "test"}, false)
 	for _, question := range []string{"  un  deux\ntrois  ", "suite"} {
 		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(question), Paste: true})
 		m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -455,7 +455,7 @@ func TestTUIWrap(t *testing.T) {
 				}
 				return err
 			})
-			m := newTUI(ctx, a, "local", "test", false)
+			m := newTUI(ctx, a, SessionInfo{Provider: "local", Model: "test"}, false)
 			m.resize(50, 10)
 			m.editor.SetValue("Question")
 			m.submit()
@@ -498,7 +498,7 @@ func TestTUIFullScreen(t *testing.T) {
 			return nil
 		})
 		var output bytes.Buffer
-		m := newTUI(ctx, a, "local", "test", false)
+		m := newTUI(ctx, a, SessionInfo{Provider: "local", Model: "test"}, false)
 		p := tea.NewProgram(scenario{m, interrupt}, tea.WithContext(ctx), tea.WithInput(nil), tea.WithOutput(&output), tea.WithoutSignalHandler(), tea.WithAltScreen(), tea.WithMouseCellMotion())
 		_, err := p.Run()
 		cancel()

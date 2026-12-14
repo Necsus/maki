@@ -57,7 +57,8 @@ func contextAgent(t *testing.T) (*agent.Agent, *contextProvider) {
 
 func TestContextTUI(t *testing.T) {
 	a, p := contextAgent(t)
-	m := newTUI(t.Context(), a, "openai", "test", false)
+	session := SessionInfo{Provider: "openai", Model: "test", Profile: "default"}
+	m := newTUI(t.Context(), a, session, false)
 	send := func(q string) {
 		m.editor.SetValue(q)
 		m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -108,7 +109,7 @@ func TestContextTUI(t *testing.T) {
 	if len(p.inputs) != 7 || len(p.inputs[6]) != 1 || p.inputs[6][0].Content != "Q4" {
 		t.Fatalf("historique après /clear : %#v", p.inputs)
 	}
-	other := newTUI(t.Context(), a, "openai", "test", false)
+	other := newTUI(t.Context(), a, session, false)
 	if len(other.conversation.Messages) != 0 || other.conversation.Usage.Input != nil {
 		t.Fatal("contexte partagé entre deux sessions")
 	}
@@ -155,6 +156,9 @@ func TestContextText(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := output.String()
+		if !strings.HasPrefix(text, "Me : ") || strings.Contains(text, "Provider") {
+			t.Fatalf("accueil inattendu en mode texte : %q", text)
+		}
 		for _, want := range []string{"contexte trop long", "Entrée : 12400   Sortie : 842   Cache : 10240   Taux : 82.6%", "user :\n  Q1  ", "Contexte vide."} {
 			if !strings.Contains(text, want) || strings.Contains(text, "\x1b") {
 				t.Fatalf("sortie : %q", text)
@@ -187,7 +191,16 @@ func TestCommandColors(t *testing.T) {
 		t.Fatalf("envoi inattendu : %#v", p.inputs)
 	}
 
-	m := newTUI(t.Context(), a, "openai", "test", true)
+	m := newTUI(t.Context(), a, SessionInfo{Provider: "openai", Model: "test", Profile: "default"}, true)
+	welcome := m.viewport.View()
+	for _, want := range []string{
+		"\x1b[38;2;250;128;114m ███", "\x1b[38;2;144;144;144m Provider",
+		"\x1b[38;2;105;181;120mOpenAI", lavender + " /context",
+	} {
+		if !strings.Contains(welcome, want) {
+			t.Fatalf("couleur absente %q : %q", want, welcome)
+		}
+	}
 	m.editor.SetValue("/context")
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if !strings.Contains(m.View(), lavender+"Contexte vide.") || strings.Contains(m.inspection, "\x1b") {
