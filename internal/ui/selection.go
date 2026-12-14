@@ -27,6 +27,7 @@ type selectionStep int
 const (
 	selectProvider selectionStep = iota
 	selectModel
+	restoreModel
 	providerHelp
 	confirmLogout
 	providerActionError
@@ -58,9 +59,16 @@ type selectionResult struct {
 	err     error
 }
 
+func (m *tui) preferredChoice() modelChoice {
+	if m.agent != nil {
+		return modelChoice{Provider: m.session.Provider, Model: m.session.Model}
+	}
+	return m.lastChoice
+}
+
 func (m *tui) chooseProvider() tea.Cmd {
 	m.selection = &selection{step: selectProvider,
-		cursor: max(0, slices.Index(providerChoices, m.session.Provider))}
+		cursor: max(0, slices.Index(providerChoices, m.preferredChoice().Provider))}
 	return m.probeLocalProviders()
 }
 
@@ -81,6 +89,9 @@ func (m *tui) chooseProviderEntry(provider string) tea.Cmd {
 
 func (m *tui) loadCatalog() tea.Cmd {
 	connect, provider := m.actions.Connect, m.selection.provider
+	if m.selection.step == restoreModel {
+		connect = m.actions.WithoutLogin
+	}
 	return m.startSelectionTask(func(ctx context.Context) selectionResult {
 		catalog, err := connect(ctx, provider)
 		if err != nil {
@@ -118,16 +129,16 @@ func (m *tui) startSelectionTask(work func(context.Context) selectionResult) tea
 	}
 }
 
-func (m *tui) receiveSelection(result selectionResult) {
+func (m *tui) receiveSelection(result selectionResult) tea.Cmd {
 	s := m.selection
 	// A result from a menu that was closed or reopened cannot commit a change.
 	if s == nil || s.task == nil || result.task != s.task || m.quitting {
-		return
+		return nil
 	}
 	s.task.cancel()
 	s.task = nil
 	if m.finishProviderAction(result.err) {
-		return
+		return nil
 	}
 	if s.provider == "openai" && (result.err != nil || result.catalog != nil) {
 		if result.err == nil && len(result.catalog.models) != 0 {
@@ -137,22 +148,41 @@ func (m *tui) receiveSelection(result selectionResult) {
 		}
 	}
 	if result.err != nil {
-		s.problem = statusText(result.err.Error())
-		return
+		problem := statusText(result.err.Error())
+		if s.step == restoreModel && s.catalog == nil {
+			cmd := m.chooseProvider()
+			if s.provider == "openai" {
+				problem = "Accès OpenAI indisponible. Sélectionne OpenAI pour réessayer."
+			}
+			m.selection.problem = problem
+			return cmd
+		}
+		s.step, s.problem = selectModel, problem
+		return nil
 	}
 	if result.agent != nil {
 		m.applySelection(result.agent)
-		return
+		return nil
 	}
 	m.showModels(result.catalog)
+	if s.step == restoreModel {
+		if slices.Contains(result.catalog.models, m.lastChoice.Model) {
+			s.chosen = m.lastChoice.Model
+			return m.verifyModel()
+		}
+		s.step = selectModel
+		s.problem = "Le modèle mémorisé n’est plus disponible."
+	}
+	return nil
 }
 
 func (m *tui) showModels(catalog *modelCatalog) {
 	s := m.selection
 	s.catalog = catalog
 	s.filterModels()
-	if s.provider == m.session.Provider {
-		s.cursor = max(0, slices.Index(s.matches, m.session.Model))
+	choice := m.preferredChoice()
+	if s.provider == choice.Provider {
+		s.cursor = max(0, slices.Index(s.matches, choice.Model))
 	}
 }
 
@@ -166,9 +196,12 @@ func (m *tui) applySelection(a *agent.Agent) {
 	m.selection = nil
 	if changedProvider {
 		m.addSelectionNotice("Fournisseur changé : " + m.session.providerLabel() + ". Contexte conservé.")
-		return
+	} else {
+		m.reflow()
 	}
-	m.reflow()
+	if s.step != restoreModel && m.saveChoice != nil && m.saveChoice(modelChoice{s.provider, s.chosen}) != nil {
+		m.addSelectionNotice("Le choix du fournisseur et du modèle n’a pas été mémorisé.")
+	}
 }
 
 func (m *tui) addSelectionNotice(text string) {
@@ -258,8 +291,8 @@ func (m *tui) modelKey(key tea.KeyMsg) tea.Cmd {
 		}
 		s.chosen = s.matches[s.cursor]
 		if m.agent != nil && s.provider == m.session.Provider && s.chosen == m.session.Model {
-			m.catalog = s.catalog
-			return m.leaveSelection()
+			m.applySelection(m.agent)
+			return nil
 		}
 		return m.verifyModel()
 	case tea.KeyRunes:

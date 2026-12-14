@@ -11,12 +11,20 @@ Maki fonctionne sous Windows, Linux et macOS avec Go 1.24+. Pour Ollama et oMLX,
 Dans un terminal interactif compatible avec le plein écran :
 
 ```sh
-go run ./cmd/maki                         # choisir le fournisseur, puis le modèle
+go run ./cmd/maki                         # utiliser le dernier choix ou ouvrir les menus
 go run ./cmd/maki -provider omlx          # choisir le modèle chez oMLX
 go run ./cmd/maki -model qwen3:4b          # vérifier le modèle et démarrer avec Ollama
 ```
 
 Avec `-provider` et `-model`, Maki ouvre directement la conversation après vérification. Hors interface plein écran, par exemple avec une entrée redirigée ou quand les traces `-debug` partagent le terminal, `-model` est obligatoire.
+
+Au premier lancement sans argument, choisis un fournisseur puis un modèle. Aux lancements suivants, Maki vérifie ce couple et ouvre directement l’éditeur avec un contexte vide. `Échap` pendant la vérification revient au choix du fournisseur. Si le fournisseur est inaccessible, Maki affiche les fournisseurs. Si seul le modèle est indisponible, il affiche le catalogue sans choisir de remplaçant.
+
+Pour OpenAI, ce démarrage utilise le profil `default`. Si une reconnexion est nécessaire, Maki revient au menu sans ouvrir le navigateur. Pour utiliser un autre profil, lance `go run ./cmd/maki -provider openai -account travail`.
+
+Avec `-provider` seul, Maki ouvre toujours le catalogue demandé. Il surligne le modèle mémorisé s’il appartient à ce fournisseur et figure encore dans la liste. En conversation, les menus privilégient le fournisseur et le modèle actifs.
+
+Dès que tu valides un modèle dans un menu, même sans poser de question, Maki enregistre uniquement `provider` et `model` dans `maki/state.json` sous le [répertoire de configuration utilisateur](https://pkg.go.dev/os#UserConfigDir) (`%AppData%` sous Windows). Ce choix est commun à tous les dossiers de lancement. Ni `-model` au démarrage, ni `/clear`, ni `-logout` ne le remplacent. Si la sauvegarde échoue, Maki te prévient et tu peux continuer la conversation.
 
 ### Ollama (par défaut avec `-model` seul)
 

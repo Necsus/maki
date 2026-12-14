@@ -8,6 +8,7 @@ import (
 
 type ProviderActions struct {
 	Connect      func(context.Context, string) (Catalog, error)
+	WithoutLogin func(context.Context, string) (Catalog, error)
 	CheckLocal   func(context.Context, string) bool
 	OpenHelp     func(context.Context, string) error
 	LogoutOpenAI func(context.Context) error

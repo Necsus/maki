@@ -37,6 +37,9 @@ func (m *tui) selectionScreen() string {
 func (m *tui) selectionView() string {
 	s := m.selection
 	switch s.step {
+	case restoreModel:
+		label := (SessionInfo{Provider: s.provider}).providerLabel()
+		return m.renderSelection([]string{"Checking " + label + " · " + statusText(m.lastChoice.Model)}, nil, "Esc Cancel   Ctrl+C Quit")
 	case confirmLogout:
 		if s.task == nil {
 			return m.logoutPromptView()

@@ -22,6 +22,7 @@ func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	defer cancel()
 	m := newTUI(ctx, a, session, color)
 	m.actions = actions
+	m.useChoiceFile()
 	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(os.Stdin),
 		tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	// Une fermeture externe du terminal peut court-circuiter les touches de sortie.
@@ -56,6 +57,8 @@ type tui struct {
 	openAI       openAIAccess
 	catalog      *modelCatalog // catalogue du fournisseur actif, jamais celui d’un changement en attente
 	selection    *selection
+	lastChoice   modelChoice
+	saveChoice   func(modelChoice) error
 	commands     commandMenu
 }
 
@@ -171,6 +174,10 @@ func (m *tui) Init() tea.Cmd {
 	if m.session.Provider != "" {
 		return m.chooseModel(m.session.Provider)
 	}
+	if m.lastChoice.Provider != "" && m.actions.WithoutLogin != nil {
+		m.selection = &selection{step: restoreModel, provider: m.lastChoice.Provider}
+		return m.loadCatalog()
+	}
 	return m.chooseProvider()
 }
 
@@ -200,8 +207,7 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case selectionResult:
-		m.receiveSelection(msg)
-		return m, nil
+		return m, m.receiveSelection(msg)
 	case tea.KeyMsg:
 		if m.selection != nil {
 			return m, m.selectionKey(msg)

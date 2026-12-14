@@ -27,6 +27,14 @@ func providerActions(client *http.Client, account string, trace func(string, ...
 			}
 			return catalog(p), nil
 		},
+		WithoutLogin: func(_ context.Context, name string) (ui.Catalog, error) {
+			// Seule une demande explicite peut appeler Connect et ouvrir le navigateur.
+			p, err := provider.New(name, account, client, trace)
+			if err != nil {
+				return ui.Catalog{}, err
+			}
+			return catalog(p), nil
+		},
 		CheckLocal: func(ctx context.Context, name string) bool {
 			return localAvailable(ctx, client, name)
 		},

@@ -67,12 +67,13 @@ func submitModelTest(m *tui, input string) tea.Cmd {
 	return key(m, tea.KeyEnter)
 }
 
-func finishSelection(t *testing.T, m *tui, cmd tea.Cmd) {
+func finishSelection(t *testing.T, m *tui, cmd tea.Cmd) tea.Cmd {
 	t.Helper()
 	if cmd == nil {
 		t.Fatal("expected selection task")
 	}
-	m.Update(cmd())
+	_, next := m.Update(cmd())
+	return next
 }
 
 func finishModelTurn(t *testing.T, m *tui, q string) {
@@ -299,7 +300,12 @@ func TestProviderChangeIsTransactional(t *testing.T) {
 			case "empty":
 				next.models = nil
 			}
+			path := temporaryChoicePath(t)
+			if err := (modelChoice{"omlx", "previous"}).save(path); err != nil {
+				t.Fatal(err)
+			}
 			m := selectionTestTUI(t, "ollama", current)
+			m.useChoiceFile()
 			m.actions.Connect = func(_ context.Context, name string) (Catalog, error) {
 				if name != "openai" {
 					t.Fatalf("unexpected provider: %q", name)
@@ -316,6 +322,7 @@ func TestProviderChangeIsTransactional(t *testing.T) {
 			if len(next.checked) != 0 || before != m.conversation || m.session.Provider != "ollama" {
 				t.Fatal("catalogue loading activated the selection")
 			}
+			assertChoice(t, path, "omlx", "previous")
 			switch outcome {
 			case "timeout", "empty":
 				want := "deadline exceeded"
@@ -335,8 +342,10 @@ func TestProviderChangeIsTransactional(t *testing.T) {
 			}
 			if outcome == "success" {
 				assertSuccessfulProviderChange(t, m, before, next, selectedModel)
+				assertChoice(t, path, "openai", selectedModel)
 				return
 			}
+			assertChoice(t, path, "omlx", "previous")
 			if before != m.conversation || m.session.Provider != "ollama" || m.selection != nil || len(next.requests) != 0 {
 				t.Fatal("unsuccessful switch affected the active session")
 			}
