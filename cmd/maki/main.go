@@ -82,5 +82,5 @@ func run(providerName, model, account string, debug, logout bool) error {
 	if err != nil {
 		return err
 	}
-	return ui.Run(ctx, a, debug)
+	return ui.Run(ctx, a, providerName, model, debug)
 }

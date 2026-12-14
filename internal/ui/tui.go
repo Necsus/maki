@@ -1,0 +1,325 @@
+package ui
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/bubbles/cursor"
+	"github.com/charmbracelet/bubbles/textarea"
+	"github.com/charmbracelet/bubbles/viewport"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/necsus/maki/internal/agent"
+)
+
+func runTUI(ctx context.Context, a *agent.Agent, provider, model string, color bool) error {
+	m := newTUI(ctx, a, provider, model, color)
+	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(os.Stdin),
+		tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
+	// Une fermeture externe du terminal peut court-circuiter les touches de sortie.
+	if m.turn != nil {
+		m.turn.cancel()
+		for range m.turn.fragments {
+		}
+	}
+	return err
+}
+
+type tui struct {
+	ctx      context.Context
+	agent    *agent.Agent
+	editor   textarea.Model
+	viewport viewport.Model
+	styles   palette
+	model    string
+	dir      string
+	width    int
+	height   int
+
+	conversation *agent.Conversation
+	inspection   string
+	exchanges    []*exchange
+	history      string // rendu jusqu’à la dernière question incluse
+	turn         *turn
+	frame        int
+	quitting     bool
+}
+
+func newTUI(ctx context.Context, a *agent.Agent, provider, model string, color bool) *tui {
+	m := &tui{ctx: ctx, agent: a, styles: newPalette(color)}
+	m.conversation = initialContext(provider, true)
+	m.model = statusText(provider + " · " + model)
+	m.dir = launchDir()
+	m.viewport = viewport.New(0, 0)
+	m.editor = textarea.New()
+	m.editor.ShowLineNumbers = false
+	m.editor.Prompt = ""
+	m.editor.FocusedStyle = textarea.Style{}
+	m.editor.BlurredStyle = textarea.Style{}
+	m.editor.Cursor.SetMode(cursor.CursorStatic)
+	if lipgloss.ColorProfile().Name() == "Ascii" {
+		// NO_COLOR neutralise aussi la vidéo inverse du curseur de Bubbles.
+		m.editor.Cursor.Style = lipgloss.NewStyle().Transform(tint("7").paint)
+	}
+	m.editor.KeyMap.InsertNewline.SetKeys("ctrl+j")
+	m.editor.MaxWidth = 0
+	m.editor.Focus()
+	m.resize(80, 24)
+	return m
+}
+
+func (m *tui) resize(width, height int) {
+	if m.width == width && m.height == height {
+		return
+	}
+	m.width, m.height = max(1, width), max(1, height)
+	m.editor.SetWidth(m.width)
+	m.viewport.Width = m.width
+	m.layout(true)
+	m.reflow()
+}
+
+// LineInfo utilise le découpage réel de Bubbles. Parcourir les lignes logiques
+// sur une copie préserve la position du curseur, même au milieu du brouillon.
+func editorRows(e textarea.Model, limit int) int {
+	if e.LineCount() >= limit {
+		return limit
+	}
+	if e.Line() != 0 {
+		e, _ = e.Update(tea.KeyMsg{Type: tea.KeyCtrlHome})
+	}
+	rows := e.LineInfo().Height
+	for i := 1; i < e.LineCount() && rows < limit; i++ {
+		e.CursorEnd()
+		e.CursorDown()
+		rows += e.LineInfo().Height
+	}
+	return min(rows, limit)
+}
+
+func (m *tui) layout(resized bool) {
+	follow := m.viewport.AtBottom()
+	limit := max(1, m.height*3/10)
+	// Une ligne de plus distingue le texte qui tient exactement dans
+	// l’éditeur de celui qui doit encore défiler après un effacement.
+	rows := editorRows(m.editor, limit+1)
+	height := min(rows, limit)
+	changed := resized || height != m.editor.Height()
+	m.editor.SetHeight(height)
+	if m.editor.Focused() && (changed || rows == limit) {
+		// SetHeight ne recale pas le défilement interne de Bubbles. Repartir
+		// du haut puis restaurer la position logique, pas la colonne à l’écran.
+		row, info := m.editor.Line(), m.editor.LineInfo()
+		m.editor, _ = m.editor.Update(tea.KeyMsg{Type: tea.KeyCtrlHome})
+		for range row {
+			m.editor.CursorEnd()
+			m.editor.CursorDown()
+		}
+		m.editor.SetCursor(info.StartColumn + info.ColumnOffset)
+	}
+	if rows > limit {
+		// View alimente le viewport interne. Après un collage ou un
+		// repli, Update peut alors atteindre la nouvelle ligne du curseur.
+		m.editor.View()
+		m.editor, _ = m.editor.Update(nil)
+	}
+	m.layoutViewport(follow)
+}
+
+func launchDir() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "Dossier indisponible"
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		if rel, err := filepath.Rel(home, dir); err == nil && filepath.IsLocal(rel) {
+			dir = filepath.Join("~", rel)
+		}
+	}
+	return statusText(dir)
+}
+
+func statusText(s string) string {
+	return strings.NewReplacer("\n", " ", "\t", " ").Replace(terminalSafe(s))
+}
+
+func (m *tui) Init() tea.Cmd { return nil }
+
+type tickMsg struct{ turn *turn }
+
+func tick(t *turn) tea.Cmd {
+	return tea.Tick(frameInterval, func(time.Time) tea.Msg { return tickMsg{t} })
+}
+
+func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.resize(msg.Width, msg.Height)
+		// Windows ne signale pas les redimensionnements via SIGWINCH.
+		if runtime.GOOS == "windows" {
+			return m, tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg { return tea.WindowSize()() })
+		}
+		return m, nil
+	case tea.MouseMsg:
+		if msg.Button == tea.MouseButtonWheelUp || msg.Button == tea.MouseButtonWheelDown {
+			m.viewport, _ = m.viewport.Update(msg)
+		}
+		return m, nil
+	case tea.KeyMsg:
+		switch msg.Type {
+		case tea.KeyPgUp:
+			m.viewport.PageUp()
+			return m, nil
+		case tea.KeyPgDown:
+			m.viewport.PageDown()
+			return m, nil
+		case tea.KeyCtrlC:
+			m.quitting = true
+			if m.turn == nil {
+				return m, tea.Quit
+			}
+			m.turn.cancel()
+		case tea.KeyEsc:
+			if m.turn != nil {
+				m.turn.cancel()
+			} else if m.inspection != "" {
+				m.inspection = ""
+				m.reflow()
+				m.viewport.GotoBottom()
+				return m, nil
+			}
+		case tea.KeyEnter:
+			if m.turn == nil && !m.quitting {
+				return m, m.submit()
+			}
+		}
+	case tickMsg:
+		if m.turn != nil && msg.turn == m.turn && m.turn.ctx.Err() == nil {
+			m.frame = (m.frame + 1) % len(frames)
+			return m, tick(m.turn)
+		}
+		return m, nil
+	case fragmentMsg:
+		if m.turn != nil && msg.turn == m.turn {
+			return m, m.receive(msg)
+		}
+		return m, nil
+	}
+	if m.turn != nil || m.quitting {
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.editor, cmd = m.editor.Update(msg)
+	m.layout(false)
+	return m, cmd
+}
+
+func (m *tui) submit() tea.Cmd {
+	question := m.editor.Value()
+	switch strings.TrimSpace(question) {
+	case "":
+		return nil
+	case "/quit":
+		m.quitting = true
+		return tea.Quit
+	}
+	m.editor.Reset()
+	wasInspecting := m.inspection != ""
+	m.inspection = ""
+	if text := contextCommand(m.conversation, question); text != "" {
+		m.layout(false)
+		if strings.TrimSpace(question) == "/clear" {
+			m.exchanges = append(m.exchanges, &exchange{question: text})
+			m.reflow()
+			m.viewport.GotoBottom()
+		} else {
+			m.inspection = "Contexte · Échap pour revenir\n\n" + text
+			m.reflow()
+			m.viewport.GotoTop()
+		}
+		return nil
+	}
+	m.editor.Blur()
+	m.layout(false)
+	m.exchanges = append(m.exchanges, &exchange{question: terminalSafe(question)})
+	m.frame = 0
+	m.turn = startTurn(m.ctx, m.agent, m.conversation, question)
+	m.reflow()
+	if wasInspecting {
+		m.viewport.GotoBottom()
+	}
+	return tea.Batch(tick(m.turn), m.turn.next)
+}
+
+func (m *tui) header() string {
+	var spinner string
+	if m.turn != nil {
+		frame := []rune(frames[m.frame])
+		spinner = m.styles.green.paint(string(frame[0])) + m.styles.salmon.paint("◉") + m.styles.green.paint(string(frame[2]))
+		label := " " + spinner + " Cooking…  "
+		hint := "Esc for interrupt"
+		if lipgloss.Width(label+hint)+lipgloss.Width(m.model) >= m.width {
+			hint = "Esc"
+		}
+		if lipgloss.Width(label+hint) > m.width {
+			label = spinner + " "
+		}
+		spinner = label + m.styles.gray.paint(hint) + " "
+	}
+	space := m.width - lipgloss.Width(spinner)
+	if space <= 0 {
+		return lipgloss.NewStyle().MaxWidth(m.width).Render(spinner)
+	}
+	model := lipgloss.NewStyle().MaxWidth(space).Render(m.model)
+	return spinner + strings.Repeat(" ", space-lipgloss.Width(model)) + m.styles.gray.paint(model)
+}
+
+func (m *tui) footer() string {
+	var stats string
+	if m.conversation != nil {
+		stats = "  " + indicators(m.conversation.Usage)
+		if lipgloss.Width(stats)+3 > m.width {
+			stats = ""
+		}
+	}
+	space := m.width - lipgloss.Width(stats)
+	dir := m.dir
+	if lipgloss.Width(dir) > space {
+		dir = filepath.Join("…", filepath.Base(dir))
+	}
+	dir = lipgloss.NewStyle().MaxWidth(space).Render(dir)
+	if stats != "" {
+		dir += strings.Repeat(" ", space-lipgloss.Width(dir)) + stats
+	}
+	return m.styles.gray.paint(dir)
+}
+
+func (m *tui) View() string {
+	if m.quitting && m.turn == nil {
+		return ""
+	}
+	editor := m.editor.View()
+	if m.height == 1 {
+		return editor
+	}
+	footer := m.footer()
+	rule := m.styles.rule.paint(strings.Repeat("━", m.width))
+	if m.height >= 3 {
+		footer = rule + "\n" + footer
+	}
+	if m.height >= 4 {
+		editor = rule + "\n" + editor
+	}
+	if m.height >= m.editor.Height()+4 {
+		editor = m.header() + "\n" + editor
+	}
+	if m.viewport.Height > 0 {
+		editor = m.viewport.View() + "\n" + editor
+	}
+	return editor + "\n" + footer
+}

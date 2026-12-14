@@ -1,0 +1,104 @@
+package ui
+
+import (
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+)
+
+// Les échanges ne servent qu’à l’affichage. Le texte non replié permet
+// de recalculer les lignes après un changement de largeur.
+type exchange struct {
+	question string
+	answer   strings.Builder
+	notice   string
+}
+
+func (m *tui) current() *exchange {
+	return m.exchanges[len(m.exchanges)-1]
+}
+
+func (m *tui) inset() int {
+	return min(2, (m.width-1)/2)
+}
+
+// Ne pas remettre en forme les tours précédents à chaque fragment.
+func (m *tui) reflow() {
+	if m.inspection != "" {
+		m.viewport.SetContent(lipgloss.NewStyle().Width(m.width).Render(m.inspection))
+		return
+	}
+	if len(m.exchanges) == 0 {
+		m.viewport.SetContent("")
+		return
+	}
+	var content strings.Builder
+	padding := m.inset()
+	if m.styles.question == "" {
+		// Sans fond ni préfixe, le retrait distingue la question de la réponse.
+		padding = min(4, (m.width-1)/2)
+	}
+	question := lipgloss.NewStyle().Width(m.width).Padding(1, padding)
+	for i, x := range m.exchanges {
+		if i > 0 {
+			content.WriteString(m.response(m.exchanges[i-1]))
+			content.WriteByte('\n')
+		}
+		content.WriteString(m.styles.question.paint(question.Render(x.question)))
+	}
+	m.history = content.String()
+	m.refresh()
+}
+
+func (m *tui) refresh() {
+	if len(m.exchanges) == 0 {
+		return
+	}
+	follow := m.viewport.AtBottom()
+	m.viewport.SetContent(m.history + m.response(m.current()))
+	m.layoutViewport(follow)
+}
+
+func (m *tui) layoutViewport(follow bool) {
+	m.viewport.Height = max(0, m.height-m.editor.Height()-4)
+	if follow {
+		m.viewport.GotoBottom()
+	} else {
+		m.viewport.SetYOffset(m.viewport.YOffset)
+	}
+}
+
+func (m *tui) response(x *exchange) string {
+	text := x.answer.String()
+	if x.notice != "" {
+		if text != "" {
+			text += "\n"
+		}
+		text += x.notice
+	}
+	if text == "" {
+		return ""
+	}
+
+	// Cinq lignes pour l’éditeur et ses deux barres, trois pour le texte et ses marges.
+	vertical := m.height >= 8
+	var block strings.Builder
+	if vertical {
+		block.WriteByte('\n')
+	}
+	width := m.width - 2*m.inset()
+	style := lipgloss.NewStyle().Width(width)
+	prefix := "\n" + strings.Repeat(" ", m.inset())
+	for line := range strings.SplitSeq(text, "\n") {
+		block.WriteString(prefix)
+		// Seules les lignes à replier ont besoin du remplissage de Lip Gloss.
+		if strings.ContainsRune(line, '\t') || lipgloss.Width(line) > width {
+			line = strings.ReplaceAll(style.Render(line), "\n", prefix)
+		}
+		block.WriteString(line)
+	}
+	if vertical {
+		block.WriteByte('\n')
+	}
+	return block.String()
+}

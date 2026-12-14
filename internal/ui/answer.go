@@ -5,29 +5,36 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/necsus/maki/internal/agent"
 )
 
 func (out *terminalText) answer(ctx context.Context, a *agent.Agent, question string, buffered bool) error {
 	reply := &answerWriter{out: out}
+	var dst io.Writer = reply
+	var buf bytes.Buffer
 	if buffered {
 		// Les traces occupent le même terminal : ne publier que la réponse validée.
-		var buf bytes.Buffer
-		if err := a.Ask(ctx, question, &buf); err != nil {
-			return err
-		}
-		_, err := reply.Write(buf.Bytes())
-		return reply.finish(err)
-	}
-	if out.interactive {
+		dst = &buf
+	} else if out.interactive {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithCancel(ctx)
 		defer cancel()
 		reply.stop = startSpinner(ctx, out, cancel)
 	}
-	err := a.Ask(ctx, question, reply)
-	return reply.finish(err)
+	next, err := a.Ask(ctx, out.conversation, question, dst)
+	if err == nil && buffered {
+		_, err = reply.Write(buf.Bytes())
+	}
+	if err := reply.finish(err); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	out.conversation = next
+	return nil
 }
 
 type answerWriter struct {
@@ -57,7 +64,11 @@ func (w *answerWriter) Write(data []byte) (int, error) {
 	if !w.started {
 		format = "Maki : %s"
 	}
-	if err := w.out.printf(format, data); err != nil {
+	text := string(data)
+	if w.out.conversation != nil {
+		text = terminalSafe(text)
+	}
+	if err := w.out.printf(format, text); err != nil {
 		return 0, fmt.Errorf("afficher la réponse : %w", err)
 	}
 	w.started = true

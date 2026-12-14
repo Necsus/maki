@@ -33,13 +33,19 @@ func (api localAPI) request(ctx context.Context, method, path string, payload an
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if path == "/v1/responses" {
+		req.Header.Set("Accept", "text/event-stream")
+	}
 	if api.key != "" {
 		req.Header.Set("Authorization", "Bearer "+api.key)
 	}
 	if api.trace != nil {
 		api.trace("\n>>> %s %s\n", method, req.URL)
 		if payload != nil {
-			api.printTraceBody(body)
+			var formatted bytes.Buffer
+			if err := json.Indent(&formatted, body, "", "  "); err == nil {
+				api.trace("%s\n", formatted.Bytes())
+			}
 		}
 	}
 	response, err := api.client.Do(req)
@@ -52,7 +58,7 @@ func (api localAPI) request(ctx context.Context, method, path string, payload an
 	return response, nil
 }
 
-func (api localAPI) readBody(response *http.Response) ([]byte, error) {
+func readBody(response *http.Response) ([]byte, error) {
 	const maxResponse = 1 << 20 // 1 Mio
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
 	if err != nil {
@@ -61,17 +67,5 @@ func (api localAPI) readBody(response *http.Response) ([]byte, error) {
 	if len(data) > maxResponse {
 		return nil, errors.New("réponse trop volumineuse")
 	}
-	if api.trace != nil {
-		api.printTraceBody(data)
-	}
 	return data, nil
-}
-
-func (api localAPI) printTraceBody(body []byte) {
-	var formatted bytes.Buffer
-	if err := json.Indent(&formatted, bytes.TrimSpace(body), "", "  "); err != nil {
-		api.trace("Corps non JSON : %+q\n", body)
-		return
-	}
-	api.trace("%s\n", formatted.Bytes())
 }

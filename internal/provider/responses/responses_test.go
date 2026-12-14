@@ -1,0 +1,96 @@
+package responses
+
+import (
+	"errors"
+	"io"
+	"strings"
+	"testing"
+)
+
+const completed = `data: {"type":"response.completed"}` + "\n\n"
+
+func delta(text string) string {
+	return `data: {"type":"response.output_text.delta","delta":"` + text + `"}` + "\n\n"
+}
+
+func TestStreamConfirmation(t *testing.T) {
+	for _, tc := range []struct{ stream, text, want string }{
+		{delta("") + delta("  ") + completed, "  ", "vide"},
+		{delta("A") + "data: [DONE]\n\n", "A", "invalide"},
+		{delta("A") + `data: {"type":"response.completed","error":{"code":"failed"}}` + "\n\n", "A", "échec"},
+		{delta("A") + strings.TrimSuffix(completed, "\n"), "A", "interrompu"},
+		{delta("A") + `data: {"type":"response.completed","response":{"status":"incomplete"}}` + "\n\n", "A", "incomplète"},
+		{": keepalive\n\n" + delta("A") + completed + delta("B"), "A", ""},
+	} {
+		var text strings.Builder
+		_, err := ReadStream(t.Context(), strings.NewReader(tc.stream), &text, nil)
+		if text.String() != tc.text || (err == nil) != (tc.want == "") || (err != nil && !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("attendu %q (%s), obtenu %q (%v)", tc.text, tc.want, text.String(), err)
+		}
+	}
+}
+
+func TestOptionalUsage(t *testing.T) {
+	for _, tc := range []struct {
+		usage     string
+		wantInput bool
+		wantCache bool
+	}{
+		{`null`, false, false},
+		{`{"input_tokens":0}`, true, false},
+		{`{"input_tokens":0,"input_tokens_details":{"cached_tokens":0}}`, true, true},
+		{`{"input_tokens":0,"input_tokens_details":{"cached_tokens":1}}`, true, false},
+		{`{"input_tokens":-1}`, false, false},
+		{`{"input_tokens":"inconnu"}`, false, false},
+	} {
+		stream := delta("a") + `data: {"type":"response.completed","response":{"usage":` + tc.usage + "}}\n\n"
+		u, err := ReadStream(t.Context(), strings.NewReader(stream), io.Discard, nil)
+		if err != nil || (u.Input != nil) != tc.wantInput || (u.Cached != nil) != tc.wantCache || u.Output != nil {
+			t.Errorf("usage %s : %+v (%v)", tc.usage, u, err)
+		}
+	}
+}
+
+func TestStreamLimits(t *testing.T) {
+	t.Run("réponse cumulée", func(t *testing.T) {
+		full := delta(strings.Repeat("a", maxAnswer))
+		var text strings.Builder
+		_, err := ReadStream(t.Context(), strings.NewReader(full+delta("b")+completed), &text, nil)
+		if err == nil || !strings.Contains(err.Error(), "trop volumineuse") || text.Len() != maxAnswer {
+			t.Fatalf("taille reçue %d, erreur %v", text.Len(), err)
+		}
+	})
+	t.Run("événement multiligne", func(t *testing.T) {
+		line := "data: " + strings.Repeat(" ", maxEvent/2) + "\n"
+		_, err := ReadStream(t.Context(), strings.NewReader(line+line+delta("a")+completed), io.Discard, nil)
+		if err == nil || !strings.Contains(err.Error(), "trop volumineux") {
+			t.Fatalf("taille d’événement non contrôlée : %v", err)
+		}
+	})
+	t.Run("flux cumulé", func(t *testing.T) {
+		// Les commentaires comptent dans le flux, pas dans le texte généré.
+		const size = 1 << 20
+		comment := ":" + strings.Repeat(" ", size-2) + "\n"
+		var parts []io.Reader
+		for range maxStream / size {
+			parts = append(parts, strings.NewReader(comment))
+		}
+		parts = append(parts, strings.NewReader(delta("a")+completed))
+		var text strings.Builder
+		_, err := ReadStream(t.Context(), io.MultiReader(parts...), &text, nil)
+		if err == nil || text.Len() != 0 {
+			t.Fatalf("dépassement du flux : %q (%v)", text.String(), err)
+		}
+	})
+}
+
+type shortWriter struct{}
+
+func (shortWriter) Write(b []byte) (int, error) { return len(b) - 1, nil }
+
+func TestShortWrite(t *testing.T) {
+	_, err := ReadStream(t.Context(), strings.NewReader(delta("texte")+completed), shortWriter{}, nil)
+	if !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("écriture partielle non signalée : %v", err)
+	}
+}

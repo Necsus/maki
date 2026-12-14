@@ -3,9 +3,45 @@ package openai
 import (
 	"errors"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/necsus/maki/internal/agent"
 )
+
+func connectedProvider(t *testing.T) *Provider {
+	t.Helper()
+	p := testProvider(t)
+	simulateLogin(t, p, nil, testScopes)
+	if err := p.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+type streamBody struct {
+	io.Reader
+	closed bool
+}
+
+func (b *streamBody) Close() error {
+	b.closed = true
+	return nil
+}
+
+func chatStream(t *testing.T, p *Provider, r io.Reader, out io.Writer) error {
+	t.Helper()
+	body := &streamBody{Reader: r}
+	p.client.Transport = transport(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+	})
+	_, err := p.Chat(t.Context(), "test", []agent.Message{{Role: "user", Content: "Q"}}, out)
+	if !body.closed {
+		t.Fatal("corps de réponse non fermé")
+	}
+	return err
+}
 
 type readFunc func([]byte) (int, error)
 
@@ -35,8 +71,7 @@ data: {"type":"response.output_text.delta","delta":"jour\nà toi !\n"}
 		checkpoint("Bon jour\nà toi !\n"),
 		strings.NewReader("data: {\"type\":\"response.completed\"}\n\n"),
 	)
-	p := &Provider{}
-	if err := p.readStream(stream, &text); err != nil {
+	if err := chatStream(t, connectedProvider(t), stream, &text); err != nil {
 		t.Fatal(err)
 	}
 	if text.String() != "Bon jour\nà toi !\n" {
@@ -45,20 +80,18 @@ data: {"type":"response.output_text.delta","delta":"jour\nà toi !\n"}
 }
 
 func TestStreamRejectsEmptyAnswer(t *testing.T) {
-	p := &Provider{}
 	var text strings.Builder
 	stream := "data: {\"type\":\"response.completed\"}\n\n"
-	if err := p.readStream(strings.NewReader(stream), &text); err == nil || text.Len() != 0 {
+	if err := chatStream(t, connectedProvider(t), strings.NewReader(stream), &text); err == nil || text.Len() != 0 {
 		t.Fatal("réponse vide acceptée")
 	}
 }
 
 func TestStreamStopsOnWriteError(t *testing.T) {
-	p := &Provider{}
 	r, w := io.Pipe()
 	r.Close()
 	defer w.Close()
-	if err := p.readStream(strings.NewReader(fragment), w); !errors.Is(err, io.ErrClosedPipe) {
+	if err := chatStream(t, connectedProvider(t), strings.NewReader(fragment), w); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("erreur d’écriture perdue : %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"io"
+	"strings"
 )
 
 type Message struct {
@@ -10,11 +11,22 @@ type Message struct {
 	Content string `json:"content"`
 }
 
+// Usage décrit une seule inférence. nil distingue une mesure absente du zéro.
+type Usage struct {
+	Input, Output, Cached *int
+}
+
+// Conversation ne contient que les tours terminés, dans l’ordre d’envoi.
+type Conversation struct {
+	Messages []Message
+	Usage    Usage
+}
+
 // Provider reçoit les messages d’un tour en lecture seule, sans les conserver.
 type Provider interface {
 	CheckModel(ctx context.Context, model string) error
 	// Chat écrit les fragments dans l’ordre. Une erreur peut suivre un texte partiel.
-	Chat(ctx context.Context, model string, messages []Message, out io.Writer) error
+	Chat(ctx context.Context, model string, messages []Message, out io.Writer) (Usage, error)
 }
 
 type Agent struct {
@@ -29,6 +41,32 @@ func New(ctx context.Context, provider Provider, model string) (*Agent, error) {
 	return &Agent{provider: provider, model: model}, nil
 }
 
-func (a *Agent) Ask(ctx context.Context, question string, out io.Writer) error {
-	return a.provider.Chat(ctx, a.model, []Message{{Role: "user", Content: question}}, out)
+// Ask propose un nouveau contexte que l’interface adopte après affichage.
+// Un contexte nil conserve le mode indépendant, sans copie de la réponse.
+func (a *Agent) Ask(ctx context.Context, current *Conversation, question string, out io.Writer) (*Conversation, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var input []Message
+	var answer strings.Builder
+	if current != nil {
+		input = make([]Message, len(current.Messages), len(current.Messages)+2)
+		copy(input, current.Messages)
+		out = io.MultiWriter(out, &answer)
+	}
+	input = append(input, Message{Role: "user", Content: question})
+	usage, err := a.provider.Chat(ctx, a.model, input, out)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if current == nil {
+		return nil, nil
+	}
+	return &Conversation{
+		Messages: append(input, Message{Role: "assistant", Content: answer.String()}),
+		Usage:    usage,
+	}, nil
 }
