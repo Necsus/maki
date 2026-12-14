@@ -29,16 +29,6 @@ func useTUI(input, output, sharedDebug bool) bool {
 	return input && output && !sharedDebug
 }
 
-func interactiveDevice(file *os.File) bool {
-	info, err := file.Stat()
-	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
-		return false
-	}
-	// Le périphérique nul est aussi un périphérique caractère.
-	null, err := os.Stat(os.DevNull)
-	return err != nil || !os.SameFile(info, null)
-}
-
 func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Reader, buffered bool) error {
 	input := bufio.NewScanner(r)
 	for {
