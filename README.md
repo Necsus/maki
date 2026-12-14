@@ -47,7 +47,7 @@ Autorise Maki dans le navigateur. Le retour OAuth écoute temporairement sur `12
 go run ./cmd/maki -provider openai -model NOM_DU_MODELE
 ```
 
-Maki transmet ta question et le [contexte de la session](#contexte-et-cache-openai) à OpenAI avec `store: false`.
+Maki transmet ta question et le [contexte de la session](#contexte-et-cache) à OpenAI avec `store: false`.
 
 La session est renouvelée automatiquement. Le fichier `maki/openai.enc` du répertoire de configuration utilisateur est chiffré avec une clé conservée dans le trousseau système. Un trousseau accessible est requis. Pour un autre compte, ajoute `-account travail` à chaque commande, y compris à la déconnexion. Sans `-account`, le profil s’appelle `default`.
 
@@ -80,16 +80,18 @@ Au-dessus de la saisie, à gauche, l’animation `◉ Cooking…` reste active p
 
 Si l’entrée ou la sortie est redirigée, si le terminal est incompatible ou si les traces de debug partagent le terminal, Maki conserve le mode texte : `Me :`, une question par ligne, `Agent :` puis la réponse. Tape `/quit` pour quitter.
 
-### Contexte et cache OpenAI
+### Contexte et cache
 
-Quand tu saisis tes questions au clavier avec OpenAI, Maki renvoie à chaque requête **tous les échanges réussis de la session**, du plus ancien au plus récent, puis ta question. Cela fonctionne aussi en mode texte avec `-debug`. Une réponse interrompue ou en erreur peut rester à l’écran, mais ni sa question ni son texte ne rejoignent le prochain envoi. Avec Ollama, oMLX ou une entrée standard redirigée, chaque question reste indépendante.
+Avec Ollama, oMLX et OpenAI, quand tu saisis tes questions au clavier, Maki renvoie **tous les échanges réussis de la session**, du plus ancien au plus récent, puis ta question. Si tu interromps une réponse ou si elle échoue, elle peut rester à l’écran, mais ni sa question ni son texte ne rejoignent le prochain envoi.
 
-Deux commandes locales sont disponibles en session interactive OpenAI :
+C’est l’entrée qui détermine si Maki conserve le contexte. Tu peux rediriger la sortie ou les traces `-debug` sans perdre le fil. Si un script fournit les questions sur l’entrée standard, chaque question reste indépendante.
+
+En session interactive, deux commandes agissent localement, sans contacter le fournisseur :
 
 - `/context` montre les messages qui précéderont ta prochaine question et les compteurs entiers de la dernière inférence réussie. En plein écran, fais défiler le détail et reviens avec `Échap`.
 - `/clear` remet à zéro le contexte et les indicateurs. Les échanges précédents restent visibles, séparés par la mention `Contexte réinitialisé.`. La commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
 
-En bas à droite, `↑ 12.4k  ↓ 842  ◈ 10.2k  82.6%` signifie par exemple : 12 400 tokens en entrée, 842 en sortie et 10 240 réutilisés **parmi** les tokens d’entrée. Le pourcentage indique la part réutilisée, pas le remplissage de la fenêtre. `—` indique une mesure absente ou un taux impossible à calculer. Sur écran étroit, utilise `/context` pour voir les chiffres.
+En bas à droite, `↑ 12.4k  ↓ 842  ◈ 10.2k  82.6%` signifie par exemple : 12 400 tokens en entrée, 842 en sortie et 10 240 réutilisés **parmi** les tokens d’entrée. Le pourcentage indique la part réutilisée, pas le remplissage de la fenêtre. `◈ 0` signifie que le fournisseur déclare zéro token réutilisé. `—` indique une mesure absente ou un taux impossible à calculer. Une réponse sans statistiques reste dans le contexte. Sur écran étroit, utilise `/context` pour voir les chiffres.
 
 Maki ne sauvegarde pas la conversation sur disque. Relancer Maki repart de zéro, même avec le même profil. Le volume renvoyé augmente à chaque tour, sans résumé ni suppression automatique. Si le modèle refuse une requête trop longue, tu peux inspecter le contexte puis utiliser `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
 
@@ -103,7 +105,7 @@ go run ./cmd/maki -model qwen3:4b -debug
 
 Si les traces et les réponses partagent le terminal, Maki désactive l’animation et affiche la réponse en un bloc après validation du flux. Pour garder l’éditeur et le rendu progressif, omets `-debug` ou redirige uniquement `stderr`. Par exemple, `-debug 2>traces.log` écrit les traces et les erreurs dans un fichier.
 
-**Attention :** les traces contiennent tes questions et les réponses, même partielles. Avec OpenAI, chaque `input` peut reprendre toute la conversation. Utilise des données non sensibles, notamment si tu rediriges les traces vers un fichier.
+**Attention :** les traces contiennent tes questions et les réponses, même partielles. En session interactive, chaque `input` peut reprendre toute la conversation, même avec un modèle local. Utilise des données non sensibles, notamment si tu rediriges les traces vers un fichier.
 
 Dans l’interface interactive, les questions apparaissent sur un fond distinct et les réponses sur le fond du terminal. Avec `NO_COLOR`, les questions sont plus en retrait que les réponses. En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute pas de couleurs aux sorties redirigées ni lorsque `NO_COLOR` est défini.
 

@@ -53,7 +53,7 @@ type tui struct {
 
 func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool) *tui {
 	m := &tui{ctx: ctx, agent: a, session: session, styles: newPalette(color)}
-	m.conversation = initialContext(session.Provider, true)
+	m.conversation = initialContext(true)
 	m.model = statusText(session.Provider + " · " + session.Model)
 	m.dir = launchDir()
 	m.viewport = viewport.New(0, 0)
@@ -287,12 +287,9 @@ func (m *tui) header() string {
 }
 
 func (m *tui) footer() string {
-	var stats string
-	if m.conversation != nil {
-		stats = "  " + indicators(m.conversation.Usage)
-		if lipgloss.Width(stats)+3 > m.width {
-			stats = ""
-		}
+	stats := "  " + indicators(m.conversation.Usage)
+	if lipgloss.Width(stats)+3 > m.width {
+		stats = ""
 	}
 	space := m.width - lipgloss.Width(stats)
 	dir := m.dir

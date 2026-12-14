@@ -73,7 +73,7 @@ func Run(ctx context.Context, a *agent.Agent, session SessionInfo, debug bool) e
 			return err
 		}
 	}
-	output.conversation = initialContext(session.Provider, interactive)
+	output.conversation = initialContext(interactive)
 	return output.runText(ctx, a, os.Stdin, buffered)
 }
 

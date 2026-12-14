@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,9 +114,9 @@ func TestTUIStream(t *testing.T) {
 	m.Update(tea.KeyMsg{Type: tea.KeyPgUp})
 	m.Update(tickMsg{turn})
 	checkLayout(t, m, 1)
+	checkInitialFooter(t, m, "~/dev/maki")
 	lines := strings.Split(m.View(), "\n")
-	if m.viewport.AtBottom() || !strings.HasPrefix(lines[m.height-5], "  ◉◝ Cooking…  Esc for interrupt") ||
-		lines[m.height-1] != "~/dev/maki" || strings.Contains(transcript(m), "Cooking…") {
+	if m.viewport.AtBottom() || !strings.HasPrefix(lines[m.height-5], "  ◉◝ Cooking…  Esc for interrupt") || strings.Contains(transcript(m), "Cooking…") {
 		t.Fatalf("animation pendant la relecture : %q", m.View())
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
@@ -230,6 +231,15 @@ func checkLayout(t *testing.T, m *tui, rows int) {
 	}
 }
 
+func checkInitialFooter(t *testing.T, m *tui, dir string) {
+	t.Helper()
+	footer := strings.Split(m.View(), "\n")[m.height-1]
+	left, ok := strings.CutSuffix(footer, "  ↑ —  ↓ —  ◈ —  —")
+	if !ok || strings.TrimRight(left, " ") != dir {
+		t.Fatalf("dossier %q et indicateurs vides attendus : %q", dir, footer)
+	}
+}
+
 func TestTUILaunchDir(t *testing.T) {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -245,10 +255,7 @@ func TestTUILaunchDir(t *testing.T) {
 	if launchDir() != "~" {
 		t.Fatal("le dossier personnel doit être abrégé")
 	}
-	want := filepath.Join("~", filepath.Base(dir))
-	if footer := strings.Split(m.View(), "\n")[m.height-1]; strings.TrimRight(footer, " ") != want {
-		t.Fatalf("dossier de lancement : %q, attendu %q", footer, want)
-	}
+	checkInitialFooter(t, m, filepath.Join("~", filepath.Base(dir)))
 	if strings.ContainsAny(statusText("a\n\tb\x1b[2J"), "\n\t\x1b") {
 		t.Fatal("séquence de contrôle dans la barre d’état")
 	}
@@ -391,16 +398,19 @@ func TestTUIQuestions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := newTUI(t.Context(), a, SessionInfo{Provider: "local", Model: "test"}, false)
+	m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "test"}, false)
+	var want []agent.Message
 	for _, question := range []string{"  un  deux\ntrois  ", "suite"} {
 		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(question), Paste: true})
 		m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 		checkLayout(t, m, 1)
 		m.Update(m.turn.next())
 		checkFinalText(t, m, "  réponse")
-		if got := <-p.questions; len(got) != 1 || got[0] != (agent.Message{Role: "user", Content: question}) {
-			t.Fatalf("question modifiée ou historique transmis : %+v", got)
+		want = append(want, agent.Message{Role: "user", Content: question})
+		if got := <-p.questions; !slices.Equal(got, want) {
+			t.Fatalf("messages transmis : %#v, attendu %#v", got, want)
 		}
+		want = append(want, agent.Message{Role: "assistant", Content: "réponse"})
 	}
 	if got := transcript(m); !strings.Contains(got, "      un  deux\n    trois") || !strings.Contains(got, "\n    suite\n") || strings.Count(got, "\n  réponse") != 2 {
 		t.Fatalf("échanges sans couleur : %q", got)
