@@ -10,6 +10,7 @@ import (
 // de recalculer les lignes après un changement de largeur.
 type exchange struct {
 	question string
+	local    bool
 	answer   strings.Builder
 	notice   string
 }
@@ -25,7 +26,8 @@ func (m *tui) inset() int {
 // Ne pas remettre en forme les tours précédents à chaque fragment.
 func (m *tui) reflow() {
 	if m.inspection != "" {
-		m.viewport.SetContent(lipgloss.NewStyle().Width(m.width).Render(m.inspection))
+		text := lipgloss.NewStyle().Width(m.width).Render(m.inspection)
+		m.viewport.SetContent(m.styles.command.paint(text))
 		return
 	}
 	if len(m.exchanges) == 0 {
@@ -44,7 +46,11 @@ func (m *tui) reflow() {
 			content.WriteString(m.response(m.exchanges[i-1]))
 			content.WriteByte('\n')
 		}
-		content.WriteString(m.styles.question.paint(question.Render(x.question)))
+		block := question.Render(x.question)
+		if x.local {
+			block = m.styles.command.paint(block)
+		}
+		content.WriteString(m.styles.question.paint(block))
 	}
 	m.history = content.String()
 	m.refresh()

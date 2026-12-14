@@ -62,7 +62,7 @@ func (w *answerWriter) Write(data []byte) (int, error) {
 	}
 	format := "%s"
 	if !w.started {
-		format = "Maki : %s"
+		format = "Agent : %s"
 	}
 	text := string(data)
 	if w.out.conversation != nil {

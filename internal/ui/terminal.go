@@ -32,7 +32,7 @@ func useTUI(input, output, sharedDebug bool) bool {
 func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Reader, buffered bool) error {
 	input := bufio.NewScanner(r)
 	for {
-		if _, err := fmt.Fprint(output.file, "Toi : "); err != nil {
+		if _, err := fmt.Fprint(output.file, "Me : "); err != nil {
 			return fmt.Errorf("afficher l’invite : %w", err)
 		}
 		if !input.Scan() {
@@ -49,7 +49,10 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 			continue
 		}
 		if local := contextCommand(output.conversation, text); local != "" {
-			if err := output.printf("%s\n", local); err != nil {
+			if output.color != "" {
+				local = newTint(commandColor, false).paint(local)
+			}
+			if _, err := fmt.Fprintln(output.file, local); err != nil {
 				return err
 			}
 			continue

@@ -78,7 +78,7 @@ La conversation suit la réponse en cours. Remonte pour relire un passage sans q
 
 Au-dessus de la saisie, à gauche, l’animation `◉ Cooking…` reste active pendant l’attente et toute la génération. Juste à droite, `Esc for interrupt` (ou `Esc` si la fenêtre est étroite) rappelle comment interrompre la réponse. La réponse apparaît progressivement sans préfixe. L’animation s’arrête à la fin du flux ou en cas d’interruption. Si le flux échoue après le premier fragment, Maki signale que la réponse est partielle.
 
-Si l’entrée ou la sortie est redirigée, si le terminal est incompatible ou si les traces de debug partagent le terminal, Maki conserve le mode texte : `Toi :`, une question par ligne, `Maki :` puis la réponse. Tape `/quit` pour quitter.
+Si l’entrée ou la sortie est redirigée, si le terminal est incompatible ou si les traces de debug partagent le terminal, Maki conserve le mode texte : `Me :`, une question par ligne, `Agent :` puis la réponse. Tape `/quit` pour quitter.
 
 ### Contexte et cache OpenAI
 

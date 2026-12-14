@@ -166,6 +166,41 @@ func TestContextText(t *testing.T) {
 	}
 }
 
+func TestCommandColors(t *testing.T) {
+	const trueColor = 0 // termenv.TrueColor
+	const lavender = "\x1b[38;2;196;167;231m"
+	defer lipgloss.SetColorProfile(lipgloss.ColorProfile())
+	lipgloss.SetColorProfile(trueColor)
+
+	a, p := contextAgent(t)
+	var output strings.Builder
+	out := &terminalText{file: &output, color: "\x1b[32m", conversation: initialContext("openai", true)}
+	if err := out.runText(t.Context(), a, strings.NewReader("/context\n/clear\nQ1\n"), true); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{lavender + "Contexte vide.\x1b[0m\nMe : ", lavender + "Contexte réinitialisé.\x1b[0m\nMe : ", "\x1b[32mAgent : "} {
+		if !strings.Contains(output.String(), want) {
+			t.Fatalf("sortie texte : %q", output.String())
+		}
+	}
+	if len(p.inputs) != 1 || len(p.inputs[0]) != 1 || p.inputs[0][0].Content != "Q1" {
+		t.Fatalf("envoi inattendu : %#v", p.inputs)
+	}
+
+	m := newTUI(t.Context(), a, "openai", "test", true)
+	m.editor.SetValue("/context")
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.View(), lavender+"Contexte vide.") || strings.Contains(m.inspection, "\x1b") {
+		t.Fatalf("inspection : %q", m.View())
+	}
+	m.editor.SetValue("/clear")
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m.resize(60, 16)
+	if !strings.Contains(m.View(), lavender+"  Contexte réinitialisé.") {
+		t.Fatalf("confirmation : %q", m.View())
+	}
+}
+
 func TestIndependentText(t *testing.T) {
 	for _, provider := range []string{"openai", "ollama", "omlx"} {
 		a, p := contextAgent(t)

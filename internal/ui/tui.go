@@ -234,7 +234,7 @@ func (m *tui) submit() tea.Cmd {
 	if text := contextCommand(m.conversation, question); text != "" {
 		m.layout(false)
 		if strings.TrimSpace(question) == "/clear" {
-			m.exchanges = append(m.exchanges, &exchange{question: text})
+			m.exchanges = append(m.exchanges, &exchange{question: text, local: true})
 			m.reflow()
 			m.viewport.GotoBottom()
 		} else {
