@@ -3,6 +3,7 @@ package ui
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,15 +14,83 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
-func Run(ctx context.Context, a *agent.Agent, provider, model string, debug bool) error {
+type SessionInfo struct {
+	Provider string
+	Model    string
+	Profile  string
+}
+
+func (s SessionInfo) providerLabel() string {
+	switch s.Provider {
+	case "openai":
+		return "OpenAI"
+	case "ollama":
+		return "Ollama"
+	case "omlx":
+		return "oMLX"
+	default:
+		return statusText(s.Provider)
+	}
+}
+
+func (s SessionInfo) writeDebugInfo(w io.Writer, color bool) error {
+	var label, value tint
+	if color {
+		label = newTint(grayColor, false)
+		value = newTint(greenColor, false)
+	}
+	_, err := fmt.Fprintf(w, "\n%s    %s\n%s       %s\n\n",
+		label.paint("Provider"), value.paint(s.providerLabel()),
+		label.paint("Model"), value.paint(statusText(s.Model)))
+	return err
+}
+
+func (s SessionInfo) WriteProfile(w io.Writer) error {
+	if s.Provider != "openai" {
+		return nil
+	}
+	if _, err := fmt.Fprintf(w, "Profil ChatGPT : %s\n", statusText(s.Profile)); err != nil {
+		return fmt.Errorf("afficher le profil ChatGPT : %w", err)
+	}
+	return nil
+}
+
+var ErrModelRequired = errors.New("-model est obligatoire hors interface plein écran")
+
+func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderActions) error {
 	output := newTerminalText(os.Stdout, "\x1b[32m")
 	defer output.close()
 	buffered := debug && sameTerminal(os.Stdout, os.Stderr)
 	interactive := interactiveDevice(os.Stdin)
-	if useTUI(interactive, output.interactive, buffered) {
-		return runTUI(ctx, a, provider, model, output.color != "")
+	fullscreen := useTUI(interactive, output.interactive, buffered)
+	if session.Model == "" {
+		if !fullscreen {
+			return ErrModelRequired
+		}
+		return runTUI(ctx, nil, session, output.color != "", actions)
 	}
-	output.conversation = initialContext(provider, interactive)
+	if debug || !fullscreen {
+		if err := session.WriteProfile(os.Stderr); err != nil {
+			return err
+		}
+	}
+	catalog, err := actions.Connect(ctx, session.Provider)
+	if err != nil {
+		return err
+	}
+	a, err := catalog.Open(ctx, session.Model)
+	if err != nil {
+		return err
+	}
+	if debug {
+		if err := session.writeDebugInfo(os.Stderr, buffered && output.color != ""); err != nil {
+			return fmt.Errorf("afficher le fournisseur et le modèle : %w", err)
+		}
+	}
+	if fullscreen {
+		return runTUI(ctx, a, session, output.color != "", actions)
+	}
+	output.conversation = initialContext(interactive)
 	return output.runText(ctx, a, os.Stdin, buffered)
 }
 
@@ -29,20 +98,10 @@ func useTUI(input, output, sharedDebug bool) bool {
 	return input && output && !sharedDebug
 }
 
-func interactiveDevice(file *os.File) bool {
-	info, err := file.Stat()
-	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
-		return false
-	}
-	// Le périphérique nul est aussi un périphérique caractère.
-	null, err := os.Stat(os.DevNull)
-	return err != nil || !os.SameFile(info, null)
-}
-
 func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Reader, buffered bool) error {
 	input := bufio.NewScanner(r)
 	for {
-		if _, err := fmt.Fprint(output.file, "Toi : "); err != nil {
+		if _, err := fmt.Fprint(output.file, "Me : "); err != nil {
 			return fmt.Errorf("afficher l’invite : %w", err)
 		}
 		if !input.Scan() {
@@ -58,8 +117,15 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 		if text == "" {
 			continue
 		}
-		if local := contextCommand(output.conversation, text); local != "" {
-			if err := output.printf("%s\n", local); err != nil {
+		local := contextCommand(output.conversation, text)
+		if output.conversation != nil && (text == "/provider" || text == "/model") {
+			local = "La sélection est disponible dans l’interface plein écran."
+		}
+		if local != "" {
+			if output.color != "" {
+				local = newTint(commandColor, false).paint(local)
+			}
+			if _, err := fmt.Fprintln(output.file, local); err != nil {
 				return err
 			}
 			continue

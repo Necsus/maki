@@ -58,6 +58,9 @@ func TestChatGPT(t *testing.T) {
 			return nil, nil
 		}
 	})
+	if models, err := p.ListModels(t.Context()); err != nil || !slices.Equal(models, []string{"visible"}) {
+		t.Fatalf("modèles visibles : %v, erreur : %v", models, err)
+	}
 	if err := p.CheckModel(t.Context(), "absent"); err == nil || !strings.Contains(err.Error(), "visible") || strings.Contains(err.Error(), "privé") {
 		t.Fatalf("catalogue incorrect : %v", err)
 	}

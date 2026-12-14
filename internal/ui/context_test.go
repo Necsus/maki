@@ -56,8 +56,20 @@ func contextAgent(t *testing.T) (*agent.Agent, *contextProvider) {
 }
 
 func TestContextTUI(t *testing.T) {
+	for _, provider := range []string{"ollama", "omlx", "openai"} {
+		t.Run(provider, func(t *testing.T) {
+			checkContextTUI(t, SessionInfo{Provider: provider, Model: "test", Profile: "default"})
+		})
+	}
+}
+
+func checkContextTUI(t *testing.T, session SessionInfo) {
+	t.Helper()
 	a, p := contextAgent(t)
-	m := newTUI(t.Context(), a, "openai", "test", false)
+	m := newTUI(t.Context(), a, session, false)
+	if m.conversation == nil {
+		t.Fatal("contexte interactif désactivé")
+	}
 	send := func(q string) {
 		m.editor.SetValue(q)
 		m.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -99,7 +111,8 @@ func TestContextTUI(t *testing.T) {
 		t.Fatalf("reprise : %#v, %q", p.inputs[5], m.footer())
 	}
 	send("/clear")
-	if len(m.conversation.Messages) != 0 || m.turn != nil || !strings.Contains(m.View(), "Contexte réinitialisé.") {
+	if len(m.conversation.Messages) != 0 || m.turn != nil || !strings.Contains(m.View(), "Contexte réinitialisé.") ||
+		!strings.Contains(transcript(m), "Q1") || !strings.HasSuffix(m.footer(), "↑ —  ↓ —  ◈ —  —") {
 		t.Fatal("réinitialisation incorrecte")
 	}
 	send("Q4")
@@ -108,7 +121,7 @@ func TestContextTUI(t *testing.T) {
 	if len(p.inputs) != 7 || len(p.inputs[6]) != 1 || p.inputs[6][0].Content != "Q4" {
 		t.Fatalf("historique après /clear : %#v", p.inputs)
 	}
-	other := newTUI(t.Context(), a, "openai", "test", false)
+	other := newTUI(t.Context(), a, session, false)
 	if len(other.conversation.Messages) != 0 || other.conversation.Usage.Input != nil {
 		t.Fatal("contexte partagé entre deux sessions")
 	}
@@ -149,13 +162,16 @@ func TestContextText(t *testing.T) {
 	for _, buffered := range []bool{false, true} {
 		a, p := contextAgent(t)
 		var output strings.Builder
-		out := &terminalText{file: &output, conversation: initialContext("openai", true)}
-		input := "  Q1  \nrefus\n/context\nQ3\n/clear\n/context\nQ4\n/quit\n"
+		out := &terminalText{file: &output, conversation: initialContext(true)}
+		input := "  Q1  \nrefus\n/context\n/model\n/provider\nQ3\n/clear\n/context\nQ4\n/quit\n"
 		if err := out.runText(t.Context(), a, strings.NewReader(input), buffered); err != nil {
 			t.Fatal(err)
 		}
 		text := output.String()
-		for _, want := range []string{"contexte trop long", "Entrée : 12400   Sortie : 842   Cache : 10240   Taux : 82.6%", "user :\n  Q1  ", "Contexte vide."} {
+		if !strings.HasPrefix(text, "Me : ") || strings.Contains(text, "Provider") {
+			t.Fatalf("accueil inattendu en mode texte : %q", text)
+		}
+		for _, want := range []string{"contexte trop long", "Entrée : 12400   Sortie : 842   Cache : 10240   Taux : 82.6%", "user :\n  Q1  ", "Contexte vide.", "disponible dans l’interface plein écran"} {
 			if !strings.Contains(text, want) || strings.Contains(text, "\x1b") {
 				t.Fatalf("sortie : %q", text)
 			}
@@ -166,22 +182,70 @@ func TestContextText(t *testing.T) {
 	}
 }
 
-func TestIndependentText(t *testing.T) {
-	for _, provider := range []string{"openai", "ollama", "omlx"} {
-		a, p := contextAgent(t)
-		out := &terminalText{file: io.Discard, conversation: initialContext(provider, provider != "openai")}
-		if err := out.runText(t.Context(), a, strings.NewReader("Q1\n/context\n/clear\n"), false); err != nil {
-			t.Fatal(err)
+func TestCommandColors(t *testing.T) {
+	const trueColor = 0 // termenv.TrueColor
+	const lavender = "\x1b[38;2;196;167;231m"
+	defer lipgloss.SetColorProfile(lipgloss.ColorProfile())
+	lipgloss.SetColorProfile(trueColor)
+
+	a, p := contextAgent(t)
+	var output strings.Builder
+	out := &terminalText{file: &output, color: "\x1b[32m", conversation: initialContext(true)}
+	if err := out.runText(t.Context(), a, strings.NewReader("/context\n/clear\nQ1\n"), true); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{lavender + "Contexte vide.\x1b[0m\nMe : ", lavender + "Contexte réinitialisé.\x1b[0m\nMe : ", "\x1b[32mAgent : "} {
+		if !strings.Contains(output.String(), want) {
+			t.Fatalf("sortie texte : %q", output.String())
 		}
-		if len(p.inputs) != 3 || len(p.inputs[1]) != 1 || len(p.inputs[2]) != 1 || out.conversation != nil {
-			t.Fatalf("%s : questions non indépendantes : %#v", provider, p.inputs)
+	}
+	if len(p.inputs) != 1 || len(p.inputs[0]) != 1 || p.inputs[0][0].Content != "Q1" {
+		t.Fatalf("envoi inattendu : %#v", p.inputs)
+	}
+
+	m := newTUI(t.Context(), a, SessionInfo{Provider: "openai", Model: "test", Profile: "default"}, true)
+	welcome := m.viewport.View()
+	for _, want := range []string{
+		"\x1b[38;2;250;128;114m ███", "\x1b[38;2;144;144;144m Provider",
+		"\x1b[38;2;105;181;120mOpenAI", lavender + " /context",
+	} {
+		if !strings.Contains(welcome, want) {
+			t.Fatalf("couleur absente %q : %q", want, welcome)
+		}
+	}
+	m.editor.SetValue("/context")
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.View(), lavender+"Contexte vide.") || strings.Contains(m.inspection, "\x1b") {
+		t.Fatalf("inspection : %q", m.View())
+	}
+	m.editor.SetValue("/clear")
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m.resize(60, 16)
+	if !strings.Contains(m.View(), lavender+"  Contexte réinitialisé.") {
+		t.Fatalf("confirmation : %q", m.View())
+	}
+}
+
+func TestIndependentText(t *testing.T) {
+	a, p := contextAgent(t)
+	out := &terminalText{file: io.Discard, conversation: initialContext(false)}
+	questions := []string{"Q1", "Q2", "/context", "/clear", "/provider", "/model"}
+	if err := out.runText(t.Context(), a, strings.NewReader(strings.Join(questions, "\n")), false); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.inputs) != len(questions) || out.conversation != nil {
+		t.Fatalf("entrée redirigée traitée comme interactive : %#v", p.inputs)
+	}
+	for i, q := range questions {
+		if len(p.inputs[i]) != 1 || p.inputs[i][0] != (agent.Message{Role: "user", Content: q}) {
+			t.Fatalf("question non indépendante : %#v", p.inputs[i])
 		}
 	}
 }
 
 func TestContextOutputFailure(t *testing.T) {
 	for _, buffered := range []bool{false, true} {
-		a, _ := contextAgent(t)
+		a, p := contextAgent(t)
 		out := &terminalText{file: io.Discard, conversation: &agent.Conversation{}}
 		if err := out.answer(t.Context(), a, "Q1", buffered); err != nil {
 			t.Fatal(err)
@@ -190,6 +254,13 @@ func TestContextOutputFailure(t *testing.T) {
 		out.file = frameWriter(func([]byte) (int, error) { return 0, io.ErrClosedPipe })
 		if err := out.answer(t.Context(), a, "Q2", buffered); !errors.Is(err, io.ErrClosedPipe) || out.conversation != before {
 			t.Fatalf("erreur d’écriture : %v, contexte %+v", err, out.conversation)
+		}
+		out.file = io.Discard
+		if err := out.answer(t.Context(), a, "Q3", buffered); err != nil {
+			t.Fatal(err)
+		}
+		if len(p.inputs) != 3 || len(p.inputs[2]) != 3 || !slices.Equal(p.inputs[2][:2], before.Messages) || p.inputs[2][2].Content != "Q3" {
+			t.Fatalf("reprise après erreur d’écriture : %#v", p.inputs)
 		}
 	}
 }

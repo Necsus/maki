@@ -12,6 +12,12 @@ const (
 
 var setConsoleMode = syscall.NewLazyDLL("kernel32.dll").NewProc("SetConsoleMode")
 
+func interactiveDevice(file *os.File) bool {
+	// os.SameFile peut confondre la console Windows avec NUL.
+	var mode uint32
+	return syscall.GetConsoleMode(syscall.Handle(file.Fd()), &mode) == nil
+}
+
 func enableANSI(file *os.File) (bool, func() error) {
 	handle := syscall.Handle(file.Fd())
 	var mode uint32

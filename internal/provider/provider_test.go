@@ -3,7 +3,9 @@ package provider
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -12,6 +14,43 @@ type transportFunc func(*http.Request) (*http.Response, error)
 
 func (f transportFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+func TestLocalModelCatalogs(t *testing.T) {
+	for _, tc := range []struct{ name, path, list, empty, invalid string }{
+		{"ollama", "/api/tags", `{"models":[{"name":"a:1"},{"name":"b"}]}`, `{"models":[]}`, `{"models":[{}]}`},
+		{"omlx", "/v1/models", `{"data":[{"id":"a:1"},{"id":"b"}]}`, `{"data":[]}`, `{"data":null}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, body := range []string{tc.list, tc.empty, tc.invalid} {
+				api := localAPI{baseURL: "http://test", client: &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+					if r.Method != http.MethodGet || r.URL.Path != tc.path || r.Body != nil && r.Body != http.NoBody {
+						t.Fatalf("unexpected catalogue request: %s %s", r.Method, r.URL)
+					}
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+				})}}
+				var p Catalog = ollama{api}
+				if tc.name == "omlx" {
+					p = omlx{api}
+				}
+				got, err := p.ListModels(t.Context())
+				switch body {
+				case tc.invalid:
+					if err == nil {
+						t.Fatal("accepted invalid catalogue")
+					}
+				case tc.empty:
+					if err != nil || len(got) != 0 {
+						t.Fatalf("empty catalogue: %v, %v", got, err)
+					}
+				default:
+					if err != nil || !slices.Equal(got, []string{"a:1", "b"}) {
+						t.Fatalf("catalogue: %v, %v", got, err)
+					}
+				}
+			}
+		})
+	}
 }
 
 func TestUnknownProvider(t *testing.T) {

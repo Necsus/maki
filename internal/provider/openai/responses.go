@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/necsus/maki/internal/agent"
@@ -60,10 +61,10 @@ func (p *Provider) request(ctx context.Context, method, path string, body []byte
 	return resp, nil
 }
 
-func (p *Provider) CheckModel(ctx context.Context, model string) error {
+func (p *Provider) ListModels(ctx context.Context) ([]string, error) {
 	resp, err := p.request(ctx, http.MethodGet, "/models", nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	var catalog struct {
@@ -73,22 +74,33 @@ func (p *Provider) CheckModel(ctx context.Context, model string) error {
 		} `json:"models"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&catalog); err != nil || catalog.Models == nil {
-		return errors.New("catalogue de modèles ChatGPT invalide")
+		return nil, errors.New("catalogue de modèles ChatGPT invalide")
 	}
 	var available []string
 	for _, m := range catalog.Models {
-		if m.Visibility != "list" || m.Slug == "" {
-			continue
+		if m.Visibility == "list" && m.Slug != "" {
+			available = append(available, m.Slug)
 		}
-		if m.Slug == model {
-			return nil
-		}
-		available = append(available, fmt.Sprintf("%q", m.Slug))
+	}
+	return available, nil
+}
+
+func (p *Provider) CheckModel(ctx context.Context, model string) error {
+	available, err := p.ListModels(ctx)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(available, model) {
+		return nil
 	}
 	if len(available) == 0 {
 		return errors.New("aucun modèle accessible pour ce profil ChatGPT")
 	}
-	return fmt.Errorf("modèle %q indisponible pour ce profil ChatGPT ; modèles accessibles : %s", model, strings.Join(available, ", "))
+	quoted := make([]string, len(available))
+	for i, id := range available {
+		quoted[i] = fmt.Sprintf("%q", id)
+	}
+	return fmt.Errorf("modèle %q indisponible pour ce profil ChatGPT ; modèles accessibles : %s", model, strings.Join(quoted, ", "))
 }
 
 func (p *Provider) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) (agent.Usage, error) {

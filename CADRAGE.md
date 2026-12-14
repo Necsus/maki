@@ -10,7 +10,7 @@ Le critère de progrès : pouvoir expliquer ce que le modèle a reçu, ce qu’i
 
 ## Point de départ
 
-Maki est aujourd’hui un [client de conversation pour Ollama, oMLX et OpenAI](README.md). En session interactive OpenAI, il renvoie les échanges réussis depuis le lancement ou le dernier `/clear`. Avec Ollama, oMLX ou une entrée redirigée, chaque question reste indépendante. Il n’exécute pas encore d’outils.
+Maki est aujourd’hui un [client de conversation pour Ollama, oMLX et OpenAI](README.md). Pour les trois fournisseurs, Maki garde en mémoire les échanges réussis depuis le lancement ou le dernier `/clear` et les renvoie à chaque question interactive. Avec une entrée redirigée, les questions restent indépendantes. Il n’exécute pas encore d’outils.
 
 ## Ce que l’on veut maîtriser
 
@@ -25,7 +25,7 @@ On privilégie une implémentation directe en Go pour les mécanismes étudiés.
 
 Partir d’une question précise. Décrire le comportement attendu, puis modifier un seul facteur autant que possible. Comparer les observations avec l’attendu et décider de conserver, d’ajuster ou d’abandonner la modification. Distinguer ce que le code garantit de ce qui dépend des réponses variables du modèle.
 
-**Expérience : que reçoit OpenAI et que réutilise-t-il ?** En mode interactif avec `-debug`, envoyer un texte long non sensible, puis lancer `/context`. Poser une deuxième question. Comparer le tableau `input` du deuxième `POST /v1/responses` aux deux messages inspectés : seule la nouvelle question doit s’y ajouter.
+**Expérience : que renvoie Maki et que réutilise le fournisseur ?** En mode interactif avec `-debug`, envoyer un texte long non sensible, puis lancer `/context`. Poser une deuxième question. Comparer le tableau `input` du deuxième `POST /v1/responses` aux deux messages inspectés : seule la nouvelle question doit s’y ajouter. Le volume transmis augmente à chaque tour et les traces peuvent contenir tout l’historique, y compris avec un modèle local.
 
 Noter les mesures avec `/context`, lancer `/clear`, puis renvoyer le texte initial à l’identique. Vérifier que seul ce texte est transmis. Comparer les compteurs du premier et du dernier envoi. Un contexte local vide n’impose pas un cache fournisseur vide. Le nombre de tokens réutilisés peut être nul ou indisponible. Ni ce nombre ni la trace ne prouvent quelles informations ont influencé la réponse.
 

@@ -8,8 +8,8 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
-func initialContext(provider string, interactive bool) *agent.Conversation {
-	if provider == "openai" && interactive {
+func initialContext(interactive bool) *agent.Conversation {
+	if interactive {
 		return &agent.Conversation{}
 	}
 	return nil

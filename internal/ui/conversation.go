@@ -10,6 +10,7 @@ import (
 // de recalculer les lignes après un changement de largeur.
 type exchange struct {
 	question string
+	local    bool
 	answer   strings.Builder
 	notice   string
 }
@@ -25,14 +26,19 @@ func (m *tui) inset() int {
 // Ne pas remettre en forme les tours précédents à chaque fragment.
 func (m *tui) reflow() {
 	if m.inspection != "" {
-		m.viewport.SetContent(lipgloss.NewStyle().Width(m.width).Render(m.inspection))
+		text := lipgloss.NewStyle().Width(m.width).Render(m.inspection)
+		m.viewport.SetContent(m.styles.command.paint(text))
 		return
 	}
+	welcome := m.welcome()
 	if len(m.exchanges) == 0 {
-		m.viewport.SetContent("")
+		m.viewport.SetContent(welcome)
+		m.viewport.GotoTop()
 		return
 	}
 	var content strings.Builder
+	content.WriteString(welcome)
+	content.WriteString("\n\n")
 	padding := m.inset()
 	if m.styles.question == "" {
 		// Sans fond ni préfixe, le retrait distingue la question de la réponse.
@@ -42,9 +48,19 @@ func (m *tui) reflow() {
 	for i, x := range m.exchanges {
 		if i > 0 {
 			content.WriteString(m.response(m.exchanges[i-1]))
+		}
+		// Un envoi bloqué affiche seulement l’avertissement, sans bulle de question.
+		if x.question == "" {
+			continue
+		}
+		if i > 0 {
 			content.WriteByte('\n')
 		}
-		content.WriteString(m.styles.question.paint(question.Render(x.question)))
+		block := question.Render(x.question)
+		if x.local {
+			block = m.styles.command.paint(block)
+		}
+		content.WriteString(m.styles.question.paint(block))
 	}
 	m.history = content.String()
 	m.refresh()
@@ -60,7 +76,11 @@ func (m *tui) refresh() {
 }
 
 func (m *tui) layoutViewport(follow bool) {
-	m.viewport.Height = max(0, m.height-m.editor.Height()-4)
+	rows, hint := m.commandMenuSize()
+	if hint {
+		rows++
+	}
+	m.viewport.Height = max(0, m.height-m.editor.Height()-4-rows)
 	if follow {
 		m.viewport.GotoBottom()
 	} else {

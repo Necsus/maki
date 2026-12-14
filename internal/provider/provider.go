@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -9,7 +10,12 @@ import (
 	"github.com/necsus/maki/internal/provider/openai"
 )
 
-func New(name, account string, client *http.Client, trace func(string, ...any)) (agent.Provider, error) {
+type Catalog interface {
+	agent.Provider
+	ListModels(context.Context) ([]string, error)
+}
+
+func New(name, account string, client *http.Client, trace func(string, ...any)) (Catalog, error) {
 	api := localAPI{client: client, trace: trace}
 	switch name {
 	case "ollama":

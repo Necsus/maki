@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -15,32 +17,73 @@ import (
 	"github.com/necsus/maki/internal/ui"
 )
 
+type options struct {
+	session ui.SessionInfo
+	debug   bool
+	logout  bool
+}
+
+func parseOptions(args []string) (options, error) {
+	var opt options
+	s := &opt.session
+	flags := flag.NewFlagSet("maki", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	flags.StringVar(&s.Provider, "provider", "", "")
+	flags.StringVar(&s.Model, "model", "", "")
+	flags.StringVar(&s.Profile, "account", "", "")
+	flags.BoolVar(&opt.logout, "logout", false, "")
+	flags.BoolVar(&opt.debug, "debug", false, "")
+	if err := flags.Parse(args); err != nil {
+		return opt, err
+	}
+	var explicitProvider bool
+	flags.Visit(func(f *flag.Flag) { explicitProvider = explicitProvider || f.Name == "provider" })
+	if explicitProvider && s.Provider != "ollama" && s.Provider != "omlx" && s.Provider != "openai" {
+		return opt, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx ou openai avec -provider", s.Provider)
+	}
+	s.Model = strings.TrimSpace(s.Model)
+	if s.Provider == "" && s.Model != "" {
+		s.Provider = "ollama"
+	}
+	if (opt.logout || s.Profile != "") && s.Provider != "openai" {
+		return opt, errors.New("-account et -logout nécessitent -provider openai")
+	}
+	if opt.logout && s.Model != "" || flags.NArg() != 0 {
+		return opt, errors.New("arguments incompatibles ou inattendus")
+	}
+	if s.Profile == "" {
+		s.Profile = "default"
+	}
+	return opt, nil
+}
+
+func usage(w io.Writer) {
+	fmt.Fprintln(w, "Usage : go run ./cmd/maki [-provider ollama|omlx|openai] [-model NOM] [-account PROFIL] [-debug]")
+	fmt.Fprintln(w, "        go run ./cmd/maki -provider openai -logout [-account PROFIL]")
+}
+
 func main() {
-	providerName := flag.String("provider", "ollama", "fournisseur : ollama, omlx ou openai")
-	model := flag.String("model", "", "identifiant du modèle")
-	account := flag.String("account", "", "profil ChatGPT local (par défaut : default)")
-	logout := flag.Bool("logout", false, "déconnecter le profil ChatGPT sélectionné")
-	debug := flag.Bool("debug", false, "afficher les échanges HTTP sur stderr")
-	flag.Parse()
-
-	name := strings.TrimSpace(*model)
-	if (*logout || *account != "") && *providerName != "openai" {
-		fmt.Fprintln(os.Stderr, "maki : -account et -logout nécessitent -provider openai")
-		os.Exit(2)
+	opt, err := parseOptions(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		usage(os.Stdout)
+		return
 	}
-	if (*logout && name != "") || (!*logout && name == "") || flag.NArg() != 0 {
-		fmt.Fprintln(os.Stderr, "Usage : go run ./cmd/maki [-provider ollama|omlx|openai] -model NOM [-account PROFIL] [-debug]")
-		fmt.Fprintln(os.Stderr, "        go run ./cmd/maki -provider openai -logout [-account PROFIL]")
-		os.Exit(2)
-	}
-
-	if err := run(*providerName, name, *account, *debug, *logout); err != nil {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "maki :", err)
+		usage(os.Stderr)
+		os.Exit(2)
+	}
+	if err := run(opt); err != nil {
+		fmt.Fprintln(os.Stderr, "maki :", err)
+		if errors.Is(err, ui.ErrModelRequired) {
+			usage(os.Stderr)
+			os.Exit(2)
+		}
 		os.Exit(1)
 	}
 }
 
-func run(providerName, model, account string, debug, logout bool) error {
+func run(opt options) error {
 	client := &http.Client{
 		Timeout: 2 * time.Minute,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -50,37 +93,50 @@ func run(providerName, model, account string, debug, logout bool) error {
 	defer client.CloseIdleConnections()
 
 	var trace func(string, ...any)
-	if debug {
+	if opt.debug {
 		var closeTrace func()
 		trace, closeTrace = ui.NewTrace()
 		defer closeTrace()
 	}
-	if account == "" {
-		account = "default"
-	}
-	p, err := provider.New(providerName, account, client, trace)
-	if err != nil {
-		return err
-	}
 	ctx := context.Background()
-	if remote, ok := p.(*openai.Provider); ok {
-		fmt.Fprintf(os.Stderr, "Profil ChatGPT : %s\n", account)
-		if logout {
-			if err := remote.Logout(ctx); err != nil {
-				return err
-			}
-			fmt.Fprintln(os.Stderr, "Profil ChatGPT déconnecté.")
-			return nil
-		}
-		if err := remote.Connect(ctx); err != nil {
+	if opt.logout {
+		remote, err := openai.New(client, opt.session.Profile, trace)
+		if err != nil {
 			return err
 		}
+		if err := opt.session.WriteProfile(os.Stderr); err != nil {
+			return err
+		}
+		if err := remote.Logout(ctx); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "Profil ChatGPT déconnecté.")
+		return nil
 	}
-	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	a, err := agent.New(checkCtx, p, model)
-	cancel()
-	if err != nil {
-		return err
+	return ui.Run(ctx, opt.session, opt.debug, providerActions(client, opt.session.Profile, trace))
+}
+
+const catalogTimeout = 5 * time.Second
+
+func catalog(p provider.Catalog) ui.Catalog {
+	return ui.Catalog{
+		List: func(ctx context.Context) ([]string, error) {
+			ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
+			defer cancel()
+			models, err := p.ListModels(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return models, ctx.Err()
+		},
+		Open: func(ctx context.Context, model string) (*agent.Agent, error) {
+			ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
+			defer cancel()
+			a, err := agent.New(ctx, p, model)
+			if err != nil {
+				return nil, err
+			}
+			return a, ctx.Err()
+		},
 	}
-	return ui.Run(ctx, a, providerName, model, debug)
 }

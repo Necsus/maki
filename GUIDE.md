@@ -1,0 +1,169 @@
+# Guide d’utilisation de Maki
+
+[Présentation et prérequis](README.md#démarrage) · [Lancement](#lancement) · [Fournisseurs](#fournisseurs) · [Commandes](#commandes) · [Raccourcis](#raccourcis) · [Contexte et cache](#contexte-et-cache) · [Scripts](#mode-texte-et-scripts) · [Traces HTTP](#traces-http)
+
+## Lancement
+
+Exécute les commandes depuis la racine du dépôt. Remplace `qwen3:4b` par le nom d’un modèle installé chez toi.
+
+| Pour… | Commande |
+| --- | --- |
+| Utiliser le dernier choix ou ouvrir les menus | `go run ./cmd/maki` |
+| Choisir un modèle chez un fournisseur précis | `go run ./cmd/maki -provider omlx` |
+| Ouvrir directement un modèle Ollama | `go run ./cmd/maki -model qwen3:4b` |
+| Spécifier le fournisseur et le modèle | `go run ./cmd/maki -provider omlx -model NOM_DU_MODELE` |
+| Afficher la syntaxe des arguments | `go run ./cmd/maki -help` |
+
+Sans argument, Maki vérifie ton dernier choix avant d’ouvrir l’éditeur. Appuie sur `Échap` pendant cette vérification pour revenir au choix du fournisseur.
+
+- Sans choix mémorisé ou si le fournisseur est inaccessible, Maki affiche le menu des fournisseurs.
+- Si le catalogue est accessible mais que le modèle est absent ou que sa vérification échoue, Maki propose les modèles de ce fournisseur. Il ne choisit pas de remplaçant.
+- Avec `-provider` seul, Maki ouvre toujours le catalogue demandé. Il surligne le modèle mémorisé si le fournisseur et l’identifiant exact correspondent.
+- Avec `-model`, Maki utilise le fournisseur indiqué ou Ollama par défaut. Si le modèle demandé est indisponible, Maki quitte avec une erreur.
+
+Le chargement du catalogue et la vérification du modèle ont chacun un délai de cinq secondes, hors connexion OAuth. Maki ne démarre pas de serveur d’inférence et ne télécharge pas de modèle.
+
+### Choix mémorisé
+
+Dès que tu valides un modèle dans un menu, même sans poser de question, Maki enregistre uniquement `provider` et `model` dans `maki/state.json` sous le [répertoire de configuration utilisateur](https://pkg.go.dev/os#UserConfigDir). Ce choix est commun à tous les dossiers de lancement.
+
+| Système | Emplacement par défaut |
+| --- | --- |
+| Windows | `%AppData%\maki\state.json` |
+| macOS | `~/Library/Application Support/maki/state.json` |
+| Linux | `$XDG_CONFIG_HOME/maki/state.json` ou `~/.config/maki/state.json` |
+
+Annuler une sélection, lancer Maki avec `-model`, utiliser un script, taper `/clear` ou se déconnecter ne remplace pas ce choix. Si le fichier est absent ou invalide, les menus restent disponibles. Si l’écriture échoue, Maki te prévient et tu peux continuer la conversation.
+
+## Fournisseurs
+
+Pour Ollama et oMLX, démarre le serveur local avant Maki. Il doit prendre en charge `POST /v1/responses` en flux SSE (*Server-Sent Events*), y compris l’événement `response.completed`. En cas d’échec, Maki ne renvoie pas ta question sur une autre route.
+
+### Ollama
+
+Maki contacte `127.0.0.1:11434` et envoie `think: false`. Ollama prend en charge [Responses depuis la version 0.13.3](https://docs.ollama.com/api/openai-compatibility#responses-api). Si nécessaire, lance `ollama serve` dans un terminal séparé.
+
+```sh
+ollama list
+go run ./cmd/maki -provider ollama
+```
+
+Si tu veux installer le modèle des exemples, utilise `ollama pull qwen3:4b`.
+
+### oMLX
+
+Sur Mac Apple Silicon, lance `go run ./cmd/maki -provider omlx`. Pour passer un modèle avec `-model`, utilise l’identifiant exact (`data[].id`) annoncé par `http://127.0.0.1:8000/v1/models`.
+
+Maki demande à oMLX de ne pas stocker la réponse (`store: false`). Si le serveur exige une clé, Maki lit `OMLX_API_KEY` dans l’environnement du processus et l’envoie uniquement à oMLX. Sans cette variable, Maki n’envoie pas d’en-tête d’autorisation. Retirer la variable et relancer Maki arrête l’envoi de la clé sans la révoquer sur le serveur.
+
+### OpenAI avec ChatGPT
+
+Utilise un compte éligible à [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) et un trousseau système accessible. Maki ne demande pas de clé API et ne bascule pas vers la facturation API. Les requêtes utilisent les [limites du forfait et les crédits disponibles](https://chatgpt.com/settings/usage).
+
+```sh
+go run ./cmd/maki -provider openai
+```
+
+Si ChatGPT le demande, autorise Maki dans le navigateur. Le retour OAuth écoute sur un port libre de `127.0.0.1` pendant trois minutes au maximum. Après connexion, choisis un modèle dans le catalogue. Hors plein écran, `-provider openai -model '?'` liste les identifiants accessibles dans l’erreur de vérification, sans lancer de génération.
+
+**Sans argument, Maki utilise le profil `default`**, même si le dernier modèle a été choisi avec un autre profil. Si une reconnexion est nécessaire, Maki revient au sélecteur de fournisseurs sans ouvrir le navigateur. Sélectionne OpenAI pour te reconnecter.
+
+Pour un autre profil, précise son nom avec `-account` à chaque lancement, y compris pour le déconnecter avec `-logout`.
+
+| Action | Commande |
+| --- | --- |
+| Choisir un modèle avec le profil `travail` | `go run ./cmd/maki -provider openai -account travail` |
+| Déconnecter `travail` | `go run ./cmd/maki -provider openai -account travail -logout` |
+| Déconnecter `default` | `go run ./cmd/maki -provider openai -logout` |
+
+Maki transmet ta question et le [contexte de la session](#contexte-et-cache) à OpenAI avec `store: false`. Il renouvelle automatiquement la session. Le fichier `maki/openai.enc` du répertoire de configuration utilisateur est chiffré avec une clé conservée dans le trousseau système.
+
+La déconnexion retire les jetons du profil et conserve son enregistrement. Si Maki ne peut pas confirmer la révocation distante, déconnecte l’application dans les réglages ChatGPT.
+
+## Commandes
+
+En plein écran, tape `/` au début du brouillon pour afficher les commandes. Continue à taper pour filtrer, puis utilise `↑` et `↓` pour naviguer. `Tab` complète sans exécuter. `Entrée` exécute la commande surlignée, même si tu n’as pas fini de la taper. `Échap` ferme les suggestions sans effacer le brouillon. Un texte sans commande correspondante, comme `/tmp/maki`, reste une question ordinaire.
+
+| Commande | Effet |
+| --- | --- |
+| `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
+| `/model` | Changer de modèle chez le fournisseur actif. |
+| `/context` | Inspecter les messages du prochain envoi et les compteurs de la dernière réponse réussie. |
+| `/clear` | Vider le contexte et remettre les compteurs à zéro, sans effacer l’affichage. |
+| `/quit` | Quitter Maki. |
+
+### Changer de modèle ou de fournisseur
+
+**Le changement conserve le contexte et les compteurs.** À la prochaine question, le nouveau fournisseur recevra aussi les échanges précédents, y compris si tu passes d’un modèle local à OpenAI. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas les transmettre.
+
+Dans le catalogue, tape du texte pour filtrer les modèles sans nouvelle requête. Utilise les flèches et `Entrée` pour choisir, ou `Échap` pour annuler. Maki surligne le modèle actif s’il figure dans le catalogue du fournisseur actif, sinon le premier modèle. Pour actualiser la liste de `/model` sans changer de session, repasse par `/provider` et sélectionne à nouveau le couple actif.
+
+Dans le menu `/provider` :
+
+- Une coche indique un accès vérifié. Maki sonde brièvement Ollama et oMLX à l’ouverture du menu. Sur une ligne locale, `F1` ouvre la documentation officielle.
+- Sur OpenAI, `Entrée` utilise directement le profil choisi avec `-account` ou `default`. Une autorisation dans le navigateur peut être nécessaire.
+- Sur cette même ligne, `Ctrl+D` propose de déconnecter le profil sans effacer le contexte. Si OpenAI est encore le fournisseur actif, reconnecte-le avec `/provider` avant d’envoyer une question.
+
+## Raccourcis
+
+En plein écran, saisis ta question entre les deux traits. Le fournisseur et le modèle actifs apparaissent au-dessus de l’éditeur, à droite. En bas à gauche, le dossier de lancement reste local (`~` désigne ton dossier personnel). L’éditeur grandit vers le haut, puis défile au-delà de 30 % de la hauteur de la fenêtre.
+
+| Touche ou geste | Action |
+| --- | --- |
+| Flèches | Déplacer le curseur dans le brouillon. |
+| `Ctrl+J` | Insérer une nouvelle ligne. |
+| `Entrée` | Envoyer la question. |
+| `Échap` | Interrompre la génération, quitter `/context` ou annuler une sélection. |
+| Molette, pavé tactile, `Page précédente` ou `Page suivante` | Faire défiler la conversation. |
+| `Ctrl+C` | Quitter Maki, même pendant une génération. |
+
+L’animation `◉ Cooking…` reste active pendant l’attente et la génération. La réponse apparaît progressivement. Remonte pour relire un passage sans que les nouveaux fragments déplacent le texte. Reviens en bas pour reprendre le suivi. En cas d’échec après le premier fragment, Maki signale que la réponse est partielle. À la sortie, le terminal précédent réapparaît sans que Maki y réimprime la conversation.
+
+Dans iTerm2, tu peux aussi associer `Maj+Espace` à `Send Hex Code` avec la valeur `0x0a` dans `Settings > Profiles > Keys > Key Mappings` ([documentation](https://iterm2.com/documentation-preferences-profiles-keys.html)). Ce raccourci envoie le même octet que `Ctrl+J` et s’applique à tout le profil. Si un espace ordinaire apparaît dans Herdr, utilise `Ctrl+J`.
+
+## Contexte et cache
+
+Quand tu saisis une question au clavier, Maki envoie **tous les échanges réussis de la session** depuis le lancement ou le dernier `/clear`, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
+
+`/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, fais défiler le détail de `/context` et reviens avec `Échap`. Après `/clear`, la mention `Contexte réinitialisé.` sépare les échanges. Cette commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
+
+### Lire les compteurs
+
+Exemple en bas à droite de l’écran : `↑ 12.4k  ↓ 842  ◈ 10.2k  82.6%`.
+
+| Indicateur | Valeur dans cet exemple |
+| --- | --- |
+| `↑` | 12 400 tokens en entrée |
+| `↓` | 842 tokens générés |
+| `◈` | 10 240 tokens réutilisés **parmi** les tokens en entrée |
+| `%` | 82,6 % des tokens d’entrée réutilisés, pas le remplissage de la fenêtre de contexte |
+
+`◈ 0` signifie que le fournisseur déclare zéro token réutilisé. `—` indique une mesure absente ou un taux impossible à calculer. Utilise `/context` pour voir les nombres entiers.
+
+Maki ne sauvegarde pas la conversation sur disque. Le volume renvoyé augmente à chaque tour, sans résumé ni suppression automatique. Si le modèle refuse une requête trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
+
+## Mode texte et scripts
+
+Si l’entrée ou la sortie est redirigée, si le terminal est incompatible avec le plein écran ou si les traces `-debug` partagent le terminal, Maki passe en mode texte. **`-model` est alors obligatoire**, même avec un choix mémorisé. Maki affiche `Me :`, lit une question par ligne et affiche `Agent :` puis la réponse.
+
+Exemple avec PowerShell :
+
+```powershell
+"Combien font 2 + 2 ?", "Combien font 3 + 3 ?" | go run ./cmd/maki -model qwen3:4b
+```
+
+Avec une entrée redirigée, chaque question est indépendante. `/context` et `/clear` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
+
+En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute pas de couleurs aux sorties redirigées ni lorsque `NO_COLOR` est défini. En plein écran, sans couleur, les questions sont plus en retrait que les réponses.
+
+## Traces HTTP
+
+**Utilise des données non sensibles.** Les traces contiennent tes questions et les réponses, même partielles. En session interactive, chaque `input` peut reprendre toute la conversation, même avec un modèle local.
+
+```sh
+go run ./cmd/maki -model qwen3:4b -debug
+```
+
+`-debug` affiche sur `stderr` la méthode, l’URL, le JSON envoyé et le statut HTTP. Pour Responses, tu vois ensuite le type de chaque événement SSE et les fragments `response.output_text.delta` dès leur réception. Un statut HTTP 200 ne suffit pas : Maki attend `response.completed` pour confirmer la fin du texte. Les en-têtes, le contenu des catalogues, les échanges OAuth et les erreurs brutes du serveur ne sont pas affichés.
+
+Si les traces et les réponses partagent le terminal, Maki désactive l’animation et affiche la réponse en un bloc après validation du flux. Pour garder le plein écran et le rendu progressif, redirige uniquement `stderr`. Par exemple, `go run ./cmd/maki -model qwen3:4b -debug 2>traces.log` écrit les traces et les erreurs dans un fichier.

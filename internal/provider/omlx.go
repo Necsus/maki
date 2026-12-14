@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider/responses"
@@ -14,15 +15,15 @@ import (
 
 type omlx struct{ api localAPI }
 
-func (o omlx) CheckModel(ctx context.Context, model string) error {
+func (o omlx) ListModels(ctx context.Context) ([]string, error) {
 	response, err := o.request(ctx, http.MethodGet, "/v1/models", nil)
 	if err != nil {
-		return fmt.Errorf("impossible de vérifier le modèle %q : %w", model, err)
+		return nil, err
 	}
 	defer response.Body.Close()
 	data, err := readBody(response)
 	if err != nil {
-		return fmt.Errorf("oMLX : %w", err)
+		return nil, fmt.Errorf("oMLX : %w", err)
 	}
 	var catalog struct {
 		Data []struct {
@@ -30,12 +31,25 @@ func (o omlx) CheckModel(ctx context.Context, model string) error {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(data, &catalog); err != nil || catalog.Data == nil {
-		return errors.New("liste des modèles oMLX invalide")
+		return nil, errors.New("liste des modèles oMLX invalide")
 	}
+	ids := make([]string, 0, len(catalog.Data))
 	for _, entry := range catalog.Data {
-		if entry.ID == model {
-			return nil
+		if entry.ID == "" {
+			return nil, errors.New("identifiant de modèle manquant dans le catalogue oMLX")
 		}
+		ids = append(ids, entry.ID)
+	}
+	return ids, nil
+}
+
+func (o omlx) CheckModel(ctx context.Context, model string) error {
+	ids, err := o.ListModels(ctx)
+	if err != nil {
+		return fmt.Errorf("impossible de vérifier le modèle %q : %w", model, err)
+	}
+	if slices.Contains(ids, model) {
+		return nil
 	}
 	return fmt.Errorf("modèle %q introuvable dans oMLX ; vérifier les identifiants dans %s/v1/models", model, o.api.baseURL)
 }
