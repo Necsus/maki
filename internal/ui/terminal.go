@@ -3,6 +3,7 @@ package ui
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -48,30 +49,46 @@ func (s SessionInfo) WriteProfile(w io.Writer) error {
 	if s.Provider != "openai" {
 		return nil
 	}
-	if _, err := fmt.Fprintf(w, "Profil ChatGPT : %s\n", s.Profile); err != nil {
+	if _, err := fmt.Fprintf(w, "Profil ChatGPT : %s\n", statusText(s.Profile)); err != nil {
 		return fmt.Errorf("afficher le profil ChatGPT : %w", err)
 	}
 	return nil
 }
 
-func Run(ctx context.Context, a *agent.Agent, session SessionInfo, debug bool) error {
+var ErrModelRequired = errors.New("-model est obligatoire hors interface plein écran")
+
+func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderActions) error {
 	output := newTerminalText(os.Stdout, "\x1b[32m")
 	defer output.close()
 	buffered := debug && sameTerminal(os.Stdout, os.Stderr)
+	interactive := interactiveDevice(os.Stdin)
+	fullscreen := useTUI(interactive, output.interactive, buffered)
+	if session.Model == "" {
+		if !fullscreen {
+			return ErrModelRequired
+		}
+		return runTUI(ctx, nil, session, output.color != "", actions)
+	}
+	if debug || !fullscreen {
+		if err := session.WriteProfile(os.Stderr); err != nil {
+			return err
+		}
+	}
+	catalog, err := actions.Connect(ctx, session.Provider)
+	if err != nil {
+		return err
+	}
+	a, err := catalog.Open(ctx, session.Model)
+	if err != nil {
+		return err
+	}
 	if debug {
 		if err := session.writeDebugInfo(os.Stderr, buffered && output.color != ""); err != nil {
 			return fmt.Errorf("afficher le fournisseur et le modèle : %w", err)
 		}
 	}
-	interactive := interactiveDevice(os.Stdin)
-	if useTUI(interactive, output.interactive, buffered) {
-		return runTUI(ctx, a, session, output.color != "")
-	}
-	// En debug, le profil précède déjà les traces de connexion.
-	if !debug {
-		if err := session.WriteProfile(os.Stderr); err != nil {
-			return err
-		}
+	if fullscreen {
+		return runTUI(ctx, a, session, output.color != "", actions)
 	}
 	output.conversation = initialContext(interactive)
 	return output.runText(ctx, a, os.Stdin, buffered)
@@ -100,7 +117,11 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 		if text == "" {
 			continue
 		}
-		if local := contextCommand(output.conversation, text); local != "" {
+		local := contextCommand(output.conversation, text)
+		if output.conversation != nil && (text == "/provider" || text == "/model") {
+			local = "La sélection est disponible dans l’interface plein écran."
+		}
+		if local != "" {
 			if output.color != "" {
 				local = newTint(commandColor, false).paint(local)
 			}

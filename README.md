@@ -8,9 +8,19 @@ Le [cadrage du projet](CADRAGE.md) présente les objectifs d’apprentissage en 
 
 Maki fonctionne sous Windows, Linux et macOS avec Go 1.24+. Pour Ollama et oMLX, démarre le serveur local avant Maki. Il doit prendre en charge `POST /v1/responses` en flux SSE (Server-Sent Events), y compris `response.completed`. Maki ne renvoie pas la question sur une autre route en cas d’échec.
 
-### Ollama (par défaut)
+Dans un terminal interactif compatible avec le plein écran :
 
-Sans `-provider`, Maki utilise `-provider ollama`. Ollama propose [Responses depuis la version 0.13.3](https://docs.ollama.com/api/openai-compatibility#responses-api). Maki envoie `think: false`. Si nécessaire, lance `ollama serve` dans un terminal séparé.
+```sh
+go run ./cmd/maki                         # choisir le fournisseur, puis le modèle
+go run ./cmd/maki -provider omlx          # choisir le modèle chez oMLX
+go run ./cmd/maki -model qwen3:4b          # vérifier le modèle et démarrer avec Ollama
+```
+
+Avec `-provider` et `-model`, Maki ouvre directement la conversation après vérification. Hors interface plein écran, par exemple avec une entrée redirigée ou quand les traces `-debug` partagent le terminal, `-model` est obligatoire.
+
+### Ollama (par défaut avec `-model` seul)
+
+Ollama propose [Responses depuis la version 0.13.3](https://docs.ollama.com/api/openai-compatibility#responses-api). Maki envoie `think: false`. Si nécessaire, lance `ollama serve` dans un terminal séparé.
 
 Depuis le dépôt, liste les modèles installés puis lance Maki avec le nom de celui que tu veux utiliser :
 
@@ -35,17 +45,9 @@ Maki demande à oMLX de ne pas stocker la réponse (`store: false`). Si ton serv
 
 Utilise un compte éligible à [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source). Maki ne demande pas de clé API et ne bascule pas vers la facturation API. Les requêtes utilisent les [limites du forfait et les crédits disponibles](https://chatgpt.com/settings/usage).
 
-Pour découvrir les modèles, lance Maki avec un identifiant volontairement inconnu :
+Lance `go run ./cmd/maki -provider openai` pour choisir un modèle accessible à ton profil. Si ChatGPT le demande, autorise Maki dans le navigateur. Le retour OAuth écoute temporairement sur `127.0.0.1` (port libre, trois minutes maximum).
 
-```sh
-go run ./cmd/maki -provider openai -model '?'
-```
-
-Autorise Maki dans le navigateur. Le retour OAuth écoute temporairement sur `127.0.0.1` (port libre, trois minutes maximum). Après connexion, l’erreur de modèle indique les identifiants accessibles, sans lancer de génération. Relance avec un de ces identifiants :
-
-```sh
-go run ./cmd/maki -provider openai -model NOM_DU_MODELE
-```
+Pour ouvrir directement la conversation, ajoute `-model NOM_DU_MODELE`. Hors interface plein écran, `-model '?'` indique les identifiants accessibles dans l’erreur de vérification, sans lancer de génération.
 
 Maki transmet ta question et le [contexte de la session](#contexte-et-cache) à OpenAI avec `store: false`.
 
@@ -59,9 +61,17 @@ La déconnexion retire les jetons du profil et conserve son enregistrement. Si M
 
 ### Conversation
 
-Maki vérifie le modèle avant d’ouvrir l’éditeur (délai de 5 secondes hors connexion OAuth). En cas d’échec, il quitte sans télécharger de modèle ni changer de fournisseur.
+Maki limite le chargement du catalogue et la vérification du modèle à cinq secondes chacun, hors connexion OAuth. Si un modèle fourni en argument est indisponible, Maki quitte. Dans un sélecteur, tu peux choisir à nouveau ou annuler. Maki ne télécharge pas de modèle et ne change jamais de fournisseur automatiquement.
 
 Dans un terminal interactif compatible, Maki s’ouvre en plein écran. Saisis ta question entre les deux traits. Le fournisseur et le modèle apparaissent en haut à droite de la zone de saisie. En bas à gauche, Maki indique le dossier de lancement (`~` désigne ton dossier personnel). Ce chemin reste local. L’éditeur grandit vers le haut, puis défile dès que le texte dépasse 30 % de la hauteur de la fenêtre.
+
+En plein écran, tape `/` comme premier caractère du brouillon pour afficher les commandes sous le trait inférieur de l’éditeur. Continue à taper pour filtrer la liste, navigue avec `↑` et `↓`, puis utilise `Tab` pour compléter sans exécuter. `Entrée` exécute la commande interne surlignée, sans devoir finir de la taper. `Échap` ferme les suggestions sans effacer le brouillon. Un texte sans commande correspondante, comme `/tmp/maki`, reste une question ordinaire.
+
+En plein écran, `/model` ouvre le catalogue du fournisseur actif à la place de l’éditeur. Utilise les flèches et `Entrée` pour choisir, et saisis du texte pour filtrer les modèles sans nouvelle requête. `Échap` annule la sélection. Changer de modèle chez le même fournisseur conserve les échanges et les compteurs.
+
+Dans le sélecteur de fournisseurs, une coche indique un accès vérifié. Maki sonde brièvement Ollama et oMLX à l’ouverture du menu sans les démarrer. Sur une ligne locale, `F1` ouvre la documentation officielle. Choisir la ligne OpenAI utilise le profil `-account` ou `default`, sans confirmation dans Maki. Si une connexion est nécessaire, ChatGPT demande l’autorisation dans le navigateur. Sur cette ligne, `Ctrl+D` propose de déconnecter le profil comme avec `-logout`, sans effacer le contexte. Si OpenAI est actif après la déconnexion, reconnecte-le depuis `/provider` avant d’envoyer une question. Pour cesser d’utiliser une clé oMLX, retire `OMLX_API_KEY` dans ton shell et relance Maki. Cela ne révoque pas la clé sur le serveur.
+
+En cours de conversation, `/provider` recharge le catalogue du fournisseur choisi et ouvre le sélecteur de modèles. Le modèle actif est surligné s’il figure dans le catalogue du fournisseur actif, sinon le premier modèle est surligné. Choisir le modèle actif actualise la liste de `/model` sans changer la session. Choisir un autre modèle ou fournisseur le rend actif après vérification, sans demander de confirmation ni effacer le contexte ou les compteurs. La prochaine question transmet au nouveau fournisseur les échanges affichés par `/context`, même lors d’un passage du local à OpenAI. Pour ne pas transmettre ces échanges, lance `/clear` avant la prochaine question.
 
 La conversation suit la réponse en cours. Remonte pour relire un passage sans que les nouveaux fragments déplacent le texte. Reviens en bas pour reprendre le suivi. À la sortie, le terminal précédent réapparaît sans que Maki y réimprime la conversation.
 
@@ -118,7 +128,7 @@ Dans l’interface interactive, les questions apparaissent sur un fond distinct 
 
 ### Ajouter un fournisseur
 
-Implémente `agent.Provider`, raccorde-le dans [`provider.New`](internal/provider/provider.go) et complète l’aide de `-provider` dans [`cmd/maki`](cmd/maki/main.go). Le fournisseur vérifie le modèle, gère son authentification et traduit ses erreurs. S’il utilise Responses, reprends [`responses.NewRequest` et `responses.ReadStream`](internal/provider/responses/responses.go) comme dans [Ollama](internal/provider/ollama.go).
+Implémente `provider.Catalog` (qui étend `agent.Provider` avec `ListModels`), raccorde-le dans [`provider.New`](internal/provider/provider.go), puis complète les choix de l’interface et les arguments dans [`cmd/maki`](cmd/maki/main.go). Le fournisseur vérifie le modèle, gère son authentification et traduit ses erreurs. S’il utilise Responses, reprends [`responses.NewRequest` et `responses.ReadStream`](internal/provider/responses/responses.go) comme dans [Ollama](internal/provider/ollama.go).
 
 Pour un autre protocole, décode le flux dans `Chat` et écris les fragments dans l’`io.Writer` reçu, sans modifier l’agent ni le terminal. Propage les erreurs d’écriture et ne signale le succès qu’après confirmation de fin par le protocole. Retourne les mesures disponibles dans `agent.Usage`, en laissant à `nil` celles que le fournisseur ne communique pas. Avec un transport simulé, vérifie que le premier fragment est déjà écrit avant de livrer le suivant.
 

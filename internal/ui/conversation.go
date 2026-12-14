@@ -70,7 +70,11 @@ func (m *tui) refresh() {
 }
 
 func (m *tui) layoutViewport(follow bool) {
-	m.viewport.Height = max(0, m.height-m.editor.Height()-4)
+	rows, hint := m.commandMenuSize()
+	if hint {
+		rows++
+	}
+	m.viewport.Height = max(0, m.height-m.editor.Height()-4-rows)
 	if follow {
 		m.viewport.GotoBottom()
 	} else {

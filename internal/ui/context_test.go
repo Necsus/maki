@@ -163,7 +163,7 @@ func TestContextText(t *testing.T) {
 		a, p := contextAgent(t)
 		var output strings.Builder
 		out := &terminalText{file: &output, conversation: initialContext(true)}
-		input := "  Q1  \nrefus\n/context\nQ3\n/clear\n/context\nQ4\n/quit\n"
+		input := "  Q1  \nrefus\n/context\n/model\n/provider\nQ3\n/clear\n/context\nQ4\n/quit\n"
 		if err := out.runText(t.Context(), a, strings.NewReader(input), buffered); err != nil {
 			t.Fatal(err)
 		}
@@ -171,7 +171,7 @@ func TestContextText(t *testing.T) {
 		if !strings.HasPrefix(text, "Me : ") || strings.Contains(text, "Provider") {
 			t.Fatalf("accueil inattendu en mode texte : %q", text)
 		}
-		for _, want := range []string{"contexte trop long", "Entrée : 12400   Sortie : 842   Cache : 10240   Taux : 82.6%", "user :\n  Q1  ", "Contexte vide."} {
+		for _, want := range []string{"contexte trop long", "Entrée : 12400   Sortie : 842   Cache : 10240   Taux : 82.6%", "user :\n  Q1  ", "Contexte vide.", "disponible dans l’interface plein écran"} {
 			if !strings.Contains(text, want) || strings.Contains(text, "\x1b") {
 				t.Fatalf("sortie : %q", text)
 			}
@@ -229,7 +229,7 @@ func TestCommandColors(t *testing.T) {
 func TestIndependentText(t *testing.T) {
 	a, p := contextAgent(t)
 	out := &terminalText{file: io.Discard, conversation: initialContext(false)}
-	questions := []string{"Q1", "Q2", "/context", "/clear"}
+	questions := []string{"Q1", "Q2", "/context", "/clear", "/provider", "/model"}
 	if err := out.runText(t.Context(), a, strings.NewReader(strings.Join(questions, "\n")), false); err != nil {
 		t.Fatal(err)
 	}

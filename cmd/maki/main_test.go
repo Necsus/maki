@@ -1,0 +1,86 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"testing"
+	"time"
+
+	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/ui"
+)
+
+func TestParseOptions(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want options
+	}{
+		{"choose both", nil, options{session: ui.SessionInfo{Profile: "default"}}},
+		{"choose model", []string{"-provider", "omlx"}, options{session: ui.SessionInfo{Provider: "omlx", Profile: "default"}}},
+		{"direct", []string{"-provider", "openai", "-model", "test", "-account", "work", "-debug"}, options{session: ui.SessionInfo{Provider: "openai", Model: "test", Profile: "work"}, debug: true}},
+		{"default Ollama", []string{"-model", "test"}, options{session: ui.SessionInfo{Provider: "ollama", Model: "test", Profile: "default"}}},
+		{"logout", []string{"-provider", "openai", "-logout"}, options{session: ui.SessionInfo{Provider: "openai", Profile: "default"}, logout: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := parseOptions(tc.args); err != nil || got != tc.want {
+				t.Fatalf("parseOptions(%q) = %+v, %v; want %+v", tc.args, got, err, tc.want)
+			}
+		})
+	}
+	for _, args := range [][]string{{"-provider", "bad"}, {"-provider="}, {"-account", "work"}, {"-logout"}, {"-provider", "openai", "-logout", "-model", "test"}, {"positional"}, {"-unknown"}} {
+		if _, err := parseOptions(args); err == nil {
+			t.Errorf("unexpectedly accepted %q", args)
+		}
+	}
+}
+
+func TestMissingModelOutsideTUI(t *testing.T) {
+	t.Setenv("TERM", "dumb")
+	for _, debug := range []bool{false, true} {
+		err := ui.Run(t.Context(), ui.SessionInfo{Provider: "omlx"}, debug, ui.ProviderActions{
+			Connect: func(context.Context, string) (ui.Catalog, error) {
+				t.Fatal("no provider should be contacted outside TUI without a model")
+				return ui.Catalog{}, nil
+			},
+		})
+		if !errors.Is(err, ui.ErrModelRequired) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	}
+}
+
+type deadlineCatalog struct{ t *testing.T }
+
+func (p deadlineCatalog) check(ctx context.Context) {
+	p.t.Helper()
+	deadline, ok := ctx.Deadline()
+	if remaining := time.Until(deadline); !ok || remaining <= 0 || remaining > 5*time.Second {
+		p.t.Fatalf("unexpected deadline: %v", deadline)
+	}
+}
+
+func (p deadlineCatalog) ListModels(ctx context.Context) ([]string, error) {
+	p.check(ctx)
+	return nil, context.DeadlineExceeded
+}
+
+func (p deadlineCatalog) CheckModel(ctx context.Context, _ string) error {
+	p.check(ctx)
+	return context.DeadlineExceeded
+}
+
+func (deadlineCatalog) Chat(context.Context, string, []agent.Message, io.Writer) (agent.Usage, error) {
+	panic("unexpected generation")
+}
+
+func TestCatalogOperationsHaveSeparateDeadlines(t *testing.T) {
+	c := catalog(deadlineCatalog{t})
+	if _, err := c.List(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	if a, err := c.Open(t.Context(), "test"); a != nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("agent = %v, error = %v", a, err)
+	}
+}

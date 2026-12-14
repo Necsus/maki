@@ -14,6 +14,7 @@ func TestProfileOutsideTUI(t *testing.T) {
 	for _, tc := range []struct{ provider, profile, want string }{
 		{"openai", "default", "Profil ChatGPT : default\n"},
 		{"openai", "travail", "Profil ChatGPT : travail\n"},
+		{"openai", "pro\x1b[2J\nfil", "Profil ChatGPT : pro[2J fil\n"},
 		{"ollama", "default", ""},
 		{"omlx", "default", ""},
 	} {
@@ -67,7 +68,7 @@ func TestWelcomeProviders(t *testing.T) {
 		session := SessionInfo{Provider: tc.provider, Model: "modele:42", Profile: tc.profile}
 		m := newTUI(t.Context(), nil, session, false)
 		got := transcript(m)
-		for _, want := range []string{welcomeLogo, "Provider    " + tc.label, "Model       modele:42", "/context", "/clear", "/quit       Exit Maki"} {
+		for _, want := range []string{welcomeLogo, "Provider    " + tc.label, "Model       modele:42", "/provider", "/model", "/context", "/clear", "/quit       Exit Maki"} {
 			if !strings.Contains(got, want) || strings.Contains(got, "\x1b") {
 				t.Fatalf("accueil sans couleur, attendu %q : %q", want, got)
 			}

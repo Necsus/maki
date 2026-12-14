@@ -2,6 +2,8 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +13,37 @@ import (
 )
 
 type ollama struct{ api localAPI }
+
+func (o ollama) ListModels(ctx context.Context) ([]string, error) {
+	response, err := o.api.request(ctx, http.MethodGet, "/api/tags", nil)
+	if err != nil {
+		return nil, fmt.Errorf("joindre Ollama : %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Ollama : HTTP %d sur /api/tags", response.StatusCode)
+	}
+	body, err := readBody(response)
+	if err != nil {
+		return nil, fmt.Errorf("Ollama : %w", err)
+	}
+	var catalog struct {
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(body, &catalog); err != nil || catalog.Models == nil {
+		return nil, errors.New("liste des modèles Ollama invalide")
+	}
+	names := make([]string, 0, len(catalog.Models))
+	for _, model := range catalog.Models {
+		if model.Name == "" {
+			return nil, errors.New("identifiant de modèle manquant dans le catalogue Ollama")
+		}
+		names = append(names, model.Name)
+	}
+	return names, nil
+}
 
 func (o ollama) CheckModel(ctx context.Context, model string) error {
 	response, err := o.api.request(ctx, http.MethodPost, "/api/show", map[string]string{"model": model})

@@ -22,11 +22,10 @@ func (m *tui) welcome() string {
 	if m.session.Provider == "openai" {
 		lines = append(lines, m.welcomeRow("Profile", statusText(m.session.Profile), s.gray, s.green))
 	}
-	lines = append(lines, "",
-		m.welcomeRow("/context", "Inspect conversation context", s.command, s.gray),
-		m.welcomeRow("/clear", "Reset conversation context", s.command, s.gray),
-		m.welcomeRow("/quit", "Exit Maki", s.command, s.gray),
-	)
+	lines = append(lines, "")
+	for _, command := range localCommands {
+		lines = append(lines, m.welcomeRow(command.name, command.description, s.command, s.gray))
+	}
 
 	logo := welcomeLogo
 	margin := ""

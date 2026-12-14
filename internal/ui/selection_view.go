@@ -1,0 +1,180 @@
+package ui
+
+import (
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+)
+
+func (m *tui) selectionHeight() int {
+	if m.height < 8 {
+		return m.height
+	}
+	return m.height - 2 - min(6, m.height/3)
+}
+
+func (m *tui) selectionScreen() string {
+	panel := m.selectionView()
+	if m.height < 8 {
+		return panel
+	}
+	// Keep the conversation’s original scroll position when the editor returns.
+	transcript := m.viewport
+	transcript.Height = m.height - lipgloss.Height(panel) - 2
+	if m.viewport.AtBottom() && m.agent != nil && m.inspection == "" {
+		transcript.GotoBottom()
+	} else {
+		transcript.SetYOffset(m.viewport.YOffset)
+	}
+	status := ""
+	if m.agent != nil {
+		status = m.header()
+	}
+	divider := m.styles.rule.paint(strings.Repeat("━", m.width))
+	return transcript.View() + "\n" + status + "\n" + divider + "\n" + panel
+}
+
+func (m *tui) selectionView() string {
+	s := m.selection
+	switch s.step {
+	case confirmLogout:
+		if s.task == nil {
+			return m.logoutPromptView()
+		}
+		return m.renderSelection([]string{"Signing out of ChatGPT…"}, nil, "Ctrl+C Quit")
+	case providerHelp:
+		url := providerHelpURL(providerChoices[s.cursor])
+		return m.renderProviderMessage("Documentation\n" + url)
+	case providerActionError:
+		return m.renderProviderMessage("ChatGPT sign-out")
+	}
+	label := (SessionInfo{Provider: s.provider}).providerLabel()
+	header := []string{"Select a model · " + label}
+	hint := "↑↓ Navigate   Enter Select   Esc Cancel"
+	var choices []string
+	switch {
+	case s.step == selectProvider:
+		header[0] = "Select a provider"
+		choices = providerChoices
+	case s.task != nil:
+		if s.chosen == "" {
+			header = append(header, "Loading models…")
+			if s.provider == "openai" {
+				header = append(header, "Continue in your browser if prompted by ChatGPT.")
+			}
+		} else {
+			header = append(header, "Verifying "+statusText(s.chosen)+"…")
+		}
+		hint = "Esc Cancel   Ctrl+C Quit"
+	case s.catalog == nil || len(s.catalog.models) == 0:
+		if s.problem == "" {
+			header = append(header, "No models available.")
+		}
+		hint = "Enter Retry   Esc Cancel"
+	default:
+		header = append(header, "Search: "+s.filter)
+		if len(s.matches) == 0 {
+			header = append(header, "No matching models.")
+		}
+		choices = s.matches
+	}
+	if s.problem != "" {
+		header = append(header, "Error: "+s.problem)
+	}
+	if m.width < lipgloss.Width(hint) && len(choices) > 0 {
+		hint = "↑↓ Enter Esc"
+	}
+	return m.renderSelection(header, choices, hint)
+}
+
+func (m *tui) renderSelection(header, choices []string, hint string) string {
+	s := m.selection
+	height := m.selectionHeight()
+	clip := lipgloss.NewStyle().MaxWidth(m.width).Render
+	if len(choices) == 0 {
+		lines := append(header, hint)
+		lines = lines[:min(len(lines), height)]
+		for i := range lines {
+			lines[i] = clip(lines[i])
+		}
+		return strings.Join(lines, "\n")
+	}
+
+	rows := max(1, height-len(header)-1)
+	start := max(0, s.cursor-rows+1)
+	var lines []string
+	for _, line := range header[:min(len(header), height-1)] {
+		lines = append(lines, clip(line))
+	}
+	for i := start; i < min(len(choices), start+rows); i++ {
+		line := clip(m.selectionRow(choices[i], i == s.cursor))
+		if i == s.cursor {
+			line = m.styles.command.paint(line)
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) < height {
+		lines = append(lines, m.styles.gray.paint(clip(hint)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m *tui) renderProviderMessage(title string) string {
+	style := lipgloss.NewStyle().Width(m.width)
+	message := title
+	if m.selection.problem != "" {
+		message += "\n" + m.selection.problem + "\nEsc Back"
+	}
+	lines := strings.Split(style.Render(message), "\n")
+	return strings.Join(lines[:min(len(lines), m.selectionHeight())], "\n")
+}
+
+func (m *tui) logoutPrompt() string {
+	return lipgloss.NewStyle().Width(m.width).Render("Sign out of ChatGPT?\nProfile: " + statusText(m.session.Profile))
+}
+
+func (m *tui) logoutPromptFits() bool {
+	return m.width >= 12 && lipgloss.Height(m.logoutPrompt())+2 <= m.selectionHeight()
+}
+
+func (m *tui) logoutPromptView() string {
+	clip := lipgloss.NewStyle().MaxWidth(m.width).Render
+	if !m.logoutPromptFits() {
+		return clip("Resize or Esc")
+	}
+	option := func(label string, focused bool) string {
+		if focused {
+			return m.styles.command.paint("❯ " + label)
+		}
+		return "  " + label
+	}
+	prompt := m.logoutPrompt()
+	view := prompt + "\n" + option("Cancel", !m.selection.logoutFocused) + "\n" + option("Sign out", m.selection.logoutFocused)
+	if lipgloss.Height(view) < m.selectionHeight() {
+		view += "\n" + m.styles.gray.paint(clip("↑↓ Choose   Enter Select   Esc Cancel"))
+	}
+	return view
+}
+
+func (m *tui) selectionRow(id string, highlighted bool) string {
+	prefix := "  "
+	if highlighted {
+		prefix = "❯ "
+	}
+	if m.selection.step == selectProvider {
+		label := (SessionInfo{Provider: id}).providerLabel()
+		if m.providerAvailable(id) {
+			label += " " + m.styles.green.paint("✓")
+		}
+		return prefix + label
+	}
+	name := prefix + statusText(id)
+	if m.selection.provider == m.session.Provider && id == m.session.Model {
+		const badge = "  ✓ Current"
+		if space := m.width - lipgloss.Width(badge); space > lipgloss.Width(prefix) {
+			return lipgloss.NewStyle().MaxWidth(space).Render(name) + badge
+		}
+		return prefix + "✓ " + statusText(id)
+	}
+	return name
+}

@@ -17,8 +17,11 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
-func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool) error {
+func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool, actions ProviderActions) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	m := newTUI(ctx, a, session, color)
+	m.actions = actions
 	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(os.Stdin),
 		tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	// Une fermeture externe du terminal peut court-circuiter les touches de sortie.
@@ -49,10 +52,18 @@ type tui struct {
 	turn         *turn
 	frame        int
 	quitting     bool
+	actions      ProviderActions
+	openAI       openAIAccess
+	catalog      *modelCatalog // catalogue du fournisseur actif, jamais celui d’un changement en attente
+	selection    *selection
+	commands     commandMenu
 }
 
 func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool) *tui {
 	m := &tui{ctx: ctx, agent: a, session: session, styles: newPalette(color)}
+	if a != nil && session.Provider == "openai" {
+		m.openAI = openAIVerified
+	}
 	m.conversation = initialContext(true)
 	m.model = statusText(session.Provider + " · " + session.Model)
 	m.dir = launchDir()
@@ -153,7 +164,15 @@ func statusText(s string) string {
 	return strings.NewReplacer("\n", " ", "\t", " ").Replace(terminalSafe(s))
 }
 
-func (m *tui) Init() tea.Cmd { return nil }
+func (m *tui) Init() tea.Cmd {
+	if m.agent != nil || m.actions.Connect == nil {
+		return nil
+	}
+	if m.session.Provider != "" {
+		return m.chooseModel(m.session.Provider)
+	}
+	return m.chooseProvider()
+}
 
 type tickMsg struct{ turn *turn }
 
@@ -171,11 +190,25 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.MouseMsg:
-		if msg.Button == tea.MouseButtonWheelUp || msg.Button == tea.MouseButtonWheelDown {
+		if m.selection == nil && (msg.Button == tea.MouseButtonWheelUp || msg.Button == tea.MouseButtonWheelDown) {
 			m.viewport, _ = m.viewport.Update(msg)
 		}
 		return m, nil
+	case localProbeResult:
+		if m.selection == msg.menu && !m.quitting {
+			msg.menu.available[msg.provider] = msg.available
+		}
+		return m, nil
+	case selectionResult:
+		m.receiveSelection(msg)
+		return m, nil
 	case tea.KeyMsg:
+		if m.selection != nil {
+			return m, m.selectionKey(msg)
+		}
+		if m.turn == nil && !m.quitting && m.commandMenuKey(msg.Type) {
+			return m, nil
+		}
 		switch msg.Type {
 		case tea.KeyPgUp:
 			m.viewport.PageUp()
@@ -222,23 +255,45 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.editor, cmd = m.editor.Update(msg)
+	m.refreshCommandMenu()
 	m.layout(false)
 	return m, cmd
 }
 
 func (m *tui) submit() tea.Cmd {
 	question := m.editor.Value()
+	if rows, _ := m.commandMenuSize(); rows > 0 {
+		question = m.commands.matches[m.commands.cursor].name
+	}
+	m.commands = commandMenu{}
 	switch strings.TrimSpace(question) {
 	case "":
 		return nil
 	case "/quit":
 		m.quitting = true
 		return tea.Quit
+	case "/provider":
+		m.editor.Reset()
+		m.layout(false)
+		return m.chooseProvider()
+	case "/model":
+		m.editor.Reset()
+		m.layout(false)
+		if m.openAIRequiresLogin() {
+			m.showLoginNotice()
+			return nil
+		}
+		return m.chooseModel(m.session.Provider)
+	}
+	text := contextCommand(m.conversation, question)
+	if text == "" && m.openAIRequiresLogin() {
+		m.showLoginNotice()
+		return nil
 	}
 	m.editor.Reset()
 	wasInspecting := m.inspection != ""
 	m.inspection = ""
-	if text := contextCommand(m.conversation, question); text != "" {
+	if text != "" {
 		m.layout(false)
 		if strings.TrimSpace(question) == "/clear" {
 			m.exchanges = append(m.exchanges, &exchange{question: text, local: true})
@@ -307,11 +362,17 @@ func (m *tui) View() string {
 	if m.quitting && m.turn == nil {
 		return ""
 	}
+	if m.selection != nil {
+		return m.selectionScreen()
+	}
 	editor := m.editor.View()
 	if m.height == 1 {
 		return editor
 	}
 	footer := m.footer()
+	if menu := m.commandMenuView(); menu != "" {
+		footer = menu + "\n" + footer
+	}
 	rule := m.styles.rule.paint(strings.Repeat("━", m.width))
 	if m.height >= 3 {
 		footer = rule + "\n" + footer
