@@ -79,12 +79,37 @@ func (m *tui) selectionView() string {
 		choices = s.matches
 	}
 	if s.problem != "" {
-		header = append(header, "Error: "+s.problem)
+		// Réserver les raccourcis et, si possible, le modèle surligné.
+		rows := m.selectionHeight() - 1
+		if len(choices) > 0 {
+			rows--
+		} else if m.width < lipgloss.Width(hint) {
+			hint = "Enter Esc"
+		}
+		header = m.selectionErrorHeader(header, rows)
 	}
 	if m.width < lipgloss.Width(hint) && len(choices) > 0 {
 		hint = "↑↓ Enter Esc"
 	}
 	return m.renderSelection(header, choices, hint)
+}
+
+func (m *tui) selectionErrorHeader(header []string, rows int) []string {
+	if rows <= 0 {
+		return nil
+	}
+	header = header[:min(len(header), rows-1)]
+	available := rows - len(header)
+	text := lipgloss.NewStyle().Width(m.width).Render("Error: " + m.selection.problem)
+	lines := strings.Split(text, "\n")
+	if len(lines) > available {
+		// La cause d'une erreur réseau figure généralement à la fin.
+		lines = lines[len(lines)-available:]
+		if available > 1 {
+			lines[0] = "Error: …"
+		}
+	}
+	return append(header, lines...)
 }
 
 func (m *tui) renderSelection(header, choices []string, hint string) string {

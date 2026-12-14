@@ -203,6 +203,44 @@ func assertModelRequest(t *testing.T, req modelRequest, model string, input []ag
 	}
 }
 
+func TestCatalogErrorWrapsOnResize(t *testing.T) {
+	const problem = `joindre oMLX : Get "http://127.0.0.1:8000/v1/models": dial tcp 127.0.0.1:8000: connexion refusée`
+	m := selectionTestTUI(t, "ollama", &modelBackend{listErr: errors.New(problem)})
+	finishModelTurn(t, m, "Q1")
+	submitModelTest(m, "/provider")
+	key(m, tea.KeyDown)
+	finishSelection(t, m, key(m, tea.KeyEnter))
+
+	for _, width := range []int{48, 120} {
+		m.resize(width, 24)
+		view := m.View()
+		if !strings.Contains(strings.Join(strings.Fields(view), " "), "Error: "+problem) ||
+			!strings.Contains(view, "Enter Retry   Esc Cancel") || !strings.Contains(view, "R1") ||
+			lipgloss.Width(view) > width || lipgloss.Height(view) != m.height {
+			t.Fatalf("catalog error at width %d:\n%s", width, view)
+		}
+	}
+	m.resize(24, 4)
+	if view := m.View(); !strings.Contains(view, "refusée") || !strings.Contains(view, "Enter Retry   Esc Cancel") ||
+		lipgloss.Width(view) > m.width || lipgloss.Height(view) > m.height {
+		t.Fatalf("short error panel:\n%s", view)
+	}
+}
+
+func TestModelErrorKeepsSelectionAndShortcuts(t *testing.T) {
+	b := &modelBackend{models: []string{"first", "second"}}
+	m := selectionTestTUI(t, "ollama", b)
+	finishSelection(t, m, submitModelTest(m, "/model"))
+	key(m, tea.KeyDown)
+	b.checkErr = errors.New("cannot verify the selected model: connection refused")
+	finishSelection(t, m, key(m, tea.KeyEnter))
+	m.resize(20, 5)
+	if view := m.View(); !strings.Contains(view, "refused") || !strings.Contains(view, "❯ second") ||
+		!strings.Contains(view, "↑↓ Enter Esc") || lipgloss.Height(view) > m.height {
+		t.Fatalf("model error hides the selection or shortcuts:\n%s", view)
+	}
+}
+
 func TestEmptyCatalogCanBeRetried(t *testing.T) {
 	b := &modelBackend{}
 	m := selectionTestTUI(t, "ollama", b)

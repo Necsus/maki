@@ -48,6 +48,12 @@ func (m *tui) reflow() {
 	for i, x := range m.exchanges {
 		if i > 0 {
 			content.WriteString(m.response(m.exchanges[i-1]))
+		}
+		// Un envoi bloqué affiche seulement l’avertissement, sans bulle de question.
+		if x.question == "" {
+			continue
+		}
+		if i > 0 {
 			content.WriteByte('\n')
 		}
 		block := question.Render(x.question)

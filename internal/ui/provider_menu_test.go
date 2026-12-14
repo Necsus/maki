@@ -127,6 +127,28 @@ func TestProviderMenuHelpOpensOfficialDocsOnDemand(t *testing.T) {
 	}
 }
 
+func TestLoginNoticeStaysInConversation(t *testing.T) {
+	backend := &modelBackend{}
+	m := selectionTestTUI(t, "openai", backend)
+	m.styles.red, m.styles.question = tint("31"), tint("44")
+	finishModelTurn(t, m, "Q1")
+	before := m.conversation
+	m.openAI = openAISignedOut
+	submitModelTest(m, "/context")
+	submitModelTest(m, "Q2")
+	key(m, tea.KeyEnter)
+
+	view := m.viewport.View()
+	beforeReply, afterReply, ok := strings.Cut(view, "R1")
+	if !ok || !strings.Contains(beforeReply, "Q1") || strings.Count(afterReply, "\x1b[31mOpenAI est déconnecté") != 1 ||
+		!strings.Contains(afterReply, "/provider") || strings.Contains(afterReply, "\x1b[44m") {
+		t.Fatalf("expected one red warning without a background below the conversation: %q", view)
+	}
+	if m.editor.Value() != "Q2" || m.turn != nil || len(backend.requests) != 1 || m.conversation != before {
+		t.Fatal("blocked send changed the draft, requests or conversation")
+	}
+}
+
 func TestChatGPTLogoutRequiresConfirmationAndPreservesContext(t *testing.T) {
 	for _, outcome := range []struct {
 		name string
@@ -175,6 +197,9 @@ func TestChatGPTLogoutRequiresConfirmationAndPreservesContext(t *testing.T) {
 			submitModelTest(m, "Q2")
 			if m.turn != nil || m.editor.Value() != "Q2" || m.session.Provider != "openai" || len(backend.requests) != 1 {
 				t.Fatal("signed-out session should not send or discard the draft")
+			}
+			if view := m.viewport.View(); !strings.Contains(view, "R1") || !strings.Contains(view, "OpenAI est déconnecté") || strings.ContainsRune(view, '\x1b') {
+				t.Fatalf("expected the conversation and a plain warning without color: %q", view)
 			}
 			submitModelTest(m, "/provider")
 			finishSelection(t, m, key(m, tea.KeyEnter))

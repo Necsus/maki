@@ -63,9 +63,13 @@ func (m *tui) openAIRequiresLogin() bool {
 }
 
 func (m *tui) showLoginNotice() {
-	m.inspection = "OpenAI est déconnecté. Lance /provider et choisis OpenAI pour te reconnecter."
+	m.inspection = ""
+	notice := m.styles.red.paint("OpenAI est déconnecté. Lance /provider et choisis OpenAI pour te reconnecter.")
+	if len(m.exchanges) == 0 || m.current().notice != notice {
+		m.exchanges = append(m.exchanges, &exchange{notice: notice})
+	}
 	m.reflow()
-	m.viewport.GotoTop()
+	m.viewport.GotoBottom()
 }
 
 func (m *tui) providerMenuKey(key tea.KeyType) tea.Cmd {
