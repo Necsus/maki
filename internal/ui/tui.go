@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/update"
 )
 
 func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool, actions ProviderActions) error {
@@ -23,6 +25,8 @@ func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	m := newTUI(ctx, a, session, color)
 	m.actions = actions
 	m.useChoiceFile()
+	// Resolve before replacing the running executable (notably /proc/self/exe).
+	path, pathErr := os.Executable()
 	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(os.Stdin),
 		tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	// Une fermeture externe du terminal peut court-circuiter les touches de sortie.
@@ -30,6 +34,15 @@ func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 		m.turn.cancel()
 		for range m.turn.fragments {
 		}
+	}
+	m.updates.stop()
+	if err == nil && m.updates.restart {
+		if pathErr != nil {
+			return pathErr
+		}
+		cmd := exec.Command(path, os.Args[1:]...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		return cmd.Run()
 	}
 	return err
 }
@@ -60,6 +73,7 @@ type tui struct {
 	lastChoice   modelChoice
 	saveChoice   func(modelChoice) error
 	commands     commandMenu
+	updates      updatePanel
 }
 
 func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool) *tui {
@@ -67,6 +81,7 @@ func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	if a != nil && session.Provider == "openai" {
 		m.openAI = openAIVerified
 	}
+	m.updates.client = update.New()
 	m.conversation = initialContext(true)
 	m.model = statusText(session.Provider + " · " + session.Model)
 	m.dir = launchDir()
@@ -168,6 +183,14 @@ func statusText(s string) string {
 }
 
 func (m *tui) Init() tea.Cmd {
+	start := m.initSelection()
+	if m.updates.client.Automatic() {
+		return tea.Batch(start, m.checkUpdate(true))
+	}
+	return start
+}
+
+func (m *tui) initSelection() tea.Cmd {
 	if m.agent != nil || m.actions.Connect == nil {
 		return nil
 	}
@@ -196,8 +219,10 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg { return tea.WindowSize()() })
 		}
 		return m, nil
+	case updateResult:
+		return m, m.receiveUpdate(msg)
 	case tea.MouseMsg:
-		if m.selection == nil && (msg.Button == tea.MouseButtonWheelUp || msg.Button == tea.MouseButtonWheelDown) {
+		if !m.updates.open && m.selection == nil && (msg.Button == tea.MouseButtonWheelUp || msg.Button == tea.MouseButtonWheelDown) {
 			m.viewport, _ = m.viewport.Update(msg)
 		}
 		return m, nil
@@ -209,6 +234,9 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case selectionResult:
 		return m, m.receiveSelection(msg)
 	case tea.KeyMsg:
+		if m.updates.open {
+			return m, m.updateKey(msg.Type)
+		}
 		if m.selection != nil {
 			return m, m.selectionKey(msg)
 		}
@@ -278,6 +306,10 @@ func (m *tui) submit() tea.Cmd {
 	case "/quit":
 		m.quitting = true
 		return tea.Quit
+	case "/update":
+		m.editor.Reset()
+		m.layout(false)
+		return m.checkUpdate(false)
 	case "/provider":
 		m.editor.Reset()
 		m.layout(false)
@@ -348,25 +380,35 @@ func (m *tui) header() string {
 }
 
 func (m *tui) footer() string {
-	stats := "  " + indicators(m.conversation.Usage)
-	if lipgloss.Width(stats)+3 > m.width {
+	u := m.conversation.Usage
+	counts := "  ↑ " + shortCount(u.Input) + "  ↓ " + shortCount(u.Output) + "  ◈ " + shortCount(u.Cached)
+	label := m.versionLabel(m.styles.gray)
+	available := m.width - lipgloss.Width(label)
+	if available < 3 {
+		return lipgloss.NewStyle().MaxWidth(m.width).Render(label)
+	}
+	stats := "  " + indicators(m.conversation)
+	if lipgloss.Width(counts+stats)+3 <= available {
+		stats = counts + stats
+	} else if lipgloss.Width(stats)+3 > available {
 		stats = ""
 	}
-	space := m.width - lipgloss.Width(stats)
+	space := available - lipgloss.Width(stats) - 2
 	dir := m.dir
 	if lipgloss.Width(dir) > space {
 		dir = filepath.Join("…", filepath.Base(dir))
 	}
 	dir = lipgloss.NewStyle().MaxWidth(space).Render(dir)
-	if stats != "" {
-		dir += strings.Repeat(" ", space-lipgloss.Width(dir)) + stats
-	}
-	return m.styles.gray.paint(dir)
+	padding := strings.Repeat(" ", max(0, space-lipgloss.Width(dir)))
+	return m.styles.gray.paint(dir+padding+"  ") + label + m.styles.gray.paint(stats)
 }
 
 func (m *tui) View() string {
 	if m.quitting && m.turn == nil {
 		return ""
+	}
+	if m.updates.open {
+		return m.updateView()
 	}
 	if m.selection != nil {
 		return m.selectionScreen()

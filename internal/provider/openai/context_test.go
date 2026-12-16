@@ -16,8 +16,11 @@ func TestConversationRequests(t *testing.T) {
 	p := connectedProvider(t)
 	var inputs [][]agent.Message
 	p.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
-		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
-			return reply(200, `{"models":[{"slug":"test","visibility":"list"}]}`)
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" && len(inputs) == 0 {
+			return reply(200, `{"models":[{"slug":"test","visibility":"list","max_context_window":65536}]}`)
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" {
+			t.Fatalf("requête inattendue : %s %s", r.Method, r.URL.Path)
 		}
 		var request struct {
 			Model  string          `json:"model"`
@@ -69,6 +72,9 @@ func TestConversationRequests(t *testing.T) {
 			t.Fatalf("tour %d : input = %#v, attendu %#v", i+1, got, expected)
 		}
 		expected = append(expected, agent.Message{Role: "assistant", Content: "Bonjour  \n ! "})
+		if e := next.Estimate; e == nil || e.Occupied == nil || *e.Occupied != 13242 || e.Window != nil {
+			t.Fatalf("tour %d : estimation incorrecte sans fenêtre vérifiée : %+v", i+1, e)
+		}
 		u := next.Usage
 		if !slices.Equal(next.Messages, expected) || u.Input == nil || *u.Input != 12400 || u.Output == nil || *u.Output != 842 || u.Cached == nil || *u.Cached != 10240 {
 			t.Fatalf("tour %d : historique ou mesures incorrects", i+1)

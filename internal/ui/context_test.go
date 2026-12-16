@@ -88,7 +88,7 @@ func checkContextTUI(t *testing.T, session SessionInfo) {
 		t.Fatal("le premier fragment doit être visible, mais non mémorisé")
 	}
 	m.Update(m.turn.next())
-	const stats = "↑ 12.4k  ↓ 842  ◈ 10.2k  82.6%"
+	const stats = "↑ 12.4k  ↓ 842  ◈ 10.2k  Cache 82.6%  Contexte ≈13.2k"
 	if !strings.HasSuffix(m.footer(), stats) || lipgloss.Width(m.footer()) != m.width {
 		t.Fatal(m.footer())
 	}
@@ -96,6 +96,9 @@ func checkContextTUI(t *testing.T, session SessionInfo) {
 	send("/context")
 	if m.turn != nil || len(p.inputs) != 5 || strings.ContainsAny(m.inspection, "\x1b") || !strings.Contains(m.inspection, "user :\n  Q1\n suite \n\nassistant :\n Bon\njour [2J") {
 		t.Fatalf("inspection incorrecte : %q", m.inspection)
+	}
+	if !strings.Contains(m.inspection, "Contexte estimé : 13242   Fenêtre : —   Remplissage : —\nReste estimé : —") {
+		t.Fatal(m.inspection)
 	}
 	for _, width := range []int{8, 24, 36, 80} {
 		m.resize(width, 12)
@@ -107,12 +110,12 @@ func checkContextTUI(t *testing.T, session SessionInfo) {
 	m.Update(m.turn.next())
 	m.Update(m.turn.next())
 	want := []agent.Message{{Role: "user", Content: "  Q1\n suite "}, {Role: "assistant", Content: " Bon\njour \x1b[2J"}, {Role: "user", Content: "sans mesures"}}
-	if !slices.Equal(p.inputs[5], want) || !strings.HasSuffix(m.footer(), "↑ —  ↓ —  ◈ —  —") {
+	if !slices.Equal(p.inputs[5], want) || !strings.HasSuffix(m.footer(), emptyStats) {
 		t.Fatalf("reprise : %#v, %q", p.inputs[5], m.footer())
 	}
 	send("/clear")
 	if len(m.conversation.Messages) != 0 || m.turn != nil || !strings.Contains(m.View(), "Contexte réinitialisé.") ||
-		!strings.Contains(transcript(m), "Q1") || !strings.HasSuffix(m.footer(), "↑ —  ↓ —  ◈ —  —") {
+		!strings.Contains(transcript(m), "Q1") || m.conversation.Estimate != nil || !strings.HasSuffix(m.footer(), emptyStats) {
 		t.Fatal("réinitialisation incorrecte")
 	}
 	send("Q4")
@@ -171,7 +174,7 @@ func TestContextText(t *testing.T) {
 		if !strings.HasPrefix(text, "Me : ") || strings.Contains(text, "Provider") {
 			t.Fatalf("accueil inattendu en mode texte : %q", text)
 		}
-		for _, want := range []string{"contexte trop long", "Entrée : 12400   Sortie : 842   Cache : 10240   Taux : 82.6%", "user :\n  Q1  ", "Contexte vide.", "disponible dans l’interface plein écran"} {
+		for _, want := range []string{"contexte trop long", "Entrée : 12400   Sortie : 842\nCache : 10240   Taux de cache : 82.6%   Hors cache : 2160", "user :\n  Q1  ", "Contexte vide.", "disponible dans l’interface plein écran"} {
 			if !strings.Contains(text, want) || strings.Contains(text, "\x1b") {
 				t.Fatalf("sortie : %q", text)
 			}
@@ -265,12 +268,30 @@ func TestContextOutputFailure(t *testing.T) {
 	}
 }
 
-func TestCacheRate(t *testing.T) {
+const emptyStats = "↑ —  ↓ —  ◈ —  Cache —  Contexte —"
+
+func TestContextIndicators(t *testing.T) {
 	zero, ten := 0, 10
-	if got := indicators(agent.Usage{Input: &ten, Cached: &zero}); got != "↑ 10  ↓ —  ◈ 0  0.0%" {
-		t.Fatal(got)
+	m := newTUI(t.Context(), nil, SessionInfo{}, false)
+	c := m.conversation
+	c.Messages = []agent.Message{{Role: "user", Content: "Q"}}
+	c.Usage = agent.Usage{Input: &ten, Cached: &zero}
+	c.Estimate = &agent.Estimate{Window: &ten}
+	if !strings.HasSuffix(m.footer(), "↑ 10  ↓ —  ◈ 0  Cache 0.0%  Contexte —") {
+		t.Fatal(m.footer())
 	}
-	if got := indicators(agent.Usage{Input: &zero, Cached: &zero}); got != "↑ 0  ↓ —  ◈ 0  —" {
-		t.Fatal(got)
+	c.Usage = agent.Usage{Input: &zero, Output: &zero, Cached: &zero}
+	c.Estimate.Occupied = &zero
+	if !strings.HasSuffix(m.footer(), "↑ 0  ↓ 0  ◈ 0  Cache —  Contexte ≈0 0.0%") ||
+		!strings.Contains(contextCommand(c, "/context"), "Hors cache : 0") {
+		t.Fatal(m.footer())
+	}
+	c.Usage = agent.Usage{Input: &ten, Output: &ten}
+	twenty := 20
+	c.Estimate.Occupied = &twenty
+	detail := contextCommand(c, "/context")
+	if !strings.HasSuffix(m.footer(), "Cache —  Contexte ≈20 200.0% !") ||
+		!strings.Contains(detail, "Hors cache : —") || !strings.Contains(detail, "Dépassement estimé : 10") || strings.Contains(detail, "Reste estimé") {
+		t.Fatalf("%s\n%s", m.footer(), detail)
 	}
 }

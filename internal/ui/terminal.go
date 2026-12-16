@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/version"
 )
 
 type SessionInfo struct {
@@ -39,7 +40,8 @@ func (s SessionInfo) writeDebugInfo(w io.Writer, color bool) error {
 		label = newTint(grayColor, false)
 		value = newTint(greenColor, false)
 	}
-	_, err := fmt.Fprintf(w, "\n%s    %s\n%s       %s\n\n",
+	_, err := fmt.Fprintf(w, "\n%s     %s\n%s    %s\n%s       %s\n\n",
+		label.paint("Version"), value.paint(version.Tag),
 		label.paint("Provider"), value.paint(s.providerLabel()),
 		label.paint("Model"), value.paint(statusText(s.Model)))
 	return err
@@ -118,6 +120,9 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 			continue
 		}
 		local := contextCommand(output.conversation, text)
+		if output.conversation != nil && text == "/update" {
+			local = "Utilisez maki update dans le terminal."
+		}
 		if output.conversation != nil && (text == "/provider" || text == "/model") {
 			local = "La sélection est disponible dans l’interface plein écran."
 		}

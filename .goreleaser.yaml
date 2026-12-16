@@ -1,0 +1,27 @@
+version: 2
+project_name: maki
+builds:
+  - main: ./cmd/maki
+    binary: maki
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X github.com/necsus/maki/internal/version.Tag={{ .Tag }}
+      - -X github.com/necsus/maki/internal/version.commit={{ .FullCommit }}
+      - -X github.com/necsus/maki/internal/update.certificate={{ .Env.MAKI_RELEASE_CERT }}
+archives:
+  - name_template: 'maki_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: ['none*']
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+# Only the isolated signing job may create a GitHub draft.
+release:
+  disable: true

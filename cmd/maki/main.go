@@ -21,10 +21,17 @@ type options struct {
 	session ui.SessionInfo
 	debug   bool
 	logout  bool
+	command string
 }
 
 func parseOptions(args []string) (options, error) {
 	var opt options
+	if len(args) == 1 && (args[0] == "--version" || args[0] == "update") {
+		return options{command: args[0]}, nil
+	}
+	if len(args) == 2 && args[0] == "update" && (args[1] == "--check" || args[1] == "--rollback") {
+		return options{command: args[1]}, nil
+	}
 	s := &opt.session
 	flags := flag.NewFlagSet("maki", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -58,8 +65,10 @@ func parseOptions(args []string) (options, error) {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage : go run ./cmd/maki [-provider ollama|omlx|openai] [-model NOM] [-account PROFIL] [-debug]")
-	fmt.Fprintln(w, "        go run ./cmd/maki -provider openai -logout [-account PROFIL]")
+	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai] [-model NOM] [-account PROFIL] [-debug]")
+	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFIL]")
+	fmt.Fprintln(w, "        maki --version")
+	fmt.Fprintln(w, "        maki update [--check|--rollback]")
 }
 
 func main() {
@@ -84,6 +93,9 @@ func main() {
 }
 
 func run(opt options) error {
+	if opt.command != "" {
+		return runCommand(opt.command, os.Stdout)
+	}
 	client := &http.Client{
 		Timeout: 2 * time.Minute,
 		CheckRedirect: func(*http.Request, []*http.Request) error {

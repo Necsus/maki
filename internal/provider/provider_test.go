@@ -53,6 +53,26 @@ func TestLocalModelCatalogs(t *testing.T) {
 	}
 }
 
+func TestInvalidContextWindow(t *testing.T) {
+	for _, value := range []string{"null", "0", "-1", `"invalide"`, "1.5"} {
+		t.Run(value, func(t *testing.T) {
+			api := localAPI{baseURL: "http://test", client: &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+				body := `{"models":[{"name":"test","context_length":` + value + `}]}`
+				if r.URL.Path == "/v1/models" {
+					body = `{"data":[{"id":"test","max_model_len":` + value + `}]}`
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}}
+			if err := (omlx{api}).CheckModel(t.Context(), "test"); err != nil {
+				t.Fatal(err)
+			}
+			if (omlx{api}).ContextWindow(t.Context(), "test") != nil || (ollama{api}).ContextWindow(t.Context(), "test") != nil {
+				t.Fatalf("fenêtre invalide acceptée : %s", value)
+			}
+		})
+	}
+}
+
 func TestUnknownProvider(t *testing.T) {
 	if _, err := New("autre", "", nil, nil); err == nil || !strings.Contains(err.Error(), "autre") {
 		t.Fatalf("fournisseur inconnu non signalé : %v", err)

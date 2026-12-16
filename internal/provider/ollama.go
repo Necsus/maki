@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider/responses"
@@ -59,6 +60,47 @@ func (o ollama) CheckModel(ctx context.Context, model string) error {
 	default:
 		return fmt.Errorf("impossible de vérifier le modèle %q : Ollama a répondu HTTP %d", model, response.StatusCode)
 	}
+}
+
+// /api/show décrit le modèle, /api/ps donne la fenêtre réellement chargée.
+func (o ollama) ContextWindow(ctx context.Context, model string) *int {
+	response, err := o.api.request(ctx, http.MethodGet, "/api/ps", nil)
+	if err != nil {
+		return nil
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return nil
+	}
+	body, err := readBody(response)
+	if err != nil {
+		return nil
+	}
+	var running struct {
+		Models []struct {
+			Name          string `json:"name"`
+			Model         string `json:"model"`
+			ContextLength int    `json:"context_length"`
+		} `json:"models"`
+	}
+	if json.Unmarshal(body, &running) != nil {
+		return nil
+	}
+	var window *int
+	for _, entry := range running.Models {
+		name := entry.Name
+		if name == "" {
+			name = entry.Model
+		}
+		if strings.TrimSuffix(name, ":latest") != strings.TrimSuffix(model, ":latest") {
+			continue
+		}
+		if window != nil || entry.ContextLength <= 0 {
+			return nil
+		}
+		window = &entry.ContextLength
+	}
+	return window
 }
 
 func (o ollama) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) (agent.Usage, error) {

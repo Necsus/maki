@@ -114,7 +114,7 @@ func TestTUIStream(t *testing.T) {
 	m.Update(tea.KeyMsg{Type: tea.KeyPgUp})
 	m.Update(tickMsg{turn})
 	checkLayout(t, m, 1)
-	checkInitialFooter(t, m, "~/dev/maki")
+	checkInitialFooter(t, m, filepath.Join("…", "maki"))
 	lines := strings.Split(m.View(), "\n")
 	if m.viewport.AtBottom() || !strings.HasPrefix(lines[m.height-5], "  ◉◝ Cooking…  Esc for interrupt") || strings.Contains(transcript(m), "Cooking…") {
 		t.Fatalf("animation pendant la relecture : %q", m.View())
@@ -234,7 +234,7 @@ func checkLayout(t *testing.T, m *tui, rows int) {
 func checkInitialFooter(t *testing.T, m *tui, dir string) {
 	t.Helper()
 	footer := strings.Split(m.View(), "\n")[m.height-1]
-	left, ok := strings.CutSuffix(footer, "  ↑ —  ↓ —  ◈ —  —")
+	left, ok := strings.CutSuffix(footer, "  dev  "+emptyStats)
 	if !ok || strings.TrimRight(left, " ") != dir {
 		t.Fatalf("dossier %q et indicateurs vides attendus : %q", dir, footer)
 	}

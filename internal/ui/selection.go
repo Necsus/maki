@@ -189,6 +189,10 @@ func (m *tui) showModels(catalog *modelCatalog) {
 func (m *tui) applySelection(a *agent.Agent) {
 	s := m.selection
 	changedProvider := m.agent != nil && s.provider != m.session.Provider
+	if changedProvider || s.chosen != m.session.Model {
+		m.conversation.Estimate = nil
+		m.inspection = ""
+	}
 	m.agent = a
 	m.catalog = s.catalog
 	m.session.Provider, m.session.Model = s.provider, s.chosen

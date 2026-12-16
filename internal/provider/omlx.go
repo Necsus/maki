@@ -15,7 +15,13 @@ import (
 
 type omlx struct{ api localAPI }
 
-func (o omlx) ListModels(ctx context.Context) ([]string, error) {
+type omlxModel struct {
+	ID string `json:"id"`
+	// Une limite mal formée ne doit pas rendre le catalogue inutilisable.
+	MaxModelLen json.RawMessage `json:"max_model_len"`
+}
+
+func (o omlx) models(ctx context.Context) ([]omlxModel, error) {
 	response, err := o.request(ctx, http.MethodGet, "/v1/models", nil)
 	if err != nil {
 		return nil, err
@@ -26,21 +32,47 @@ func (o omlx) ListModels(ctx context.Context) ([]string, error) {
 		return nil, fmt.Errorf("oMLX : %w", err)
 	}
 	var catalog struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
+		Data []omlxModel `json:"data"`
 	}
 	if err := json.Unmarshal(data, &catalog); err != nil || catalog.Data == nil {
 		return nil, errors.New("liste des modèles oMLX invalide")
 	}
-	ids := make([]string, 0, len(catalog.Data))
-	for _, entry := range catalog.Data {
+	return catalog.Data, nil
+}
+
+func (o omlx) ListModels(ctx context.Context) ([]string, error) {
+	models, err := o.models(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(models))
+	for _, entry := range models {
 		if entry.ID == "" {
 			return nil, errors.New("identifiant de modèle manquant dans le catalogue oMLX")
 		}
 		ids = append(ids, entry.ID)
 	}
 	return ids, nil
+}
+
+// Le moteur chargé peut avoir réduit la limite annoncée avant l’inférence.
+func (o omlx) ContextWindow(ctx context.Context, model string) *int {
+	models, err := o.models(ctx)
+	if err != nil {
+		return nil
+	}
+	var window *int
+	for _, entry := range models {
+		if entry.ID != model {
+			continue
+		}
+		var limit int
+		if window != nil || json.Unmarshal(entry.MaxModelLen, &limit) != nil || limit <= 0 {
+			return nil
+		}
+		window = &limit
+	}
+	return window
 }
 
 func (o omlx) CheckModel(ctx context.Context, model string) error {

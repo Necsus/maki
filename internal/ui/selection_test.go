@@ -36,8 +36,8 @@ func (b *modelBackend) CheckModel(_ context.Context, model string) error {
 func (b *modelBackend) Chat(_ context.Context, model string, input []agent.Message, out io.Writer) (agent.Usage, error) {
 	b.requests = append(b.requests, modelRequest{model, slices.Clone(input)})
 	_, err := io.WriteString(out, "R1")
-	count := 42
-	return agent.Usage{Input: &count}, err
+	inputCount, outputCount := 42, 8
+	return agent.Usage{Input: &inputCount, Output: &outputCount}, err
 }
 
 func (b *modelBackend) catalog() Catalog {
@@ -151,6 +151,10 @@ func TestModelSelectionKeepsConversation(t *testing.T) {
 			m := selectionTestTUI(t, name, b)
 			finishModelTurn(t, m, "Q1")
 			before := m.conversation
+			submitModelTest(m, "/context")
+			if !strings.Contains(m.inspection, "Contexte estimé : 50") {
+				t.Fatal(m.inspection)
+			}
 			finishSelection(t, m, submitModelTest(m, "/model"))
 			if view := m.View(); !strings.Contains(view, "✓ Current") || !strings.Contains(view, "Q1") || !strings.Contains(view, "R1") || lipgloss.Height(view) != m.height {
 				t.Fatal(view)
@@ -170,8 +174,13 @@ func TestModelSelectionKeepsConversation(t *testing.T) {
 			if m.conversation != before || m.session.Model != b.models[1] || len(b.requests) != 1 || b.lists != 1 {
 				t.Fatalf("selection altered conversation or generated: %+v", m.session)
 			}
+			m.resize(80, 24)
+			assertHistoricalUsage(t, m)
 			finishModelTurn(t, m, "Q2")
 			assertModelRequest(t, b.requests[1], b.models[1], letters("Q1", "R1", "Q2"))
+			if !strings.HasSuffix(m.footer(), "Contexte ≈50") {
+				t.Fatal(m.footer())
+			}
 			if cmd := submitModelTest(m, "/model"); cmd != nil || b.lists != 1 {
 				t.Fatal("active catalog should be reused")
 			}
@@ -355,12 +364,26 @@ func TestProviderChangeIsTransactional(t *testing.T) {
 	}
 }
 
+func assertHistoricalUsage(t *testing.T, m *tui) {
+	t.Helper()
+	if strings.Contains(m.inspection, "Contexte estimé : 50") || !strings.HasSuffix(m.footer(), "Contexte —") {
+		t.Fatalf("ancienne estimation encore visible : %q / %q", m.inspection, m.footer())
+	}
+	submitModelTest(m, "/context")
+	for _, want := range []string{"Entrée : 42   Sortie : 8", "Contexte estimé : —", "user :\nQ1", "assistant :\nR1"} {
+		if !strings.Contains(m.inspection, want) {
+			t.Fatal(m.inspection)
+		}
+	}
+}
+
 func assertSuccessfulProviderChange(t *testing.T, m *tui, before *agent.Conversation, next *modelBackend, model string) {
 	t.Helper()
 	if m.conversation != before || !strings.Contains(m.history, "Q1") || !strings.Contains(m.history, "Contexte conservé") ||
 		!strings.Contains(m.welcome(), "Profile") || len(next.requests) != 0 {
 		t.Fatalf("successful switch: %+v / %q", m.conversation, m.history)
 	}
+	assertHistoricalUsage(t, m)
 	finishModelTurn(t, m, "Q2")
 	assertModelRequest(t, next.requests[0], model, letters("Q1", "R1", "Q2"))
 	if cmd := submitModelTest(m, "/model"); cmd != nil || !strings.Contains(m.View(), "z-default") || next.lists != 1 {

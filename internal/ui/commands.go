@@ -15,7 +15,15 @@ var localCommands = [...]localCommand{
 	{"/model", "Choose a model"},
 	{"/context", "Inspect conversation context"},
 	{"/clear", "Reset conversation context"},
+	{"/update", "Check for updates"},
 	{"/quit", "Exit Maki"},
+}
+
+func (m *tui) description(command localCommand) string {
+	if command.name == "/update" {
+		return m.updateDescription()
+	}
+	return command.description
 }
 
 type commandMenu struct {
@@ -99,7 +107,7 @@ func (m *tui) commandMenuView() string {
 		if i == menu.cursor {
 			prefix = "❯ "
 		}
-		line := clip(fmt.Sprintf("%s%-11s %s", prefix, command.name, command.description))
+		line := clip(fmt.Sprintf("%s%-11s %s", prefix, command.name, m.description(command)))
 		if i == menu.cursor {
 			line = m.styles.command.paint(line)
 		}
