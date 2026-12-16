@@ -37,14 +37,18 @@ jobs:
       - name: Check six archives and render installer templates
         shell: bash
         run: |
+          archives=()
           for os in linux darwin windows; do
             for arch in amd64 arm64; do
-              base="dist/maki_${GITHUB_REF_NAME#v}_${os}_${arch}"
+              base="maki_${GITHUB_REF_NAME#v}_${os}_${arch}"
               if [[ $os == windows ]]; then
-                [[ $(unzip -Z1 "$base.zip") == maki.exe ]]
+                archive="$base.zip"
+                [[ $(unzip -Z1 "dist/$archive") == maki.exe ]]
               else
-                [[ $(tar -tzf "$base.tar.gz") == maki ]]
+                archive="$base.tar.gz"
+                [[ $(tar -tzf "dist/$archive") == maki ]]
               fi
+              archives+=("$archive")
             done
           done
           mkdir "$RUNNER_TEMP/preview"
@@ -56,7 +60,9 @@ jobs:
           done
           cd dist
           [[ $(wc -l < checksums.txt) -eq 6 ]]
-          sha256sum --check --strict checksums.txt
+          export LC_ALL=C
+          sha256sum -- "${archives[@]}" | sort > "$RUNNER_TEMP/expected-checksums.txt"
+          sort checksums.txt | diff -u "$RUNNER_TEMP/expected-checksums.txt" -
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: distribution
