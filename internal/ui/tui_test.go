@@ -234,7 +234,7 @@ func checkLayout(t *testing.T, m *tui, rows int) {
 func checkInitialFooter(t *testing.T, m *tui, dir string) {
 	t.Helper()
 	footer := strings.Split(m.View(), "\n")[m.height-1]
-	left, ok := strings.CutSuffix(footer, "  ↑ —  ↓ —  ◈ —  —")
+	left, ok := strings.CutSuffix(footer, "  "+emptyStats)
 	if !ok || strings.TrimRight(left, " ") != dir {
 		t.Fatalf("dossier %q et indicateurs vides attendus : %q", dir, footer)
 	}

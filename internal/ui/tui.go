@@ -348,8 +348,12 @@ func (m *tui) header() string {
 }
 
 func (m *tui) footer() string {
-	stats := "  " + indicators(m.conversation.Usage)
-	if lipgloss.Width(stats)+3 > m.width {
+	u := m.conversation.Usage
+	counts := "  ↑ " + shortCount(u.Input) + "  ↓ " + shortCount(u.Output) + "  ◈ " + shortCount(u.Cached)
+	stats := "  " + indicators(m.conversation)
+	if lipgloss.Width(counts+stats)+3 <= m.width {
+		stats = counts + stats
+	} else if lipgloss.Width(stats)+3 > m.width {
 		stats = ""
 	}
 	space := m.width - lipgloss.Width(stats)

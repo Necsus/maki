@@ -88,13 +88,13 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | --- | --- |
 | `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
 | `/model` | Changer de modèle chez le fournisseur actif. |
-| `/context` | Inspecter les messages du prochain envoi et les compteurs de la dernière réponse réussie. |
-| `/clear` | Vider le contexte et remettre les compteurs à zéro, sans effacer l’affichage. |
+| `/context` | Inspecter les messages du prochain envoi, les compteurs du dernier tour réussi et l’occupation estimée. |
+| `/clear` | Vider le contexte et effacer ses mesures, sans effacer l’affichage. |
 | `/quit` | Quitter Maki. |
 
 ### Changer de modèle ou de fournisseur
 
-**Le changement conserve le contexte et les compteurs.** À la prochaine question, le nouveau fournisseur recevra aussi les échanges précédents, y compris si tu passes d’un modèle local à OpenAI. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas les transmettre.
+**Le changement conserve le contexte et les compteurs.** L’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. À la prochaine question, le nouveau fournisseur recevra aussi les échanges précédents, y compris si tu passes d’un modèle local à OpenAI. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas les transmettre.
 
 Dans le catalogue, tape du texte pour filtrer les modèles sans nouvelle requête. Utilise les flèches et `Entrée` pour choisir, ou `Échap` pour annuler. Maki surligne le modèle actif s’il figure dans le catalogue du fournisseur actif, sinon le premier modèle. Pour actualiser la liste de `/model` sans changer de session, repasse par `/provider` et sélectionne à nouveau le couple actif.
 
@@ -129,16 +129,18 @@ Quand tu saisis une question au clavier, Maki envoie **tous les échanges réuss
 
 ### Lire les compteurs
 
-Exemple en bas à droite de l’écran : `↑ 12.4k  ↓ 842  ◈ 10.2k  82.6%`.
+Exemple en bas à droite de l’écran : `↑ 12.0k  ↓ 2.0k  ◈ 10.0k  Cache 83.3%  Contexte ≈14.0k 42.7%`.
 
-| Indicateur | Valeur dans cet exemple |
-| --- | --- |
-| `↑` | 12 400 tokens en entrée |
-| `↓` | 842 tokens générés |
-| `◈` | 10 240 tokens réutilisés **parmi** les tokens en entrée |
-| `%` | 82,6 % des tokens d’entrée réutilisés, pas le remplissage de la fenêtre de contexte |
+`/context` donne les valeurs entières du dernier tour réussi, y compris en mode texte interactif :
 
-`◈ 0` signifie que le fournisseur déclare zéro token réutilisé. `—` indique une mesure absente ou un taux impossible à calculer. Utilise `/context` pour voir les nombres entiers.
+- **Cache** : sur 12 000 tokens en entrée (`↑`), le fournisseur en a réutilisé 10 000 (`◈`), soit 83,3 %. Les 2 000 autres sont hors cache.
+- **Contexte** : les 12 000 tokens en entrée et les 2 000 générés (`↓`) occupent environ 14 000 tokens, soit 42,7 % d’une fenêtre de 32 768. Il resterait 18 768 tokens avant la prochaine question. Un `!` signale un dépassement estimé.
+
+Maki ne cumule pas les tours et ne soustrait pas le cache. Le prochain envoi peut être tokenisé différemment. Le reste estimé ne garantit pas la longueur de la prochaine réponse.
+
+`◈ 0` signifie que le fournisseur déclare zéro token réutilisé. `—` indique une mesure absente ou un taux impossible à calculer. Sans fenêtre connue, Maki affiche l’occupation disponible sans taux de remplissage ni reste chiffré.
+
+Après chaque réponse interactive réussie, Maki lit la fenêtre du modèle chargé dans [`GET /api/ps`](https://docs.ollama.com/api/ps) pour Ollama (`context_length`) ou [`GET /v1/models`](https://github.com/jundot/omlx/blob/main/omlx/server.py) pour oMLX (`max_model_len`). Cette lecture ne relance pas le modèle. Si elle échoue ou dépasse 500 ms, la réponse reste acquise. Pour [OpenAI avec ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), Maki laisse la fenêtre inconnue sans appel supplémentaire.
 
 Maki ne sauvegarde pas la conversation sur disque. Le volume renvoyé augmente à chaque tour, sans résumé ni suppression automatique. Si le modèle refuse une requête trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
 

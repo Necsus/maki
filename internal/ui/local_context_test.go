@@ -17,6 +17,7 @@ import (
 // Capturer le JSON après le passage par l’adaptateur Ollama ou oMLX.
 type localTransport struct {
 	requests []responses.Request
+	lookups  []int
 }
 
 func (tr *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -27,8 +28,26 @@ func (tr *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch r.Method + " " + r.URL.Path {
 	case "POST /api/show":
 		body = `{}`
-	case "GET /v1/models":
-		body = `{"data":[{"id":"test"}]}`
+	case "GET /v1/models", "GET /api/ps":
+		if (r.URL.Port() == "11434") != (r.URL.Path == "/api/ps") || r.Body != nil && r.Body != http.NoBody {
+			return nil, fmt.Errorf("lecture de fenêtre incorrecte : %s", r.URL)
+		}
+		if len(tr.requests) == 0 {
+			body = `{"data":[{"id":"test","max_model_len":65536}]}`
+			break
+		}
+		tr.lookups = append(tr.lookups, len(tr.requests))
+		if _, ok := r.Context().Deadline(); !ok {
+			return nil, fmt.Errorf("lecture de fenêtre sans délai")
+		}
+		if len(tr.requests) == 1 {
+			return nil, fmt.Errorf("fenêtre indisponible")
+		}
+		if r.URL.Path == "/api/ps" {
+			body = `{"models":[{"name":"other","context_length":512},{"name":"test:latest","context_length":32768}]}`
+		} else {
+			body = `{"data":[{"id":"other","max_model_len":512},{"id":"test","max_model_len":32768}]}`
+		}
 	case "POST /v1/responses":
 		var req responses.Request
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -42,6 +61,8 @@ func (tr *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		case 2:
 			// Coupure après le premier fragment, sans response.completed.
 		case 3:
+			body += `data: {"type":"response.completed","response":{"usage":{"input_tokens":12000,"output_tokens":2000,"input_tokens_details":{"cached_tokens":10000}}}}` + "\n\n"
+		case 4:
 			body += `data: {"type":"response.completed","response":{"usage":{"input_tokens":42}}}` + "\n\n"
 		default:
 			body += `data: {"type":"response.completed"}` + "\n\n"
@@ -50,6 +71,35 @@ func (tr *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("requête inattendue : %s %s", r.Method, r.URL.Path)
 	}
 	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func TestLocalContextFooter(t *testing.T) {
+	tr := &localTransport{}
+	p, err := provider.New("ollama", "", &http.Client{Transport: tr}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := agent.New(t.Context(), p, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "test"}, false)
+	finishModelTurn(t, m, "Q1")
+	finishModelTurn(t, m, "coupure")
+	finishModelTurn(t, m, "Q2")
+	for _, width := range []int{80, 48} {
+		m.resize(width, 24)
+		if !strings.HasSuffix(m.footer(), "Cache 83.3%  Contexte ≈14.0k 42.7%") {
+			t.Fatal(m.footer())
+		}
+	}
+	submitModelTest(m, "/context")
+	if !strings.Contains(m.inspection, "Reste estimé : 18768") || strings.Contains(m.inspection, "coupure") {
+		t.Fatal(m.inspection)
+	}
+	if _, err := a.Ask(t.Context(), nil, "script", io.Discard); err != nil || !slices.Equal(tr.lookups, []int{1, 3}) {
+		t.Fatalf("mode indépendant : %v, lectures de fenêtre %v", err, tr.lookups)
+	}
 }
 
 func TestLocalContextRequests(t *testing.T) {
@@ -67,7 +117,7 @@ func TestLocalContextRequests(t *testing.T) {
 			}
 			var output strings.Builder
 			out := &terminalText{file: &output, conversation: initialContext(true)}
-			input := " Q1 \n/context\ncoupure\n/context\nQ2\n/context\n/clear\nQ3\n/context\n"
+			input := " Q1 \n/context\ncoupure\n/context\nQ2\n/context\n/clear\nQ3\n/context\n/clear\nQ4\n/context\n"
 			if err := out.runText(t.Context(), a, strings.NewReader(input), true); err != nil {
 				t.Fatal(err)
 			}
@@ -78,6 +128,7 @@ func TestLocalContextRequests(t *testing.T) {
 				{q1, r1, {Role: "user", Content: "coupure"}},
 				{q1, r1, {Role: "user", Content: "Q2"}},
 				{{Role: "user", Content: "Q3"}},
+				{{Role: "user", Content: "Q4"}},
 			}
 			if len(tr.requests) != len(inputs) {
 				t.Fatalf("%d appels au lieu de %d", len(tr.requests), len(inputs))
@@ -87,12 +138,23 @@ func TestLocalContextRequests(t *testing.T) {
 					t.Fatalf("envoi %d : input = %#v, attendu %#v", i+1, req.Input, inputs[i])
 				}
 			}
+			if !slices.Equal(tr.lookups, []int{1, 3, 4, 5}) {
+				t.Fatalf("lectures de fenêtre après les envois %v", tr.lookups)
+			}
 			text := output.String()
-			if strings.Count(text, "Entrée : 20   Sortie : 8   Cache : 0   Taux : 0.0%") != 2 ||
-				strings.Count(text, "user :\n Q1 \n\nassistant :\n R1\n suite ") != 3 ||
-				!strings.Contains(text, "Entrée : 42   Sortie : —   Cache : —   Taux : —") ||
-				!strings.Contains(text, "Entrée : —   Sortie : —   Cache : —   Taux : —") {
-				t.Fatalf("inspection incompatible avec les envois : %q", text)
+			for want, occurrences := range map[string]int{
+				"Entrée : 20   Sortie : 8\nCache : 0   Taux de cache : 0.0%":                            2,
+				"Contexte estimé : 28   Fenêtre : —   Remplissage : —\nReste estimé : —":                2,
+				"Cache : 10000   Taux de cache : 83.3%   Hors cache : 2000":                             1,
+				"Contexte estimé : 14000   Fenêtre : 32768   Remplissage : 42.7%\nReste estimé : 18768": 1,
+				"Contexte estimé : —   Fenêtre : 32768   Remplissage : —\nReste estimé : —":             2,
+				"user :\n Q1 \n\nassistant :\n R1\n suite ":                                             3,
+				"Entrée : 42   Sortie : —\nCache : —   Taux de cache : —":                               1,
+				"Entrée : —   Sortie : —\nCache : —   Taux de cache : —":                                1,
+			} {
+				if strings.Count(text, want) != occurrences {
+					t.Errorf("attendu %d fois %q dans %q", occurrences, want, text)
+				}
 			}
 		})
 	}

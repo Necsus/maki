@@ -30,8 +30,14 @@ func contextCommand(c *agent.Conversation, text string) string {
 		}
 		var b strings.Builder
 		u := c.Usage
-		fmt.Fprintf(&b, "Dernière inférence (tokens)\nEntrée : %s   Sortie : %s   Cache : %s   Taux : %s\n\nMessages avant la prochaine question :",
-			count(u.Input), count(u.Output), count(u.Cached), cacheRate(u))
+		uncached := "—"
+		if u.Input != nil && u.Cached != nil {
+			uncached = strconv.Itoa(*u.Input - *u.Cached)
+		}
+		fmt.Fprintf(&b, "Dernière inférence (tokens)\nEntrée : %s   Sortie : %s\n", count(u.Input), count(u.Output))
+		fmt.Fprintf(&b, "Cache : %s   Taux de cache : %s   Hors cache : %s\n", count(u.Cached), rate(u.Cached, u.Input), uncached)
+		b.WriteString(estimateDetails(c.Estimate))
+		b.WriteString("\n\nMessages avant la prochaine question :")
 		for _, msg := range c.Messages {
 			fmt.Fprintf(&b, "\n\n%s :\n%s", msg.Role, terminalSafe(msg.Content))
 		}
@@ -55,13 +61,40 @@ func shortCount(n *int) string {
 	return count(n)
 }
 
-func cacheRate(u agent.Usage) string {
-	if u.Input == nil || *u.Input == 0 || u.Cached == nil {
+func rate(part, total *int) string {
+	if part == nil || total == nil || *total <= 0 {
 		return "—"
 	}
-	return fmt.Sprintf("%.1f%%", 100*float64(*u.Cached)/float64(*u.Input))
+	return fmt.Sprintf("%.1f%%", 100*float64(*part)/float64(*total))
 }
 
-func indicators(u agent.Usage) string {
-	return fmt.Sprintf("↑ %s  ↓ %s  ◈ %s  %s", shortCount(u.Input), shortCount(u.Output), shortCount(u.Cached), cacheRate(u))
+func estimateDetails(e *agent.Estimate) string {
+	if e == nil {
+		return "Contexte estimé : — (compteurs du modèle précédent)"
+	}
+	rest := "Reste estimé : —"
+	if e.Occupied != nil && e.Window != nil {
+		remaining := *e.Window - *e.Occupied
+		if remaining < 0 {
+			rest = fmt.Sprintf("Dépassement estimé : %d", -remaining)
+		} else {
+			rest = fmt.Sprintf("Reste estimé : %d", remaining)
+		}
+	}
+	return fmt.Sprintf("Contexte estimé : %s   Fenêtre : %s   Remplissage : %s\n%s\nEntrée + sortie, hors prochaine question. La tokenisation peut changer.",
+		count(e.Occupied), count(e.Window), rate(e.Occupied, e.Window), rest)
+}
+
+func indicators(c *agent.Conversation) string {
+	occupancy := "—"
+	if e := c.Estimate; e != nil && e.Occupied != nil {
+		occupancy = "≈" + shortCount(e.Occupied)
+		if e.Window != nil {
+			occupancy += " " + rate(e.Occupied, e.Window)
+			if *e.Occupied > *e.Window {
+				occupancy += " !"
+			}
+		}
+	}
+	return fmt.Sprintf("Cache %s  Contexte %s", rate(c.Usage.Cached, c.Usage.Input), occupancy)
 }
