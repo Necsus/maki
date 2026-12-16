@@ -1,0 +1,100 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MAKI_RELEASE_CERT: ${{ vars.MAKI_RELEASE_CERT }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate stable tag and pinned certificate
+        shell: bash
+        run: |
+          [[ $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ ${#GITHUB_REF_NAME} -le 64 && $MAKI_RELEASE_CERT =~ ^[A-Za-z0-9+/]+=*$ ]]
+          printf '%s' "$MAKI_RELEASE_CERT" | base64 -d | openssl x509 -inform DER -noout
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
+        with:
+          go-version: stable
+      - uses: goreleaser/goreleaser-action@ec59f474b9834571250b370d4735c50f8e2d1e29 # v7.0.0
+        with:
+          version: v2.12.7
+          args: release --skip=publish
+      - name: Check six archives and render installer templates
+        shell: bash
+        run: |
+          for os in linux darwin windows; do
+            for arch in amd64 arm64; do
+              base="dist/maki_${GITHUB_REF_NAME#v}_${os}_${arch}"
+              if [[ $os == windows ]]; then
+                [[ $(unzip -Z1 "$base.zip") == maki.exe ]]
+              else
+                [[ $(tar -tzf "$base.tar.gz") == maki ]]
+              fi
+            done
+          done
+          mkdir "$RUNNER_TEMP/preview"
+          tar -xzf "dist/maki_${GITHUB_REF_NAME#v}_linux_amd64.tar.gz" -C "$RUNNER_TEMP/preview" maki
+          commit=$(git rev-parse HEAD)
+          [[ $("$RUNNER_TEMP/preview/maki" --version) == "Maki $GITHUB_REF_NAME (${commit:0:12}) linux/amd64" ]]
+          for file in install.sh install.ps1; do
+            sed -e "s|@TAG@|$GITHUB_REF_NAME|g" -e "s|@CERT@|$MAKI_RELEASE_CERT|g" "scripts/$file" > "dist/$file"
+          done
+          cd dist
+          [[ $(wc -l < checksums.txt) -eq 6 ]]
+          sha256sum --check --strict checksums.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: distribution
+          if-no-files-found: error
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+            dist/install.sh
+            dist/install.ps1
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: distribution
+      - name: Sign and verify the manifest
+        shell: bash
+        env:
+          MAKI_RELEASE_CERT: ${{ vars.MAKI_RELEASE_CERT }}
+          SIGNING_KEY: ${{ secrets.MAKI_SIGNING_KEY }}
+        run: |
+          grep -Fq "$MAKI_RELEASE_CERT" install.sh
+          grep -Fq "$MAKI_RELEASE_CERT" install.ps1
+          printf '%s' "$MAKI_RELEASE_CERT" | base64 -d | openssl x509 -inform DER -pubkey -noout > public.pem
+          openssl rsa -pubin -in public.pem -text -noout | grep -Eq 'Public-Key: \((2048|3072|4096) bit\)'
+          openssl dgst -sha256 -sign <(printf '%s\n' "$SIGNING_KEY") -out checksums.txt.sig checksums.txt
+          openssl dgst -sha256 -verify public.pem -signature checksums.txt.sig checksums.txt
+      - name: Create draft only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
+            --title "Maki $GITHUB_REF_NAME" *.tar.gz *.zip checksums.txt checksums.txt.sig install.sh install.ps1

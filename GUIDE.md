@@ -4,7 +4,7 @@
 
 ## Lancement
 
-Exécute les commandes depuis la racine du dépôt. Remplace `qwen3:4b` par le nom d’un modèle installé chez toi.
+Les exemples utilisent les sources depuis la racine du dépôt. Avec une version installée, remplace `go run ./cmd/maki` par `maki`. Remplace `qwen3:4b` par le nom d’un modèle installé chez toi.
 
 | Pour… | Commande |
 | --- | --- |
@@ -90,7 +90,24 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | `/model` | Changer de modèle chez le fournisseur actif. |
 | `/context` | Inspecter les messages du prochain envoi, les compteurs du dernier tour réussi et l’occupation estimée. |
 | `/clear` | Vider le contexte et effacer ses mesures, sans effacer l’affichage. |
+| `/update` | Vérifier les mises à jour et proposer l’installation. |
 | `/quit` | Quitter Maki. |
+
+### Mises à jour
+
+`maki --version` affiche la version du processus lancé, son commit si disponible et sa plateforme. Un binaire publié vérifie GitHub une fois au démarrage en plein écran, y compris avec un fournisseur local. GitHub reçoit une requête HTTPS (notamment ton adresse IP), sans profil, modèle, répertoire ni conversation. Après trois secondes ou en cas d’erreur, Maki abandonne silencieusement. Aucun cache entre les lancements, aucune relance périodique.
+
+Pour éviter cette connexion automatique, définis `MAKI_NO_UPDATE_CHECK=1` avant le lancement. Le mode texte, les scripts et les versions `dev` ne vérifient jamais automatiquement. Les vérifications manuelles restent possibles.
+
+Un `*` à côté de la version indique une nouvelle version stable. `/update` vérifie à nouveau, affiche les nouveautés et demande confirmation. `Échap` revient à la conversation avant l’installation. Une fois la mise à jour installée, `Continue session` garde le contexte et la version en cours. `Restart Maki` démarre une session vide : la conversation en mémoire sera perdue.
+
+Depuis le terminal, sans fournisseur configuré :
+
+- `maki update --check` : interroger GitHub sans installer ;
+- `maki update` : installer directement la dernière version stable si elle est plus récente ;
+- `maki update --rollback` : restaurer hors ligne le binaire précédent, puis vérifier avec `maki --version`.
+
+Une installation vérifie la signature du manifeste, l’archive et le démarrage du nouveau binaire. Elle nécessite un dossier accessible en écriture. Si le binaire est verrouillé, ferme les autres sessions avant de réessayer. Sous Windows, si une interruption a laissé `maki.exe` absent, vérifie le fichier de secours indiqué dans le dossier d’installation (`maki.exe.previous` pour une mise à jour, `maki.exe.replaced` pour une restauration) avant de le renommer en `maki.exe`. En cas de doute, réinstalle depuis la release officielle. Une version `dev` ne peut pas se remplacer.
 
 ### Changer de modèle ou de fournisseur
 

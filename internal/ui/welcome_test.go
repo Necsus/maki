@@ -32,7 +32,7 @@ func TestDebugSessionInfo(t *testing.T) {
 	} {
 		session := SessionInfo{Provider: tc.provider, Model: "test\x1b[2J\n42", Profile: "default"}
 		var out strings.Builder
-		want := "\nProvider    " + tc.label + "\nModel       test[2J 42\n\n"
+		want := "\nVersion     dev\nProvider    " + tc.label + "\nModel       test[2J 42\n\n"
 		if err := session.writeDebugInfo(&out, false); err != nil || out.String() != want {
 			t.Fatalf("%s : sortie %q, erreur %v", tc.provider, out.String(), err)
 		}
@@ -49,6 +49,7 @@ func TestDebugSessionColors(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
+		"\x1b[38;2;144;144;144mVersion\x1b[0m     \x1b[38;2;105;181;120mdev\x1b[0m",
 		"\x1b[38;2;144;144;144mProvider\x1b[0m", "\x1b[38;2;144;144;144mModel\x1b[0m",
 		"\x1b[38;2;105;181;120mOpenAI\x1b[0m", "\x1b[38;2;105;181;120mtest\x1b[0m",
 	} {
@@ -78,6 +79,27 @@ func TestWelcomeProviders(t *testing.T) {
 				t.Fatalf("option %q pour %s : %q", want, tc.provider, got)
 			}
 		}
+	}
+}
+
+func TestWelcomeVersionPlacement(t *testing.T) {
+	m := newTUI(t.Context(), nil, SessionInfo{Provider: "ollama", Model: "test"}, false)
+	m.updates.client.Current = "v0.9.0"
+	m.updates.available.Tag = "v0.10.0"
+	width := lipgloss.Width(welcomeLogo) + lipgloss.Width("  v0.9.0*")
+	m.resize(width, 24)
+	if got := m.welcome(); !strings.Contains(got, welcomeLogo+"  v0.9.0*\n\n") {
+		t.Fatalf("version attendue à droite du logo : %q", got)
+	}
+	m.resize(width-1, 24)
+	if got := m.welcome(); !strings.Contains(got, welcomeLogo+"\n\n Version     v0.9.0*") ||
+		!strings.Contains(got, "\n Provider    Ollama") || !strings.Contains(got, "\n Model       test") {
+		t.Fatalf("version attendue dans la colonne du fournisseur et du modèle : %q", got)
+	}
+	m.styles = palette{gray: "90", green: "32", salmon: "91"}
+	want := m.styles.gray.paint(" Version     ") + m.styles.green.paint("v0.9.0") + m.styles.salmon.paint("*")
+	if got := m.welcome(); !strings.Contains(got, want) {
+		t.Fatalf("couleurs de la version sous le logo : %q", got)
 	}
 }
 

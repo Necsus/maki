@@ -10,9 +10,33 @@ Le projet sert à comprendre comment fonctionne un agent de programmation, en co
 
 ## Démarrage
 
-Il te faut **Go 1.24 ou plus récent**, un terminal sous Windows, Linux ou macOS et un fournisseur accessible. Pour un modèle local, démarre le serveur avec au moins un modèle disponible. Pour OpenAI, tu peux te connecter avec ChatGPT depuis Maki.
+Il te faut un terminal sous Windows, Linux ou macOS et un fournisseur accessible. Pour un modèle local, démarre le serveur avec au moins un modèle disponible. Pour OpenAI, tu peux te connecter avec ChatGPT depuis Maki.
 
-Depuis la racine du dépôt :
+### Installer une version publiée
+
+Ces commandes nécessitent une [version stable publiée sur GitHub](https://github.com/necsus/maki/releases/latest). Avant la première publication, utilise les sources. Les installateurs pour x64 et ARM64 vérifient la signature du manifeste puis l’archive. Ils installent Maki pour ton compte, sans Go ni droits administrateur.
+
+**macOS et Linux** (curl, OpenSSL, tar) :
+
+```sh
+curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/necsus/maki/releases/latest/download/install.sh | sh
+```
+
+**Windows** (PowerShell) :
+
+```powershell
+irm https://github.com/necsus/maki/releases/latest/download/install.ps1 | iex
+```
+
+Ces commandes exécutent un script distant. Utilise uniquement le dépôt officiel. Tu peux aussi télécharger et lire le script de la release avant de le lancer. Le script ajoute le dossier d’installation au `PATH` utilisateur si nécessaire (Bash, Zsh ou Windows). Ouvre un nouveau terminal, vérifie `maki --version`, puis lance `maki`.
+
+Pour installer manuellement, télécharge l’archive de ta plateforme, `checksums.txt` et `checksums.txt.sig`. [Vérifie la signature et l’archive](RELEASE.md#vérifier-une-archive), puis place `maki` ou `maki.exe` dans un dossier de ton `PATH` où tu peux écrire.
+
+La version distribuée vérifie GitHub à chaque lancement plein écran, même avec un modèle local. Pour désactiver cette requête, définis `MAKI_NO_UPDATE_CHECK=1`. [Mettre à jour ou revenir à la version précédente](GUIDE.md#mises-à-jour).
+
+### Lancer depuis les sources
+
+Avec **Go 1.24 ou plus récent**, depuis la racine du dépôt :
 
 ```sh
 go run ./cmd/maki
@@ -39,6 +63,8 @@ Le [guide](GUIDE.md#commandes) répertorie les commandes, les raccourcis et les 
 | Répertoire | Rôle |
 | --- | --- |
 | [`cmd/maki`](cmd/maki) | Lit les arguments et assemble le fournisseur, le moteur et le terminal. |
+| [`internal/version`](internal/version) | Identifie le binaire et compare les versions stables. |
+| [`internal/update`](internal/update) | Vérifie les releases, installe une version signée et restaure le binaire précédent. |
 | [`internal/agent`](internal/agent) | Prépare les messages et construit le contexte suivant après une réponse réussie. |
 | [`internal/provider`](internal/provider) | Adapte les appels à Ollama, oMLX et OpenAI et décode les réponses en flux. |
 | [`internal/ui`](internal/ui) | Gère le mode texte et l’interface plein écran avec Bubble Tea, Bubbles et Lip Gloss. |
