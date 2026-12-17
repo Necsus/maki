@@ -24,7 +24,9 @@ Seul l’auteur de Maki coche les cases, sans modifier les critères. En cas d�
 
 ## Reprise facultative
 
-Pour un travail sur plusieurs sessions, conserver à côté du WI une courte note `reprise-WI-001.md` portant son numéro. Elle peut évoluer sans modifier le WI. Noter uniquement les avancées vérifiées, décisions, blocages et le prochain point à examiner. La déplacer avec le WI. À la reprise, vérifier ces informations dans le dépôt. La note ne vaut pas autorisation.
+Pour un travail sur plusieurs sessions, conserver à côté du WI une courte note `reprise-WI-001.md` portant son numéro. Elle peut évoluer sans modifier le WI. Noter uniquement les avancées vérifiées, décisions, blocages et le prochain point à examiner. À la reprise, vérifier ces informations dans le dépôt. La note ne vaut pas autorisation.
+
+Au passage dans `to_validate/`, supprimer la note de reprise. Si elle reste nécessaire à la recette, indiquer pourquoi dans la note et la déplacer avec le WI.
 
 ## Modèle de WI à copier
 
