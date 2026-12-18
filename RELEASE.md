@@ -70,7 +70,7 @@ Publie le certificat public par un canal de confiance indépendant. Le binaire e
 Avec le certificat public de confiance `maki-release.der` et les fichiers de la release dans le même dossier :
 
 ```sh
-openssl x509 -inform DER -in maki-release.der -pubkey -noout > public.pem
+openssl x509 -inform DER -in maki-release.der -pubkey -noout -out public.pem
 openssl dgst -sha256 -verify public.pem -signature checksums.txt.sig checksums.txt
 openssl dgst -sha256 maki_0.1.0_darwin_arm64.tar.gz
 ```

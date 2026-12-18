@@ -55,9 +55,9 @@ esac
 ln "$tmp/maki" "$bin/"
 printf 'Installed %s\n' "$target"
 case ":$PATH:" in
-  *":$bin:"*) ;;
+  *":$bin:"*|*":$bin/:"*) ;;
   *)
-    line='export PATH="$HOME/.local/bin:$PATH"'
+    line='case ":$PATH:" in *":$HOME/.local/bin:"*|*":$HOME/.local/bin/:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
     case "${SHELL:-}" in
       */zsh) profile="${ZDOTDIR:-$HOME}/.zshrc" ;;
       */bash) profile="$HOME/.bashrc"; if [ "$os" = darwin ]; then profile="$HOME/.bash_profile"; fi ;;
@@ -66,6 +66,6 @@ case ":$PATH:" in
     if ! grep -Fqx "$line" "$profile" 2>/dev/null; then
       printf '\n%s\n' "$line" >> "$profile"
     fi
-    printf 'Open a new terminal or run: %s\n' "$line"
+    printf 'Open a new terminal or run: export PATH="$HOME/.local/bin:$PATH"\n'
     ;;
 esac
