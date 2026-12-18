@@ -42,15 +42,17 @@ expected=$(awk -v file="$archive" '$2 == file && NF == 2 {print $1}' "$tmp/check
 fetch "$archive" 67108864
 actual=$(openssl dgst -sha256 -r "$tmp/$archive")
 [ "${actual%% *}" = "$expected" ] || fail 'Invalid archive checksum.'
-[ "$(tar -tzf "$tmp/$archive")" = maki ] || fail 'Unexpected archive contents.'
+contents=$(tar -tzf "$tmp/$archive") || fail 'Unable to list archive contents.'
+[ "$contents" = maki ] || fail 'Unexpected archive contents.'
 tar -xOzf "$tmp/$archive" maki > "$tmp/maki"
 chmod 700 "$tmp/maki"
-case "$("$tmp/maki" --version)" in
+info=$("$tmp/maki" --version) || fail 'Unexpected binary version or platform.'
+case "$info" in
   "Maki $tag "*" $os/$arch") ;;
   *) fail 'Unexpected binary version or platform.' ;;
 esac
-# The link fails rather than overwriting a concurrent installation.
-ln "$tmp/maki" "$target"
+# Link by basename in the parent directory, without overwriting or descending into a new target.
+ln "$tmp/maki" "$bin/"
 printf 'Installed %s\n' "$target"
 case ":$PATH:" in
   *":$bin:"*) ;;
