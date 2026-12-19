@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,14 +92,45 @@ func (c *Client) replace(candidate string) error {
 	if err != nil {
 		return err
 	}
+	digestPath := previous + ".sha256"
+	oldDigest, err := readBackupDigest(digestPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	marker := filepath.Join(filepath.Dir(candidate), "previous.sha256")
-	if err := os.WriteFile(marker, []byte(sum), 0600); err != nil {
+	if err := writeBackupDigest(marker, digestPath, []byte(sum)); err != nil {
 		return err
 	}
-	if err := os.Rename(marker, previous+".sha256"); err != nil {
+	backupChanged, err := activate(c.path, candidate, previous)
+	if err == nil || backupChanged {
 		return err
 	}
-	return activate(c.path, candidate, previous)
+	// Activation did not touch the previous binary; keep its original marker.
+	if oldDigest == nil {
+		return errors.Join(err, os.Remove(digestPath))
+	}
+	return errors.Join(err, writeBackupDigest(marker, digestPath, oldDigest))
+}
+
+func readBackupDigest(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	const size = sha256.Size * 2
+	digest, err := io.ReadAll(io.LimitReader(f, size+1))
+	if err != nil || len(digest) > size {
+		return nil, errors.New("empreinte de sauvegarde illisible ou trop volumineuse")
+	}
+	return digest, nil
+}
+
+func writeBackupDigest(marker, path string, digest []byte) error {
+	if err := os.WriteFile(marker, digest, 0600); err != nil {
+		return err
+	}
+	return os.Rename(marker, path)
 }
 
 func fileDigest(path string) (string, error) {
@@ -125,7 +157,7 @@ func (c *Client) Rollback() error {
 	if err != nil || !info.Mode().IsRegular() || os.SameFile(info, c.initial) {
 		return errors.New("aucune version précédente à restaurer")
 	}
-	want, err := os.ReadFile(previous + ".sha256")
+	want, err := readBackupDigest(previous + ".sha256")
 	if err != nil {
 		return err
 	}
