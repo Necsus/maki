@@ -2,12 +2,18 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  queue: max
+
 jobs:
   tests:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && github.event.deleted != true
     uses: ./.github/workflows/ci.yml
 
   build:
@@ -21,11 +27,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Validate stable tag and pinned certificate
+      - name: Verify the event commit, annotated tag and pinned certificate
         shell: bash
         run: |
-          [[ $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          [[ ${#GITHUB_REF_NAME} -le 64 && $MAKI_RELEASE_CERT =~ ^[A-Za-z0-9+/]+=*$ ]]
+          commit=$(git rev-parse HEAD)
+          [[ $(git rev-parse "$GITHUB_SHA^{commit}") == "$commit" ]]
+          [[ $(git cat-file -t "$GITHUB_REF") == tag ]]
+          [[ $(git rev-parse "$GITHUB_REF^{commit}") == "$commit" ]]
+          [[ $(bash scripts/release-version.sh "$commit") == "$GITHUB_REF_NAME" ]]
+          [[ $MAKI_RELEASE_CERT =~ ^[A-Za-z0-9+/]+=*$ ]]
           printf '%s' "$MAKI_RELEASE_CERT" | base64 -d | openssl x509 -inform DER -noout
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
@@ -84,10 +94,32 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check for an existing draft or published release
+        id: existing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          state=$(gh api graphql \
+            -f query='query($owner:String!, $repo:String!, $tag:String!) {
+              repository(owner:$owner, name:$repo) { release(tagName:$tag) { isDraft } }
+            }' \
+            -f owner="${GITHUB_REPOSITORY%/*}" -f repo="${GITHUB_REPOSITORY#*/}" -f tag="$GITHUB_REF_NAME" \
+            --jq 'if .data.repository == null then error("Repository not found")
+                  elif .data.repository.release == null then "absent"
+                  elif .data.repository.release.isDraft then "draft" else "published" end')
+          case "$state" in
+            absent) ;;
+            draft|published) printf '%s already has a %s release; leaving it untouched.\n' "$GITHUB_REF_NAME" "$state" ;;
+            *) exit 1 ;;
+          esac
+          printf 'state=%s\n' "$state" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.existing.outputs.state == 'absent'
         with:
           name: distribution
       - name: Sign and verify the manifest
+        if: steps.existing.outputs.state == 'absent'
         shell: bash
         env:
           MAKI_RELEASE_CERT: ${{ vars.MAKI_RELEASE_CERT }}
@@ -100,6 +132,7 @@ jobs:
           openssl dgst -sha256 -sign <(printf '%s\n' "$SIGNING_KEY") -out checksums.txt.sig checksums.txt
           openssl dgst -sha256 -verify public.pem -signature checksums.txt.sig checksums.txt
       - name: Create draft only
+        if: steps.existing.outputs.state == 'absent'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
