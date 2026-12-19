@@ -20,16 +20,16 @@ func lockFile(path string) (*os.File, error) {
 	return f, nil
 }
 
-func activate(path, candidate, previous string) error {
+func activate(path, candidate, previous string) (backupChanged bool, err error) {
 	// Keep the installed path valid even if the final atomic rename fails.
 	backup := filepath.Join(filepath.Dir(candidate), "previous")
 	if err := os.Link(path, backup); err != nil {
-		return err
+		return false, err
 	}
 	if err := os.Rename(backup, previous); err != nil {
-		return err
+		return false, err
 	}
-	return os.Rename(candidate, path)
+	return true, os.Rename(candidate, path)
 }
 
 func restore(path, previous string) error { return os.Rename(previous, path) }

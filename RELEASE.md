@@ -1,38 +1,24 @@
 # Publier une version de Maki
 
-> **Avant le premier tag :** vérifie que les releases de `github.com/necsus/maki` sont publiques, que les tags `v*` sont protégés et que la [signature est configurée](#configuration-unique). Ne publie pas de version non signée.
+> **Avant la première version :** vérifie que les releases de `github.com/necsus/maki` sont publiques et applique la [configuration GitHub](#configuration-unique). Ne publie pas de version non signée.
 
-## 1. Choisir la version
+## 1. Choisir la version dans une PR
 
-Consulte la dernière version stable dans **GitHub → Releases**. Pour la première édition, utilise `v0.1.0`. Ensuite, par exemple, à partir de `v0.1.0` :
+Ajoute `VERSION` à la racine lorsque tu veux préparer la première version. Mets-y une seule ligne, par exemple `0.1.0` pour le tag `v0.1.0`, sans `v`, suffixe, espace ni zéro initial superflu. Pour une version suivante, modifie cette ligne. Le numéro doit dépasser la version précédente et tous les tags stables, même non publiés. Le contrôle **Check VERSION in the proposed merge** explique les refus avant fusion.
 
-- `v0.1.1` pour un correctif ;
-- `v0.2.0` pour une nouvelle fonctionnalité.
+N’ajoute pas `VERSION` comme exemple : sa première fusion dans `main` déclenche la préparation. Une fusion qui ne modifie pas le fichier ne crée rien. Un binaire compilé localement reste en mode `dev`.
 
-Remplace `v0.1.0` dans les commandes ci-dessous par la version choisie.
+## 2. Suivre la préparation sur GitHub
 
-## 2. Vérifier le code à publier
+Après fusion, ouvre **Actions → Prepare release** et vérifie que le SHA correspond au commit résultant de la fusion dans `main`. Après réussite des tests sur Linux, macOS et Windows, l’App crée un tag annoté sur ce commit. Tu n’as pas de tag à créer ni à pousser. **Release** démarre sur ce tag, reteste le code, construit les archives et attend l’approbation de la signature.
 
-À la racine du dépôt, sur le commit que tu veux publier :
+### Reprendre après un échec
 
-```sh
-git status --short
-git log -1 --oneline
-go test ./...
-```
+- Si le tag n’existe pas, corrige le problème de configuration si nécessaire puis relance **Prepare release** sur le **même run**. Si c’est le code ou le numéro qui est à corriger, passe par une PR. Si un numéro plus élevé a déjà été tagué, l’ancien numéro ne pourra plus être créé.
+- Si le tag existe et pointe sur le bon commit, relance **Release** sur ce tag. Si aucun run n’a démarré, déclenche-le explicitement avec `gh workflow run release.yml --ref <tag>`, après avoir remplacé `<tag>` par le tag exact. N’utilise pas `main`. Si le tag pointe ailleurs, arrête-toi : ne le déplace pas et ne le supprime pas.
+- Si un brouillon ou une release existe déjà, la relance n’y touche pas. Après une interruption pendant l’envoi des fichiers, un brouillon peut être incomplet : laisse-le non publié et vérifie ce qui manque avant de décider de la suite. Ne crée pas de deuxième brouillon manuellement.
 
-Continue uniquement si la première commande n’affiche rien, si le commit est bien celui validé sur GitHub et si tous les tests passent.
-
-## 3. Créer et pousser le tag
-
-```sh
-git tag -a v0.1.0 -m "Maki v0.1.0"
-git push origin refs/tags/v0.1.0
-```
-
-Si le tag existe déjà, arrête-toi et vérifie le commit associé. Ne déplace pas le tag.
-
-## 4. Relire le brouillon sur GitHub
+## 3. Relire le brouillon sur GitHub
 
 - [ ] Dans **Actions**, contrôle le commit, le tag et les résultats des tests avant d’approuver la signature dans l’environnement `release`. Attends la réussite du workflow.
 - [ ] Dans **Releases**, ouvre le brouillon correspondant et relis les nouveautés, les correctifs et les éventuelles actions requises pour les utilisateurs.
@@ -42,7 +28,7 @@ Si le tag existe déjà, arrête-toi et vérifie le commit associé. Ne déplace
 
 Si un contrôle échoue, laisse la publication en brouillon. Sinon, clique sur **Publish release**. C’est cette action qui rend la version disponible aux utilisateurs.
 
-## 5. Vérifier la mise à jour
+## 4. Vérifier la mise à jour
 
 Sur une installation de test de la version précédente, lance :
 
@@ -58,12 +44,16 @@ Pour la toute première publication, teste les [installateurs publiés](README.m
 
 ## Configuration unique
 
-Réserve l’environnement GitHub `release` aux tags protégés et exige une approbation avant signature. Dans les paramètres Actions, configure :
+1. Protège `main` : exige une PR relue et le contrôle `version` avant fusion. **Prepare release** fait confiance au contenu fusionné ; n’autorise pas les pushes directs ou forcés.
+2. Installe une [GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) dédiée, uniquement sur Maki, avec `Contents: Read and write` et aucune autre permission optionnelle. GitHub ne propose pas de permission limitée à la création des tags. Pour `v*`, utilise deux règles actives : une règle qui restreint la [création](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository), avec l’App comme seule exception, et une qui interdit les mises à jour et suppressions, sans exception pour l’App. Vérifie les règles qui se recouvrent avant toute recette.
+3. Réserve l’environnement GitHub `release-tag` à la branche `main` uniquement. Configure la variable d’environnement Actions `MAKI_TAG_APP_CLIENT_ID` (Client ID de l’App) et le secret d’environnement `MAKI_TAG_APP_PRIVATE_KEY` (clé privée de l’App au format PEM). Ces identifiants ne servent qu’au job qui pousse le tag. Le jeton de l’App permet de déclencher **Release**, contrairement au `GITHUB_TOKEN`.
+4. Garde l’environnement GitHub `release` réservé aux tags `v*` protégés, sans branche autorisée, avec une approbation humaine avant signature. Conserve dans cet environnement le secret `MAKI_SIGNING_KEY` : clé privée PEM de signature utilisable par OpenSSL sans interaction. La variable de dépôt `MAKI_RELEASE_CERT` contient le certificat public X.509 RSA correspondant (2048, 3072 ou 4096 bits), DER en base64 sur une ligne. Ne rends aucune des deux clés privées accessible à l’autre workflow, au dépôt ou aux journaux.
 
-- la variable de dépôt `MAKI_RELEASE_CERT` : certificat public X.509 RSA (2048, 3072 ou 4096 bits), DER en base64 sur une ligne ;
-- le secret d’environnement `MAKI_SIGNING_KEY` : clé privée PEM correspondante utilisable par OpenSSL sans interaction. Ne la place jamais dans le dépôt ou les journaux.
+Vérifie cette configuration sur un dépôt de recette, pas en ajoutant une version factice dans `main`. Fais notamment avancer `main` pendant les tests, y compris avec une modification de `.github/workflows/` : des [refus de GitHub](https://github.com/orgs/community/discussions/109715) ont été signalés lorsqu’un jeton sans permission `Workflows: write` tague un ancien commit. En cas de refus, garde le SHA initial et décide séparément s’il faut élargir les permissions de l’App. Ne retague pas la nouvelle tête de `main` pour contourner l’erreur.
 
-Publie le certificat public par un canal de confiance indépendant. Le binaire et les installateurs épinglent ce certificat. Changer de clé sans transition empêcherait les versions déjà distribuées de vérifier les suivantes. N’autorise pas un tag dont le code ou le workflow n’a pas été relu.
+Crée les brouillons par **Release** uniquement : la mise en file sérialise ses exécutions, pas les écritures effectuées ailleurs.
+
+Publie le certificat public par un canal de confiance indépendant. Le binaire et les installateurs épinglent ce certificat. Changer de clé sans transition empêcherait les versions déjà distribuées de vérifier les suivantes.
 
 ## Vérifier une archive
 
@@ -75,7 +65,7 @@ openssl dgst -sha256 -verify public.pem -signature checksums.txt.sig checksums.t
 openssl dgst -sha256 maki_0.1.0_darwin_arm64.tar.gz
 ```
 
-Adapte le nom de l’archive. Arrête-toi si la signature n’affiche pas `Verified OK` ou si le SHA-256 ne correspond pas à la ligne du même nom dans `checksums.txt`.
+Sous Windows PowerShell avec OpenSSL, utilise `-out public.pem` à la place de `> public.pem` pour éviter l’encodage UTF-16 de la redirection. Adapte le nom de l’archive. Arrête-toi si la signature n’affiche pas `Verified OK` ou si le SHA-256 ne correspond pas à la ligne du même nom dans `checksums.txt`.
 
 ## Contrôles locaux sans publication
 

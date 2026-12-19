@@ -20,19 +20,20 @@ func lockFile(path string) (*os.File, error) {
 
 // Windows cannot overwrite a mapped executable. Rename it before promotion;
 // do not remove the fallback if another process prevents recovery.
-func activate(path, candidate, previous string) error {
+func activate(path, candidate, previous string) (backupChanged bool, err error) {
 	if err := os.Rename(path, previous); err != nil {
-		return fmt.Errorf("fermez les autres sessions Maki puis réessayez : %w", err)
+		return false, fmt.Errorf("fermez les autres sessions Maki puis réessayez : %w", err)
 	}
 	if err := os.Rename(candidate, path); err != nil {
 		if recovery := os.Rename(previous, path); recovery != nil {
-			return fmt.Errorf("installation impossible (%v) ; restaurez %s sous %s : %w", err, previous, path, recovery)
+			return true, fmt.Errorf("installation impossible (%v) ; restaurez %s sous %s : %w", err, previous, path, recovery)
 		}
-		return err
+		return true, err
 	}
-	return nil
+	return true, nil
 }
 
 func restore(path, previous string) error {
-	return activate(path, previous, path+".replaced")
+	_, err := activate(path, previous, path+".replaced")
+	return err
 }
