@@ -19,7 +19,8 @@ Ces commandes nécessitent une [version stable publiée sur GitHub](https://gith
 **macOS et Linux** (curl, OpenSSL, tar) :
 
 ```sh
-curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/necsus/maki/releases/latest/download/install.sh | sh
+script=$(curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/necsus/maki/releases/latest/download/install.sh) &&
+  printf '%s\n' "$script" | sh
 ```
 
 **Windows** (PowerShell) :
@@ -30,7 +31,11 @@ irm https://github.com/necsus/maki/releases/latest/download/install.ps1 | iex
 
 Ces commandes exécutent un script distant. Utilise uniquement le dépôt officiel. Tu peux aussi télécharger et lire le script de la release avant de le lancer. Le script ajoute le dossier d’installation au `PATH` utilisateur si nécessaire (Bash, Zsh ou Windows). Ouvre un nouveau terminal, vérifie `maki --version`, puis lance `maki`.
 
-Pour installer manuellement, télécharge l’archive de ta plateforme, `checksums.txt` et `checksums.txt.sig`. [Vérifie la signature et l’archive](RELEASE.md#vérifier-une-archive), puis place `maki` ou `maki.exe` dans un dossier de ton `PATH` où tu peux écrire.
+**Installation manuelle, sans script distant.** Dans un dossier vide, télécharge `checksums.txt`, `checksums.txt.sig` et une seule archive de la même release : `darwin` pour macOS, `linux` ou `windows`, puis `amd64` pour x64 ou `arm64` pour ARM64. Obtiens le certificat public `maki-release.der` par un canal de confiance indépendant du téléchargement.
+
+1. [Vérifie la signature et l’empreinte de l’archive](RELEASE.md#vérifier-une-archive). Arrête-toi au moindre écart.
+2. Remplace `ARCHIVE` par le nom du fichier. `tar -tf ARCHIVE` doit afficher uniquement `maki` ou, sous Windows, `maki.exe`. Extrais-le avec `tar -xf ARCHIVE`.
+3. Lance `./maki --version` ou `.\maki.exe --version` sous Windows. Vérifie le tag et la plateforme, puis place le binaire dans un dossier de ton `PATH` utilisateur sans écraser d’installation existante.
 
 La version distribuée vérifie GitHub à chaque lancement plein écran, même avec un modèle local. Pour désactiver cette requête, définis `MAKI_NO_UPDATE_CHECK=1`. [Mettre à jour ou revenir à la version précédente](GUIDE.md#mises-à-jour).
 

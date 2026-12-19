@@ -46,7 +46,8 @@
         if ($LASTEXITCODE -ne 0 -or $info -notlike "Maki $tag * windows/$arch") { throw 'Unexpected binary version or platform.' }
         [IO.File]::Move($exe, $target)
         $path = [Environment]::GetEnvironmentVariable('Path', 'User')
-        if (($path -split ';') -notcontains $bin) {
+        $directories = ($path -split ';') -replace '[\\/]+$'
+        if ($directories -notcontains $bin) {
             [Environment]::SetEnvironmentVariable('Path', ("$bin;$path").TrimEnd(';'), 'User')
         }
         Write-Host "Installed $target. Open a new terminal and run maki."

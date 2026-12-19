@@ -228,6 +228,35 @@ func TestReplaceRunningExecutable(t *testing.T) {
 	}
 }
 
+func TestBackupSurvivesBlockedReplacement(t *testing.T) {
+	c := testInstallation(t)
+	first := filepath.Join(t.TempDir(), "candidate")
+	if err := os.WriteFile(first, []byte("new"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.replace(first); err != nil {
+		t.Fatal(err)
+	}
+	c.initial = stat(t, c.path)
+
+	t.Run("blocked", func(t *testing.T) {
+		second := filepath.Join(t.TempDir(), "candidate")
+		if err := os.WriteFile(second, []byte("newer"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		blockReplacement(t, c.path, second)
+		if err := c.replace(second); err == nil {
+			t.Fatal("expected replacement to fail before the backup changes")
+		}
+		assertBinary(t, c.path, "new")
+		assertBinary(t, c.path+".previous", "old")
+	})
+	if err := c.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	assertBinary(t, c.path, "old")
+}
+
 func TestReplacementFailureAndDamagedBackup(t *testing.T) {
 	c := testInstallation(t)
 	candidate := filepath.Join(t.TempDir(), "candidate")

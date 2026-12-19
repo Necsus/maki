@@ -1,0 +1,98 @@
+name: Prepare release
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Compare against all tags again after tests. Serialize even different versions.
+concurrency:
+  group: prepare-release
+  queue: max
+
+env:
+  BEFORE: ${{ github.event.before }}
+
+jobs:
+  plan:
+    if: github.event.deleted == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        name: Check VERSION
+        shell: bash
+        run: |
+          tag=$(bash scripts/release-version.sh "$BEFORE" "$GITHUB_SHA")
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+
+  tests:
+    needs: plan
+    if: needs.plan.outputs.tag != ''
+    uses: ./.github/workflows/ci.yml
+
+  tag:
+    needs: [plan, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release-tag
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Recheck VERSION against current tags
+        id: version
+        shell: bash
+        env:
+          EXPECTED_TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          tag=$(bash scripts/release-version.sh "$BEFORE" "$GITHUB_SHA")
+          [[ -z $tag || $tag == "$EXPECTED_TAG" ]]
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - name: Push the annotated tag with the release App
+        if: steps.version.outputs.tag != ''
+        shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          APP_CLIENT_ID: ${{ vars.MAKI_TAG_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.MAKI_TAG_APP_PRIVATE_KEY }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          [[ $APP_CLIENT_ID =~ ^[A-Za-z0-9._-]+$ && -n $APP_PRIVATE_KEY ]] || {
+            echo 'Configure the release-tag environment first.' >&2
+            exit 1
+          }
+          git -c tag.gpgSign=false -c user.name='Maki Release' -c user.email='release@users.noreply.github.com' \
+            tag -a "$TAG" "$GITHUB_SHA" -m "Maki $TAG"
+
+          # GitHub App authentication: short-lived RS256 JWT, then a token for this repository only.
+          b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
+          now=$(date +%s)
+          header=$(printf '%s' '{"alg":"RS256","typ":"JWT"}' | b64url)
+          claims=$(printf '{"iss":"%s","iat":%d,"exp":%d}' "$APP_CLIENT_ID" "$((now - 60))" "$((now + 540))" | b64url)
+          signature=$(printf '%s' "$header.$claims" | openssl dgst -sha256 -sign <(printf '%s\n' "$APP_PRIVATE_KEY") -binary | b64url)
+          unset APP_PRIVATE_KEY
+          jwt="$header.$claims.$signature"
+          printf '::add-mask::%s\n' "$jwt"
+          app_api() { GH_TOKEN="$jwt" gh api -H "Authorization: Bearer $jwt" "$@"; }
+          installation=$(app_api "repos/$GITHUB_REPOSITORY/installation" --jq .id)
+          [[ $installation =~ ^[0-9]+$ ]]
+          token=$(app_api --method POST "app/installations/$installation/access_tokens" \
+            -f "repositories[]=${GITHUB_REPOSITORY#*/}" -f 'permissions[contents]=write' --jq .token)
+          unset jwt
+          [[ -n $token && $token != null ]]
+          printf '::add-mask::%s\n' "$token"
+          trap 'GH_TOKEN="$token" gh api --method DELETE installation/token >/dev/null || echo "::warning::Could not revoke the installation token; it will expire."' EXIT
+
+          GH_TOKEN="$token" git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push origin "refs/tags/$TAG:refs/tags/$TAG"
