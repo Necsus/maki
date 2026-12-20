@@ -103,8 +103,8 @@ func (p *Provider) CheckModel(ctx context.Context, model string) error {
 	return fmt.Errorf("modèle %q indisponible pour ce profil ChatGPT ; modèles accessibles : %s", model, strings.Join(quoted, ", "))
 }
 
-func (p *Provider) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) (agent.Usage, error) {
-	request := responses.NewRequest(model, messages)
+func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	request := responses.NewRequest(model, prompt)
 	store := false
 	request.Store = &store
 	body, err := json.Marshal(request)

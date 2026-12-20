@@ -89,7 +89,7 @@ func TestLocalChat(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = p.Chat(t.Context(), "local", messages, &answer)
+			_, err = p.Chat(t.Context(), "local", agent.Prompt{Messages: messages}, &answer)
 			if err != nil || !body.closed || answer.String() != " Bon jour\n" {
 				t.Fatalf("texte %q, corps fermé %t, erreur %v", answer.String(), body.closed, err)
 			}
@@ -129,7 +129,7 @@ func TestLocalChatErrors(t *testing.T) {
 				t.Fatal(err)
 			}
 			var answer strings.Builder
-			_, err = p.Chat(t.Context(), "local", []agent.Message{{Role: "user", Content: "Q"}}, &answer)
+			_, err = p.Chat(t.Context(), "local", agent.Prompt{Messages: []agent.Message{{Role: "user", Content: "Q"}}}, &answer)
 			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "confidentiel") || answer.String() != tc.text || !body.closed || calls != 1 {
 				t.Errorf("%s : attendu %s, reçu %v, texte %q, fermé %t, appels %d", name, tc.want, err, answer.String(), body.closed, calls)
 			}
@@ -154,7 +154,7 @@ func TestCancelLocalChat(t *testing.T) {
 			t.Fatal(err)
 		}
 		var answer strings.Builder
-		_, err = p.Chat(ctx, "local", []agent.Message{{Role: "user", Content: "Q"}}, &answer)
+		_, err = p.Chat(ctx, "local", agent.Prompt{Messages: []agent.Message{{Role: "user", Content: "Q"}}}, &answer)
 		cancel()
 		if !errors.Is(err, context.Canceled) || !body.closed || answer.String() != " Bon" {
 			t.Errorf("%s : annulation incorrecte : texte %q, corps fermé %t, erreur %v", name, answer.String(), body.closed, err)

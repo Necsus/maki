@@ -1,11 +1,31 @@
 package responses
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/necsus/maki/internal/agent"
 )
+
+func TestRequestInstructions(t *testing.T) {
+	for _, instructions := range []string{"", agent.SystemInstructions} {
+		prompt := agent.Prompt{Instructions: instructions, Messages: []agent.Message{{Role: "user", Content: "Q"}}}
+		body, err := json.Marshal(NewRequest("test", prompt))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 0
+		if instructions != "" {
+			want = 1
+		}
+		if strings.Count(string(body), `"instructions":`) != want {
+			t.Errorf("champ instructions attendu %d fois : %s", want, body)
+		}
+	}
+}
 
 const completed = `data: {"type":"response.completed"}` + "\n\n"
 

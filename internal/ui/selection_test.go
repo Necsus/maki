@@ -24,8 +24,9 @@ type modelBackend struct {
 }
 
 type modelRequest struct {
-	model string
-	input []agent.Message
+	model        string
+	instructions string
+	input        []agent.Message
 }
 
 func (b *modelBackend) CheckModel(_ context.Context, model string) error {
@@ -33,8 +34,8 @@ func (b *modelBackend) CheckModel(_ context.Context, model string) error {
 	return b.checkErr
 }
 
-func (b *modelBackend) Chat(_ context.Context, model string, input []agent.Message, out io.Writer) (agent.Usage, error) {
-	b.requests = append(b.requests, modelRequest{model, slices.Clone(input)})
+func (b *modelBackend) Chat(_ context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	b.requests = append(b.requests, modelRequest{model, prompt.Instructions, slices.Clone(prompt.Messages)})
 	_, err := io.WriteString(out, "R1")
 	inputCount, outputCount := 42, 8
 	return agent.Usage{Input: &inputCount, Output: &outputCount}, err
@@ -155,6 +156,7 @@ func TestModelSelectionKeepsConversation(t *testing.T) {
 			if !strings.Contains(m.inspection, "Contexte estimé : 50") {
 				t.Fatal(m.inspection)
 			}
+			key(m, tea.KeyEsc)
 			finishSelection(t, m, submitModelTest(m, "/model"))
 			if view := m.View(); !strings.Contains(view, "✓ Current") || !strings.Contains(view, "Q1") || !strings.Contains(view, "R1") || lipgloss.Height(view) != m.height {
 				t.Fatal(view)
@@ -208,8 +210,8 @@ func letters(q1, r1, q2 string) []agent.Message {
 
 func assertModelRequest(t *testing.T, req modelRequest, model string, input []agent.Message) {
 	t.Helper()
-	if req.model != model || !slices.Equal(req.input, input) {
-		t.Fatalf("request = %+v, want %q with %+v", req, model, input)
+	if req.model != model || req.instructions != agent.SystemInstructions || !slices.Equal(req.input, input) {
+		t.Fatalf("request = %+v, want %q with stable instructions and %+v", req, model, input)
 	}
 }
 

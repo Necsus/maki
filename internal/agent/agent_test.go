@@ -10,9 +10,9 @@ import (
 )
 
 type fakeProvider struct {
-	model    string
-	messages []Message
-	err      error
+	model  string
+	prompt Prompt
+	err    error
 }
 
 func (p *fakeProvider) CheckModel(_ context.Context, model string) error {
@@ -20,15 +20,16 @@ func (p *fakeProvider) CheckModel(_ context.Context, model string) error {
 	return p.err
 }
 
-func (p *fakeProvider) Chat(_ context.Context, model string, messages []Message, out io.Writer) (Usage, error) {
+func (p *fakeProvider) Chat(_ context.Context, model string, prompt Prompt, out io.Writer) (Usage, error) {
 	if model != p.model {
 		return Usage{}, errors.New("modèle différent de celui vérifié au démarrage")
 	}
-	p.messages = slices.Clone(messages)
+	prompt.Messages = slices.Clone(prompt.Messages)
+	p.prompt = prompt
 	if p.err != nil {
 		return Usage{}, p.err
 	}
-	_, err := io.WriteString(out, "réponse à "+messages[len(messages)-1].Content)
+	_, err := io.WriteString(out, "réponse à "+prompt.Messages[len(prompt.Messages)-1].Content)
 	return Usage{}, err
 }
 
@@ -48,8 +49,8 @@ func TestAskSendsOnlyCurrentQuestion(t *testing.T) {
 			t.Fatalf("%s : réponse %q, erreur %v", question, answer.String(), err)
 		}
 		want := []Message{{Role: "user", Content: question}}
-		if !slices.Equal(p.messages, want) {
-			t.Errorf("%s : obtenu %v, attendu %v", question, p.messages, want)
+		if p.prompt.Instructions != "" || !slices.Equal(p.prompt.Messages, want) {
+			t.Errorf("%s : obtenu %+v, attendu %v sans instruction", question, p.prompt, want)
 		}
 	}
 }
@@ -74,7 +75,7 @@ func TestProviderFailure(t *testing.T) {
 	if _, err := a.Ask(t.Context(), current, "nouvel essai", io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(p.messages, []Message{{"user", "nouvel essai"}}) {
-		t.Errorf("un tour incomplet a été conservé : %v", p.messages)
+	if p.prompt.Instructions != SystemInstructions || !slices.Equal(p.prompt.Messages, []Message{{"user", "nouvel essai"}}) {
+		t.Errorf("prompt après un tour incomplet : %+v", p.prompt)
 	}
 }

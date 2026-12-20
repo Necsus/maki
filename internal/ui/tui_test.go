@@ -386,8 +386,8 @@ type captureProvider struct {
 	questions chan []agent.Message
 }
 
-func (p captureProvider) Chat(_ context.Context, _ string, messages []agent.Message, out io.Writer) (agent.Usage, error) {
-	p.questions <- messages
+func (p captureProvider) Chat(_ context.Context, _ string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	p.questions <- prompt.Messages
 	_, err := io.WriteString(out, "réponse")
 	return agent.Usage{}, err
 }

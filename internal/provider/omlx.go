@@ -86,8 +86,8 @@ func (o omlx) CheckModel(ctx context.Context, model string) error {
 	return fmt.Errorf("modèle %q introuvable dans oMLX ; vérifier les identifiants dans %s/v1/models", model, o.api.baseURL)
 }
 
-func (o omlx) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) (agent.Usage, error) {
-	request := responses.NewRequest(model, messages)
+func (o omlx) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	request := responses.NewRequest(model, prompt)
 	store := false
 	request.Store = &store
 	response, err := o.request(ctx, http.MethodPost, "/v1/responses", request)

@@ -88,8 +88,8 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | --- | --- |
 | `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
 | `/model` | Changer de modèle chez le fournisseur actif. |
-| `/context` | Inspecter les messages du prochain envoi, les compteurs du dernier tour réussi et l’occupation estimée. |
-| `/clear` | Vider le contexte et effacer ses mesures, sans effacer l’affichage. |
+| `/context` | Inspecter l’instruction de Maki, les échanges du prochain envoi et les mesures du dernier tour réussi. |
+| `/clear` | Vider l’historique et effacer ses mesures, sans retirer l’instruction de Maki ni effacer l’affichage. |
 | `/update` | Vérifier les mises à jour et proposer l’installation. |
 | `/quit` | Quitter Maki. |
 
@@ -140,7 +140,7 @@ Dans iTerm2, tu peux aussi associer `Maj+Espace` à `Send Hex Code` avec la vale
 
 ## Contexte et cache
 
-Quand tu saisis une question au clavier, Maki envoie **tous les échanges réussis de la session** depuis le lancement ou le dernier `/clear`, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
+Quand tu saisis une question au clavier, Maki envoie son instruction fixe dans `instructions`. Dans `input`, il envoie **tous les échanges réussis de la session** depuis le lancement ou le dernier `/clear`, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
 
 `/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, fais défiler le détail de `/context` et reviens avec `Échap`. Après `/clear`, la mention `Contexte réinitialisé.` sépare les échanges. Cette commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
 
@@ -171,7 +171,7 @@ Exemple avec PowerShell :
 "Combien font 2 + 2 ?", "Combien font 3 + 3 ?" | go run ./cmd/maki -model qwen3:4b
 ```
 
-Avec une entrée redirigée, chaque question est indépendante. `/context` et `/clear` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
+Avec une entrée redirigée, chaque question est indépendante et part sans instruction de Maki. `/context` et `/clear` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
 
 En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute pas de couleurs aux sorties redirigées ni lorsque `NO_COLOR` est défini. En plein écran, sans couleur, les questions sont plus en retrait que les réponses.
 

@@ -71,7 +71,7 @@ func (p deadlineCatalog) CheckModel(ctx context.Context, _ string) error {
 	return context.DeadlineExceeded
 }
 
-func (deadlineCatalog) Chat(context.Context, string, []agent.Message, io.Writer) (agent.Usage, error) {
+func (deadlineCatalog) Chat(context.Context, string, agent.Prompt, io.Writer) (agent.Usage, error) {
 	panic("unexpected generation")
 }
 

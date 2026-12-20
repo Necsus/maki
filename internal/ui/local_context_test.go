@@ -104,7 +104,8 @@ func TestLocalContextFooter(t *testing.T) {
 
 func TestLocalContextRequests(t *testing.T) {
 	t.Setenv("OMLX_API_KEY", "")
-	for _, name := range []string{"ollama", "omlx"} {
+	names := []string{"ollama", "omlx"}
+	for i, name := range names {
 		t.Run(name, func(t *testing.T) {
 			tr := &localTransport{}
 			p, err := provider.New(name, "", &http.Client{Transport: tr}, nil)
@@ -117,7 +118,7 @@ func TestLocalContextRequests(t *testing.T) {
 			}
 			var output strings.Builder
 			out := &terminalText{file: &output, conversation: initialContext(true)}
-			input := " Q1 \n/context\ncoupure\n/context\nQ2\n/context\n/clear\nQ3\n/context\n/clear\nQ4\n/context\n"
+			input := " Q1 \n/context\ncoupure\n/context\nQ2\n/context\n/clear\n/context\nQ3\n/context\n/clear\nQ4\n/context\n"
 			if err := out.runText(t.Context(), a, strings.NewReader(input), true); err != nil {
 				t.Fatal(err)
 			}
@@ -134,8 +135,8 @@ func TestLocalContextRequests(t *testing.T) {
 				t.Fatalf("%d appels au lieu de %d", len(tr.requests), len(inputs))
 			}
 			for i, req := range tr.requests {
-				if !slices.Equal(req.Input, inputs[i]) {
-					t.Fatalf("envoi %d : input = %#v, attendu %#v", i+1, req.Input, inputs[i])
+				if req.Instructions != agent.SystemInstructions || !slices.Equal(req.Input, inputs[i]) {
+					t.Fatalf("envoi %d : %+v, attendu instruction fixe et input %#v", i+1, req, inputs[i])
 				}
 			}
 			if !slices.Equal(tr.lookups, []int{1, 3, 4, 5}) {
@@ -143,6 +144,8 @@ func TestLocalContextRequests(t *testing.T) {
 			}
 			text := output.String()
 			for want, occurrences := range map[string]int{
+				"Instructions de Maki :\n" + agent.SystemInstructions:                                   6,
+				agent.SystemInstructions + "\n\nAucun échange en mémoire.":                              1,
 				"Entrée : 20   Sortie : 8\nCache : 0   Taux de cache : 0.0%":                            2,
 				"Contexte estimé : 28   Fenêtre : —   Remplissage : —\nReste estimé : —":                2,
 				"Cache : 10000   Taux de cache : 83.3%   Hors cache : 2000":                             1,
@@ -156,6 +159,27 @@ func TestLocalContextRequests(t *testing.T) {
 					t.Errorf("attendu %d fois %q dans %q", occurrences, want, text)
 				}
 			}
+			checkLocalProviderChange(t, names[1-i], out.conversation, r1)
 		})
+	}
+}
+
+func checkLocalProviderChange(t *testing.T, name string, current *agent.Conversation, reply agent.Message) {
+	t.Helper()
+	tr := &localTransport{}
+	p, err := provider.New(name, "", &http.Client{Transport: tr}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := agent.New(t.Context(), p, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Ask(t.Context(), current, "Q5", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	want := []agent.Message{{Role: "user", Content: "Q4"}, reply, {Role: "user", Content: "Q5"}}
+	if len(tr.requests) != 1 || tr.requests[0].Instructions != agent.SystemInstructions || !slices.Equal(tr.requests[0].Input, want) {
+		t.Fatalf("envoi après passage à %s : %+v", name, tr.requests)
 	}
 }

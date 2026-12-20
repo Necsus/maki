@@ -21,9 +21,9 @@ type contextProvider struct {
 	waiting chan struct{}
 }
 
-func (p *contextProvider) Chat(ctx context.Context, _ string, messages []agent.Message, out io.Writer) (agent.Usage, error) {
-	p.inputs = append(p.inputs, slices.Clone(messages))
-	q := messages[len(messages)-1].Content
+func (p *contextProvider) Chat(ctx context.Context, _ string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	p.inputs = append(p.inputs, slices.Clone(prompt.Messages))
+	q := prompt.Messages[len(prompt.Messages)-1].Content
 	if q == "refus" {
 		return agent.Usage{}, errors.New("contexte trop long")
 	}
@@ -75,11 +75,11 @@ func checkContextTUI(t *testing.T, session SessionInfo) {
 		m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	}
 	send("/context")
-	if m.turn != nil || !strings.Contains(m.View(), "Contexte vide.") {
+	if m.turn != nil || !strings.Contains(m.inspection, "Instructions de Maki :\n"+agent.SystemInstructions) || !strings.Contains(m.View(), "Aucun échange en mémoire.") {
 		t.Fatal("inspection initiale incorrecte")
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if strings.Contains(m.View(), "Contexte vide.") {
+	if strings.Contains(m.View(), "Aucun échange en mémoire.") {
 		t.Fatal("inspection toujours visible")
 	}
 	send("  Q1\n suite ")
@@ -174,7 +174,7 @@ func TestContextText(t *testing.T) {
 		if !strings.HasPrefix(text, "Me : ") || strings.Contains(text, "Provider") {
 			t.Fatalf("accueil inattendu en mode texte : %q", text)
 		}
-		for _, want := range []string{"contexte trop long", "Entrée : 12400   Sortie : 842\nCache : 10240   Taux de cache : 82.6%   Hors cache : 2160", "user :\n  Q1  ", "Contexte vide.", "disponible dans l’interface plein écran"} {
+		for _, want := range []string{"contexte trop long", "Entrée : 12400   Sortie : 842\nCache : 10240   Taux de cache : 82.6%   Hors cache : 2160", "user :\n  Q1  ", "Aucun échange en mémoire.", "disponible dans l’interface plein écran"} {
 			if !strings.Contains(text, want) || strings.Contains(text, "\x1b") {
 				t.Fatalf("sortie : %q", text)
 			}
@@ -197,7 +197,7 @@ func TestCommandColors(t *testing.T) {
 	if err := out.runText(t.Context(), a, strings.NewReader("/context\n/clear\nQ1\n"), true); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{lavender + "Contexte vide.\x1b[0m\nMe : ", lavender + "Contexte réinitialisé.\x1b[0m\nMe : ", "\x1b[32mAgent : "} {
+	for _, want := range []string{lavender + "Instructions de Maki :", "Aucun échange en mémoire.\x1b[0m\nMe : ", lavender + "Contexte réinitialisé.\x1b[0m\nMe : ", "\x1b[32mAgent : "} {
 		if !strings.Contains(output.String(), want) {
 			t.Fatalf("sortie texte : %q", output.String())
 		}
@@ -218,7 +218,7 @@ func TestCommandColors(t *testing.T) {
 	}
 	m.editor.SetValue("/context")
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if !strings.Contains(m.View(), lavender+"Contexte vide.") || strings.Contains(m.inspection, "\x1b") {
+	if !strings.Contains(m.View(), lavender+"Instructions de Maki :") || strings.Contains(m.inspection, "\x1b") {
 		t.Fatalf("inspection : %q", m.View())
 	}
 	m.editor.SetValue("/clear")

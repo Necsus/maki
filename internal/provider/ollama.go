@@ -103,8 +103,8 @@ func (o ollama) ContextWindow(ctx context.Context, model string) *int {
 	return window
 }
 
-func (o ollama) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) (agent.Usage, error) {
-	request := responses.NewRequest(model, messages)
+func (o ollama) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	request := responses.NewRequest(model, prompt)
 	think := false
 	request.Think = &think
 	response, err := o.api.request(ctx, http.MethodPost, "/v1/responses", request)

@@ -14,16 +14,17 @@ import (
 )
 
 type Request struct {
-	Model string          `json:"model"`
-	Input []agent.Message `json:"input"`
+	Model        string          `json:"model"`
+	Instructions string          `json:"instructions,omitempty"`
+	Input        []agent.Message `json:"input"`
 	// nil omet l’option ; false doit être transmis explicitement.
 	Store  *bool `json:"store,omitempty"`
 	Think  *bool `json:"think,omitempty"`
 	Stream bool  `json:"stream"`
 }
 
-func NewRequest(model string, messages []agent.Message) Request {
-	return Request{Model: model, Input: messages, Stream: true}
+func NewRequest(model string, prompt agent.Prompt) Request {
+	return Request{Model: model, Instructions: prompt.Instructions, Input: prompt.Messages, Stream: true}
 }
 
 // Failure permet au fournisseur de traduire un code sans exposer l’erreur brute.

@@ -47,7 +47,7 @@ Avec **Go 1.24 ou plus récent**, depuis la racine du dépôt :
 go run ./cmd/maki
 ```
 
-Au premier lancement, choisis un fournisseur puis un modèle. Ensuite, Maki ouvre directement l’éditeur avec ton dernier choix si celui-ci est disponible. **Chaque nouvelle session commence avec un contexte vide.**
+Au premier lancement, choisis un fournisseur puis un modèle. Ensuite, Maki ouvre directement l’éditeur avec ton dernier choix si celui-ci est disponible. **Chaque nouvelle session commence sans historique de conversation.**
 
 [Configurer un fournisseur](GUIDE.md#fournisseurs) · [Choisir le modèle en ligne de commande](GUIDE.md#lancement) · [Utiliser un script](GUIDE.md#mode-texte-et-scripts)
 
@@ -56,8 +56,8 @@ Au premier lancement, choisis un fournisseur puis un modèle. Ensuite, Maki ouvr
 Pour voir la différence entre ce qui reste à l’écran et ce que le modèle recevra :
 
 1. Envoie `Retiens le mot coquelicot.` et attends la fin de la réponse.
-2. Tape `/context` pour retrouver la question et la réponse qui accompagneront ton prochain envoi. Reviens avec `Échap`.
-3. Tape `/clear`, puis `/context`. Les échanges restent visibles dans le terminal, mais le contexte est vide.
+2. Tape `/context` pour voir l’instruction de Maki, puis la question et la réponse qui accompagneront ton prochain envoi. Reviens avec `Échap`.
+3. Tape `/clear`, puis `/context`. L’instruction reste applicable et les échanges restent visibles dans le terminal, mais ils ne seront plus envoyés.
 
 Pour changer de modèle, utilise `/model`. Pour changer de fournisseur, utilise `/provider`. Le changement conserve le contexte : **avant de passer d’un modèle local à OpenAI, utilise `/clear` si tu ne veux pas transmettre les échanges précédents**.
 
@@ -78,7 +78,7 @@ Le [guide](GUIDE.md#commandes) répertorie les commandes, les raccourcis et les 
 
 Implémente [`provider.Catalog`](internal/provider/provider.go), qui étend [`agent.Provider`](internal/agent/agent.go) avec `ListModels`. Raccorde le fournisseur dans `provider.New`, puis complète les [arguments](cmd/maki/main.go) et les [choix du menu](internal/ui/selection.go). Le fournisseur vérifie le modèle, gère son authentification et traduit ses erreurs.
 
-Pour le protocole Responses, réutilise [`responses.NewRequest` et `responses.ReadStream`](internal/provider/responses/responses.go) comme dans [Ollama](internal/provider/ollama.go). Pour un autre protocole, décode le flux dans `Chat` et écris les fragments dans l’`io.Writer` reçu. Propage les erreurs d’écriture et attends la confirmation de fin du protocole avant de signaler le succès. Dans `agent.Usage`, laisse à `nil` les mesures absentes.
+Pour le protocole Responses, réutilise [`responses.NewRequest` et `responses.ReadStream`](internal/provider/responses/responses.go) comme dans [Ollama](internal/provider/ollama.go). Pour un autre protocole, adapte séparément les instructions et les messages du `Prompt`, puis décode le flux dans `Chat` et écris les fragments dans l’`io.Writer` reçu. Propage les erreurs d’écriture et attends la confirmation de fin du protocole avant de signaler le succès. Dans `agent.Usage`, laisse à `nil` les mesures absentes.
 
 ## Tests
 

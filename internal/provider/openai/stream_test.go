@@ -36,7 +36,7 @@ func chatStream(t *testing.T, p *Provider, r io.Reader, out io.Writer) error {
 	p.client.Transport = transport(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
 	})
-	_, err := p.Chat(t.Context(), "test", []agent.Message{{Role: "user", Content: "Q"}}, out)
+	_, err := p.Chat(t.Context(), "test", agent.Prompt{Messages: []agent.Message{{Role: "user", Content: "Q"}}}, out)
 	if !body.closed {
 		t.Fatal("corps de réponse non fermé")
 	}

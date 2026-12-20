@@ -8,9 +8,17 @@ import (
 	"time"
 )
 
+const SystemInstructions = "Tu es Maki, un assistant de programmation dans le terminal. Aide l’utilisateur à partir des informations qu’il te fournit."
+
 type Message struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
+}
+
+// Prompt sépare les instructions du harnais des messages ordonnés du tour.
+type Prompt struct {
+	Instructions string
+	Messages     []Message
 }
 
 // Usage décrit une seule inférence. nil distingue une mesure absente du zéro.
@@ -34,11 +42,11 @@ type windowProvider interface {
 	ContextWindow(ctx context.Context, model string) *int
 }
 
-// Provider reçoit les messages d’un tour en lecture seule, sans les conserver.
+// Provider reçoit le prompt d’un tour en lecture seule, sans le conserver.
 type Provider interface {
 	CheckModel(ctx context.Context, model string) error
 	// Chat écrit les fragments dans l’ordre. Une erreur peut suivre un texte partiel.
-	Chat(ctx context.Context, model string, messages []Message, out io.Writer) (Usage, error)
+	Chat(ctx context.Context, model string, prompt Prompt, out io.Writer) (Usage, error)
 }
 
 type Agent struct {
@@ -59,15 +67,16 @@ func (a *Agent) Ask(ctx context.Context, current *Conversation, question string,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	var input []Message
+	var prompt Prompt
 	var answer strings.Builder
 	if current != nil {
-		input = make([]Message, len(current.Messages), len(current.Messages)+2)
-		copy(input, current.Messages)
+		prompt.Instructions = SystemInstructions
+		prompt.Messages = make([]Message, len(current.Messages), len(current.Messages)+2)
+		copy(prompt.Messages, current.Messages)
 		out = io.MultiWriter(out, &answer)
 	}
-	input = append(input, Message{Role: "user", Content: question})
-	usage, err := a.provider.Chat(ctx, a.model, input, out)
+	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
+	usage, err := a.provider.Chat(ctx, a.model, prompt, out)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +100,7 @@ func (a *Agent) Ask(ctx context.Context, current *Conversation, question string,
 		}
 	}
 	return &Conversation{
-		Messages: append(input, Message{Role: "assistant", Content: answer.String()}),
+		Messages: append(prompt.Messages, Message{Role: "assistant", Content: answer.String()}),
 		Usage:    usage,
 		Estimate: estimate,
 	}, nil

@@ -10,7 +10,7 @@ Le critère de progrès : pouvoir expliquer ce que le modèle a reçu, ce qu’i
 
 ## Point de départ
 
-Maki est aujourd’hui un [client de conversation pour Ollama, oMLX et OpenAI](README.md). Pour les trois fournisseurs, Maki garde en mémoire les échanges réussis depuis le lancement ou le dernier `/clear` et les renvoie à chaque question interactive. Avec une entrée redirigée, les questions restent indépendantes. Il n’exécute pas encore d’outils.
+Maki est aujourd’hui un [client de conversation pour Ollama, oMLX et OpenAI](README.md). Pour les trois fournisseurs, Maki garde en mémoire les échanges réussis depuis le lancement ou le dernier `/clear` et les renvoie à chaque question interactive avec une instruction fixe. Avec une entrée redirigée, les questions restent indépendantes. Il n’exécute pas encore d’outils.
 
 ## Ce que l’on veut maîtriser
 
@@ -27,7 +27,7 @@ Partir d’une question précise. Décrire le comportement attendu, puis modifie
 
 **Expérience : que renvoie Maki et que réutilise le fournisseur ?** En mode interactif avec `-debug`, envoyer un texte long non sensible, puis lancer `/context`. Poser une deuxième question. Comparer le tableau `input` du deuxième `POST /v1/responses` aux deux messages inspectés : seule la nouvelle question doit s’y ajouter. Le volume transmis augmente à chaque tour et les traces peuvent contenir tout l’historique, y compris avec un modèle local.
 
-Noter les mesures avec `/context`, lancer `/clear`, puis renvoyer le texte initial à l’identique. Vérifier que seul ce texte est transmis. Comparer les compteurs du premier et du dernier envoi. Un contexte local vide n’impose pas un cache fournisseur vide. Le nombre de tokens réutilisés peut être nul ou indisponible. Ni ce nombre ni la trace ne prouvent quelles informations ont influencé la réponse.
+Noter les mesures avec `/context`, lancer `/clear`, puis renvoyer le texte initial à l’identique. Vérifier que `instructions` est inchangé et que seul ce texte figure dans `input`. Comparer les compteurs du premier et du dernier envoi. Un historique local vide n’impose pas un cache fournisseur vide. Le nombre de tokens réutilisés peut être nul ou indisponible. Ni ce nombre ni la trace ne prouvent quelles informations ont influencé la réponse.
 
 ## Limites du cadrage
 

@@ -71,7 +71,7 @@ func TestRememberInteractiveChoices(t *testing.T) {
 			t.Fatalf("reprise de %s / %s : %s", provider, model, m.View())
 		}
 		submitModelTest(m, "/context")
-		if !strings.Contains(m.View(), "Contexte vide.") || m.conversation.Usage.Input != nil {
+		if !strings.Contains(m.View(), "Aucun échange en mémoire.") || m.conversation.Usage.Input != nil {
 			t.Fatal(m.View())
 		}
 		key(m, tea.KeyEsc)
