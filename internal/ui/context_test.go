@@ -283,13 +283,13 @@ func TestContextIndicators(t *testing.T) {
 	c.Usage = agent.Usage{Input: &zero, Output: &zero, Cached: &zero}
 	c.Estimate.Occupied = &zero
 	if !strings.HasSuffix(m.footer(), "↑ 0  ↓ 0  ◈ 0  Cache —  Contexte ≈0 0.0%") ||
-		!strings.Contains(contextCommand(c, "/context"), "Hors cache : 0") {
+		!strings.Contains(contextCommand(c, "/context", ""), "Hors cache : 0") {
 		t.Fatal(m.footer())
 	}
 	c.Usage = agent.Usage{Input: &ten, Output: &ten}
 	twenty := 20
 	c.Estimate.Occupied = &twenty
-	detail := contextCommand(c, "/context")
+	detail := contextCommand(c, "/context", "")
 	if !strings.HasSuffix(m.footer(), "Cache —  Contexte ≈20 200.0% !") ||
 		!strings.Contains(detail, "Hors cache : —") || !strings.Contains(detail, "Dépassement estimé : 10") || strings.Contains(detail, "Reste estimé") {
 		t.Fatalf("%s\n%s", m.footer(), detail)

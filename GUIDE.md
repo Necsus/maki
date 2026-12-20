@@ -88,7 +88,7 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | --- | --- |
 | `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
 | `/model` | Changer de modèle chez le fournisseur actif. |
-| `/context` | Inspecter l’instruction de Maki, les échanges du prochain envoi et les mesures du dernier tour réussi. |
+| `/context` | Inspecter l’instruction de Maki, l’outil éventuellement proposé, les échanges du prochain envoi et les mesures du dernier tour réussi. |
 | `/clear` | Vider l’historique et effacer ses mesures, sans retirer l’instruction de Maki ni effacer l’affichage. |
 | `/update` | Vérifier les mises à jour et proposer l’installation. |
 | `/quit` | Quitter Maki. |
@@ -143,6 +143,14 @@ Dans iTerm2, tu peux aussi associer `Maj+Espace` à `Send Hex Code` avec la vale
 Quand tu saisis une question au clavier, Maki envoie son instruction fixe dans `instructions`. Dans `input`, il envoie **tous les échanges réussis de la session** depuis le lancement ou le dernier `/clear`, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
 
 `/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, fais défiler le détail de `/context` et reviens avec `Échap`. Après `/clear`, la mention `Contexte réinitialisé.` sépare les échanges. Cette commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
+
+### Observer `read` sans l’exécuter
+
+Choisis un modèle installé via `/provider` → Ollama. Maki ne propose `read` qu’en conversation interactive, si la vérification du modèle via `POST /api/show` annonce `tools` dans `capabilities`. Aucun nom de modèle n’est imposé. Sans cette indication, avec oMLX ou OpenAI, ou si l’entrée est redirigée, Maki n’envoie pas l’outil. Le serveur Ollama doit aussi prendre en charge les [appels de fonction dans Responses](https://docs.ollama.com/api/openai-responses) ; la capacité `tools` ne garantit ni la compatibilité du flux ni que le modèle choisira d’appeler l’outil.
+
+`/context` affiche le schéma `read` à part, avant les échanges. Demande par exemple les deux premières lignes de `fictif.txt`. Les trois arguments sont obligatoires : `path`, un chemin relatif à séparateurs `/` (sans segment vide, `.` ou `..`, caractère de contrôle, `:` ou `\`) ; `start_line`, la première ligne à partir de 1 ; `line_count`, le nombre de lignes, de 1 à 200. Les nombres doivent être écrits sous forme d’entiers JSON.
+
+Seuls les appels de fonction structurés sont reconnus. Si le modèle en produit, Maki affiche le nom et les arguments sous forme de chaînes échappées, avec le statut **non exécuté**. Il ne consulte pas le système de fichiers, ne renvoie pas de résultat et ne relance pas le modèle. Ce tour ne rejoint pas l’historique, même s’il contient aussi du texte. Une réponse composée uniquement de texte est traitée comme auparavant.
 
 ### Lire les compteurs
 

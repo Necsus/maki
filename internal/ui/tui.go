@@ -323,7 +323,7 @@ func (m *tui) submit() tea.Cmd {
 		}
 		return m.chooseModel(m.session.Provider)
 	}
-	text := contextCommand(m.conversation, question)
+	text := contextCommand(m.conversation, question, m.agent.ReadTool())
 	if text == "" && m.openAIRequiresLogin() {
 		m.showLoginNotice()
 		return nil

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/necsus/maki/internal/agent"
@@ -47,18 +48,29 @@ func (o ollama) ListModels(ctx context.Context) ([]string, error) {
 }
 
 func (o ollama) CheckModel(ctx context.Context, model string) error {
+	_, err := o.CheckModelWithRead(ctx, model)
+	return err
+}
+
+func (o ollama) CheckModelWithRead(ctx context.Context, model string) (bool, error) {
 	response, err := o.api.request(ctx, http.MethodPost, "/api/show", map[string]string{"model": model})
 	if err != nil {
-		return fmt.Errorf("impossible de vérifier le modèle %q (Ollama est-il démarré ?) : %w", model, err)
+		return false, fmt.Errorf("impossible de vérifier le modèle %q (Ollama est-il démarré ?) : %w", model, err)
 	}
 	defer response.Body.Close()
 	switch response.StatusCode {
 	case http.StatusOK:
-		return nil
+		body, err := readBody(response)
+		// Les serveurs sans métadonnées exploitables restent utilisables en texte.
+		var details struct {
+			Capabilities []string `json:"capabilities"`
+		}
+		read := err == nil && json.Unmarshal(body, &details) == nil && slices.Contains(details.Capabilities, "tools")
+		return read, ctx.Err()
 	case http.StatusNotFound:
-		return fmt.Errorf("modèle %q introuvable dans Ollama ; voir les modèles installés avec `ollama list`", model)
+		return false, fmt.Errorf("modèle %q introuvable dans Ollama ; voir les modèles installés avec `ollama list`", model)
 	default:
-		return fmt.Errorf("impossible de vérifier le modèle %q : Ollama a répondu HTTP %d", model, response.StatusCode)
+		return false, fmt.Errorf("impossible de vérifier le modèle %q : Ollama a répondu HTTP %d", model, response.StatusCode)
 	}
 }
 

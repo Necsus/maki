@@ -24,7 +24,11 @@ func (out *terminalText) answer(ctx context.Context, a *agent.Agent, question st
 		reply.stop = startSpinner(ctx, out, cancel)
 	}
 	next, err := a.Ask(ctx, out.conversation, question, dst)
-	if err == nil && buffered {
+	var requests *agent.ToolRequests
+	if out.conversation != nil && errors.As(err, &requests) {
+		err = nil // Un statut local, pas une erreur à afficher comme réponse du modèle.
+	}
+	if err == nil && buffered && (requests == nil || requests.Cause == nil) {
 		_, err = reply.Write(buf.Bytes())
 	}
 	if err := reply.finish(err); err != nil {
@@ -32,6 +36,9 @@ func (out *terminalText) answer(ctx context.Context, a *agent.Agent, question st
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if requests != nil {
+		return out.printf("%s\n", toolNotice(requests))
 	}
 	out.conversation = next
 	return nil

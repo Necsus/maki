@@ -19,6 +19,7 @@ type Message struct {
 type Prompt struct {
 	Instructions string
 	Messages     []Message
+	ReadTool     string
 }
 
 // Usage décrit une seule inférence. nil distingue une mesure absente du zéro.
@@ -45,20 +46,41 @@ type windowProvider interface {
 // Provider reçoit le prompt d’un tour en lecture seule, sans le conserver.
 type Provider interface {
 	CheckModel(ctx context.Context, model string) error
-	// Chat écrit les fragments dans l’ordre. Une erreur peut suivre un texte partiel.
+	// Chat écrit les fragments dans l’ordre. Un texte partiel peut précéder
+	// une erreur, notamment ToolRequests quand le modèle demande un outil.
 	Chat(ctx context.Context, model string, prompt Prompt, out io.Writer) (Usage, error)
 }
 
+type readModelProvider interface {
+	CheckModelWithRead(ctx context.Context, model string) (bool, error)
+}
+
 type Agent struct {
-	provider Provider
-	model    string
+	provider  Provider
+	model     string
+	offerRead bool
 }
 
 func New(ctx context.Context, provider Provider, model string) (*Agent, error) {
-	if err := provider.CheckModel(ctx, model); err != nil {
+	a := &Agent{provider: provider, model: model}
+	var err error
+	if p, ok := provider.(readModelProvider); ok {
+		a.offerRead, err = p.CheckModelWithRead(ctx, model)
+	} else {
+		err = provider.CheckModel(ctx, model)
+	}
+	if err != nil {
 		return nil, err
 	}
-	return &Agent{provider: provider, model: model}, nil
+	return a, nil
+}
+
+// ReadTool renvoie le schéma proposé au prochain tour interactif, ou rien.
+func (a *Agent) ReadTool() string {
+	if a == nil || !a.offerRead {
+		return ""
+	}
+	return readTool
 }
 
 // Ask propose un nouveau contexte que l’interface adopte après affichage.
@@ -71,6 +93,7 @@ func (a *Agent) Ask(ctx context.Context, current *Conversation, question string,
 	var answer strings.Builder
 	if current != nil {
 		prompt.Instructions = SystemInstructions
+		prompt.ReadTool = a.ReadTool()
 		prompt.Messages = make([]Message, len(current.Messages), len(current.Messages)+2)
 		copy(prompt.Messages, current.Messages)
 		out = io.MultiWriter(out, &answer)

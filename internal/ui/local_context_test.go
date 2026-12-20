@@ -18,6 +18,9 @@ import (
 type localTransport struct {
 	requests []responses.Request
 	lookups  []int
+	show     string
+	checks   int
+	streams  []string
 }
 
 func (tr *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -27,7 +30,11 @@ func (tr *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	var body string
 	switch r.Method + " " + r.URL.Path {
 	case "POST /api/show":
-		body = `{}`
+		tr.checks++
+		body = tr.show
+		if body == "" {
+			body = `{}`
+		}
 	case "GET /v1/models", "GET /api/ps":
 		if (r.URL.Port() == "11434") != (r.URL.Path == "/api/ps") || r.Body != nil && r.Body != http.NoBody {
 			return nil, fmt.Errorf("lecture de fenêtre incorrecte : %s", r.URL)
@@ -53,7 +60,12 @@ func (tr *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			return nil, err
 		}
+		i := len(tr.requests)
 		tr.requests = append(tr.requests, req)
+		if i < len(tr.streams) {
+			body = tr.streams[i]
+			break
+		}
 		body = `data: {"type":"response.output_text.delta","delta":" R1\n suite "}` + "\n\n"
 		switch len(tr.requests) {
 		case 1:

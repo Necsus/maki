@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"unicode"
 
@@ -67,8 +68,11 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 		}
 		return t.next
 	}
+	var requests *agent.ToolRequests
 	if t.ctx.Err() != nil {
 		x.notice = m.styles.gray.paint("Génération interrompue.")
+	} else if errors.As(t.err, &requests) {
+		x.notice = m.styles.gray.paint(toolNotice(requests))
 	} else if t.err != nil {
 		message := terminalSafe(t.err.Error())
 		if x.answer.Len() > 0 {

@@ -1,4 +1,4 @@
-// Package responses gère le texte en flux de l’API Responses.
+// Package responses décode le texte et les demandes de fonction de l’API Responses.
 package responses
 
 import (
@@ -14,9 +14,10 @@ import (
 )
 
 type Request struct {
-	Model        string          `json:"model"`
-	Instructions string          `json:"instructions,omitempty"`
-	Input        []agent.Message `json:"input"`
+	Model        string            `json:"model"`
+	Instructions string            `json:"instructions,omitempty"`
+	Input        []agent.Message   `json:"input"`
+	Tools        []json.RawMessage `json:"tools,omitempty"`
 	// nil omet l’option ; false doit être transmis explicitement.
 	Store  *bool `json:"store,omitempty"`
 	Think  *bool `json:"think,omitempty"`
@@ -24,7 +25,11 @@ type Request struct {
 }
 
 func NewRequest(model string, prompt agent.Prompt) Request {
-	return Request{Model: model, Instructions: prompt.Instructions, Input: prompt.Messages, Stream: true}
+	r := Request{Model: model, Instructions: prompt.Instructions, Input: prompt.Messages, Stream: true}
+	if prompt.ReadTool != "" {
+		r.Tools = []json.RawMessage{json.RawMessage(prompt.ReadTool)}
+	}
+	return r
 }
 
 // Failure permet au fournisseur de traduire un code sans exposer l’erreur brute.
@@ -35,14 +40,18 @@ type Failure struct {
 func (*Failure) Error() string { return "échec de la génération" }
 
 type event struct {
-	Type     string   `json:"type"`
-	Delta    string   `json:"delta"`
-	Code     string   `json:"code"`
-	Error    *Failure `json:"error"`
-	Response struct {
+	Type      string          `json:"type"`
+	Delta     string          `json:"delta"`
+	Code      string          `json:"code"`
+	Error     *Failure        `json:"error"`
+	Item      outputItem      `json:"item"`
+	ItemID    string          `json:"item_id"`
+	Arguments json.RawMessage `json:"arguments"`
+	Response  struct {
 		Status string          `json:"status"`
 		Error  *Failure        `json:"error"`
 		Usage  json.RawMessage `json:"usage"`
+		Output []outputItem    `json:"output"`
 	} `json:"response"`
 }
 
@@ -118,27 +127,16 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 	scanner.Buffer(make([]byte, 4096), maxEvent)
 	var written int
 	var hasText bool
+	var calls functionCalls
 	for {
 		e, err := readEvent(ctx, scanner)
 		if err != nil {
-			return agent.Usage{}, err
+			return agent.Usage{}, calls.result(err)
 		}
-		// Les événements bruts peuvent contenir des métadonnées sensibles.
-		if trace != nil {
-			if e.Type == "response.output_text.delta" {
-				trace("<<< SSE %q delta=%q\n", e.Type, e.Delta)
-			} else {
-				trace("<<< SSE %q\n", e.Type)
-			}
-		}
-		if e.Response.Error != nil {
-			return agent.Usage{}, e.Response.Error
-		}
-		if e.Error != nil {
-			if e.Error.Code == "" {
-				e.Error.Code = e.Code
-			}
-			return agent.Usage{}, e.Error
+		traceEvent(trace, e)
+		calls.record(e)
+		if err := e.failure(); err != nil {
+			return agent.Usage{}, calls.result(err)
 		}
 		switch e.Type {
 		case "response.output_text.delta":
@@ -146,7 +144,7 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 				continue
 			}
 			if written+len(e.Delta) > maxAnswer {
-				return agent.Usage{}, errors.New("réponse trop volumineuse")
+				return agent.Usage{}, calls.result(errors.New("réponse trop volumineuse"))
 			}
 			n, err := io.WriteString(out, e.Delta)
 			if err != nil {
@@ -157,13 +155,9 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 			}
 			written += n
 			hasText = hasText || strings.TrimSpace(e.Delta) != ""
-		case "response.failed", "error":
-			return agent.Usage{}, &Failure{Code: e.Code}
-		case "response.incomplete":
-			return agent.Usage{}, errors.New("réponse incomplète")
 		case "response.completed":
-			if e.Response.Status != "" && e.Response.Status != "completed" {
-				return agent.Usage{}, errors.New("réponse incomplète")
+			if err := calls.result(nil); err != nil {
+				return agent.Usage{}, err
 			}
 			if !hasText {
 				return agent.Usage{}, errors.New("réponse vide")
@@ -171,4 +165,39 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 			return readUsage(e.Response.Usage), nil
 		}
 	}
+}
+
+func traceEvent(trace func(string, ...any), e event) {
+	// Les événements bruts peuvent contenir des métadonnées sensibles.
+	if trace == nil {
+		return
+	}
+	if e.Type == "response.output_text.delta" {
+		trace("<<< SSE %q delta=%q\n", e.Type, e.Delta)
+	} else {
+		trace("<<< SSE %q\n", e.Type)
+	}
+}
+
+func (e event) failure() error {
+	if e.Response.Error != nil {
+		return e.Response.Error
+	}
+	if e.Error != nil {
+		if e.Error.Code == "" {
+			e.Error.Code = e.Code
+		}
+		return e.Error
+	}
+	switch e.Type {
+	case "response.failed", "error":
+		return &Failure{Code: e.Code}
+	case "response.incomplete":
+		return errors.New("réponse incomplète")
+	case "response.completed":
+		if e.Response.Status != "" && e.Response.Status != "completed" {
+			return errors.New("réponse incomplète")
+		}
+	}
+	return nil
 }

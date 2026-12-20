@@ -16,7 +16,7 @@ func initialContext(interactive bool) *agent.Conversation {
 }
 
 // Une chaîne vide laisse la saisie suivre le chemin normal d’inférence.
-func contextCommand(c *agent.Conversation, text string) string {
+func contextCommand(c *agent.Conversation, text, readTool string) string {
 	if c == nil {
 		return ""
 	}
@@ -25,7 +25,10 @@ func contextCommand(c *agent.Conversation, text string) string {
 		*c = agent.Conversation{}
 		return "Contexte réinitialisé."
 	case "/context":
-		const instructions = "Instructions de Maki :\n" + agent.SystemInstructions
+		instructions := "Instructions de Maki :\n" + agent.SystemInstructions
+		if readTool != "" {
+			instructions += "\n\nOutil proposé au prochain envoi :\n" + readTool
+		}
 		if len(c.Messages) == 0 {
 			return instructions + "\n\nAucun échange en mémoire."
 		}
@@ -38,7 +41,9 @@ func contextCommand(c *agent.Conversation, text string) string {
 		fmt.Fprintf(&b, "Dernière inférence (tokens)\nEntrée : %s   Sortie : %s\n", count(u.Input), count(u.Output))
 		fmt.Fprintf(&b, "Cache : %s   Taux de cache : %s   Hors cache : %s\n", count(u.Cached), rate(u.Cached, u.Input), uncached)
 		b.WriteString(estimateDetails(c.Estimate))
-		b.WriteString("\n\n" + instructions + "\n\nÉchanges avant la prochaine question :")
+		b.WriteString("\n\n")
+		b.WriteString(instructions)
+		b.WriteString("\n\nÉchanges avant la prochaine question :")
 		for _, msg := range c.Messages {
 			fmt.Fprintf(&b, "\n\n%s :\n%s", msg.Role, terminalSafe(msg.Content))
 		}
