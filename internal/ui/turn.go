@@ -16,7 +16,7 @@ import (
 type turn struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
-	fragments chan string
+	fragments chan fragmentMsg
 	// Le résultat n’est lu qu’après fermeture du canal.
 	result *agent.Conversation
 	err    error
@@ -24,9 +24,9 @@ type turn struct {
 
 func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string) *turn {
 	ctx, cancel := context.WithCancel(ctx)
-	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan string)}
+	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan fragmentMsg)}
 	go func() {
-		t.result, t.err = a.Ask(ctx, current, question, t)
+		t.result, t.err = a.AskWithRead(ctx, current, question, t, t.confirmRead)
 		close(t.fragments)
 	}()
 	return t
@@ -40,7 +40,7 @@ func (t *turn) Write(data []byte) (int, error) {
 		return 0, err
 	}
 	select {
-	case t.fragments <- string(data):
+	case t.fragments <- fragmentMsg{turn: t, text: string(data)}:
 		return len(data), nil
 	case <-t.ctx.Done():
 		return 0, t.ctx.Err()
@@ -48,14 +48,17 @@ func (t *turn) Write(data []byte) (int, error) {
 }
 
 type fragmentMsg struct {
-	turn *turn
-	text string
-	done bool
+	turn    *turn
+	text    string
+	consent *readConsent
+	done    bool
 }
 
 func (t *turn) next() tea.Msg {
-	text, ok := <-t.fragments
-	return fragmentMsg{turn: t, text: text, done: !ok}
+	if msg, ok := <-t.fragments; ok {
+		return msg
+	}
+	return fragmentMsg{turn: t, done: true}
 }
 
 func (m *tui) receive(msg fragmentMsg) tea.Cmd {
@@ -63,11 +66,16 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 	x := m.current()
 	if !msg.done {
 		if t.ctx.Err() == nil {
-			x.answer.WriteString(terminalSafe(msg.text))
-			m.refresh()
+			if msg.consent != nil {
+				m.readConsent = msg.consent
+			} else {
+				x.answer.WriteString(terminalSafe(msg.text))
+				m.refresh()
+			}
 		}
 		return t.next
 	}
+	m.readConsent = nil
 	var requests *agent.ToolRequests
 	if t.ctx.Err() != nil {
 		x.notice = m.styles.gray.paint("Génération interrompue.")

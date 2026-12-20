@@ -119,7 +119,7 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 		if text == "" {
 			continue
 		}
-		local := contextCommand(output.conversation, text, a.ReadTool())
+		local := contextCommand(output.conversation, text, "")
 		if output.conversation != nil && text == "/update" {
 			local = "Utilisez maki update dans le terminal."
 		}

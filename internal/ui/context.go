@@ -45,7 +45,18 @@ func contextCommand(c *agent.Conversation, text, readTool string) string {
 		b.WriteString(instructions)
 		b.WriteString("\n\nÉchanges avant la prochaine question :")
 		for _, msg := range c.Messages {
-			fmt.Fprintf(&b, "\n\n%s :\n%s", msg.Role, terminalSafe(msg.Content))
+			switch msg.Type {
+			case "function_call":
+				fmt.Fprintf(&b, "\n\nAppel %s (%s) :\n%s", strconv.QuoteToASCII(msg.Name), strconv.QuoteToASCII(msg.CallID), strconv.QuoteToASCII(msg.Arguments))
+			case "function_call_output":
+				fmt.Fprintf(&b, "\n\nRésultat (%s) :", strconv.QuoteToASCII(msg.CallID))
+				for line := range strings.SplitSeq(terminalSafe(msg.Output), "\n") {
+					b.WriteString("\n│ ")
+					b.WriteString(line)
+				}
+			default:
+				fmt.Fprintf(&b, "\n\n%s :\n%s", msg.Role, terminalSafe(msg.Content))
+			}
 		}
 		return b.String()
 	default:

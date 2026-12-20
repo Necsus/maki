@@ -189,6 +189,10 @@ func (m *tui) showModels(catalog *modelCatalog) {
 func (m *tui) applySelection(a *agent.Agent) {
 	s := m.selection
 	changedProvider := m.agent != nil && s.provider != m.session.Provider
+	resetRead := m.agent != a && m.conversation.HasReadResult()
+	if resetRead {
+		m.conversation = initialContext(true)
+	}
 	if changedProvider || s.chosen != m.session.Model {
 		m.conversation.Estimate = nil
 		m.inspection = ""
@@ -198,7 +202,9 @@ func (m *tui) applySelection(a *agent.Agent) {
 	m.session.Provider, m.session.Model = s.provider, s.chosen
 	m.model = statusText(m.session.Provider + " · " + m.session.Model)
 	m.selection = nil
-	if changedProvider {
+	if resetRead {
+		m.addSelectionNotice("Contexte réinitialisé : il contenait un extrait réservé au destinataire précédent.")
+	} else if changedProvider {
 		m.addSelectionNotice("Fournisseur changé : " + m.session.providerLabel() + ". Contexte conservé.")
 	} else {
 		m.reflow()

@@ -64,8 +64,11 @@ func (o ollama) CheckModelWithRead(ctx context.Context, model string) (bool, err
 		// Les serveurs sans métadonnées exploitables restent utilisables en texte.
 		var details struct {
 			Capabilities []string `json:"capabilities"`
+			RemoteHost   string   `json:"remote_host"`
+			RemoteModel  string   `json:"remote_model"`
 		}
-		read := err == nil && json.Unmarshal(body, &details) == nil && slices.Contains(details.Capabilities, "tools")
+		read := o.api.trace == nil && err == nil && json.Unmarshal(body, &details) == nil &&
+			details.RemoteHost == "" && details.RemoteModel == "" && slices.Contains(details.Capabilities, "tools")
 		return read, ctx.Err()
 	case http.StatusNotFound:
 		return false, fmt.Errorf("modèle %q introuvable dans Ollama ; voir les modèles installés avec `ollama list`", model)
@@ -119,7 +122,18 @@ func (o ollama) Chat(ctx context.Context, model string, prompt agent.Prompt, out
 	request := responses.NewRequest(model, prompt)
 	think := false
 	request.Think = &think
-	response, err := o.api.request(ctx, http.MethodPost, "/v1/responses", request)
+	api := o.api
+	hasRead := prompt.HasReadResult()
+	if api.trace != nil && (hasRead || prompt.ReadTool != "") {
+		return agent.Usage{}, errors.New("Ollama : outil read indisponible en mode debug")
+	}
+	if hasRead || prompt.ReadTool != "" {
+		// Garder le même destinataire et ne jamais suivre un 307/308 avec un extrait.
+		client := *api.client
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		api.client = &client
+	}
+	response, err := api.request(ctx, http.MethodPost, "/v1/responses", request)
 	if err != nil {
 		return agent.Usage{}, fmt.Errorf("joindre Ollama : %w", err)
 	}

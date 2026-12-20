@@ -75,7 +75,7 @@ func TestProviderFailure(t *testing.T) {
 	if _, err := a.Ask(t.Context(), current, "nouvel essai", io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if p.prompt.Instructions != SystemInstructions || !slices.Equal(p.prompt.Messages, []Message{{"user", "nouvel essai"}}) {
+	if p.prompt.Instructions != SystemInstructions || !slices.Equal(p.prompt.Messages, []Message{{Role: "user", Content: "nouvel essai"}}) {
 		t.Errorf("prompt après un tour incomplet : %+v", p.prompt)
 	}
 }

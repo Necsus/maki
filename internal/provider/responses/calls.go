@@ -150,7 +150,7 @@ func (c *functionCalls) result(cause error) error {
 			args = *p.final
 		}
 		r.Calls = append(r.Calls, agent.ToolCall{
-			Name: p.name, Arguments: args,
+			CallID: p.callID, Name: p.name, Arguments: args,
 			Incomplete: cause != nil || p.broken || p.final == nil || p.name == "" || p.callID == "",
 		})
 	}

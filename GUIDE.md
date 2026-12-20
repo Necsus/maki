@@ -111,7 +111,7 @@ Une installation vérifie la signature du manifeste, l’archive et le démarrag
 
 ### Changer de modèle ou de fournisseur
 
-**Le changement conserve le contexte et les compteurs.** L’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. À la prochaine question, le nouveau fournisseur recevra aussi les échanges précédents, y compris si tu passes d’un modèle local à OpenAI. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas les transmettre.
+**Si le contexte contient un extrait lu par `read`, le changement de fournisseur ou de modèle le réinitialise entièrement**, réponse dérivée comprise. Sinon, le changement conserve le contexte et les compteurs. L’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas transmettre les échanges précédents, notamment en passant d’un modèle local à OpenAI.
 
 Dans le catalogue, tape du texte pour filtrer les modèles sans nouvelle requête. Utilise les flèches et `Entrée` pour choisir, ou `Échap` pour annuler. Maki surligne le modèle actif s’il figure dans le catalogue du fournisseur actif, sinon le premier modèle. Pour actualiser la liste de `/model` sans changer de session, repasse par `/provider` et sélectionne à nouveau le couple actif.
 
@@ -144,13 +144,17 @@ Quand tu saisis une question au clavier, Maki envoie son instruction fixe dans `
 
 `/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, fais défiler le détail de `/context` et reviens avec `Échap`. Après `/clear`, la mention `Contexte réinitialisé.` sépare les échanges. Cette commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
 
-### Observer `read` sans l’exécuter
+### Autoriser une lecture d’essai
 
-Choisis un modèle installé via `/provider` → Ollama. Maki ne propose `read` qu’en conversation interactive, si la vérification du modèle via `POST /api/show` annonce `tools` dans `capabilities`. Aucun nom de modèle n’est imposé. Sans cette indication, avec oMLX ou OpenAI, ou si l’entrée est redirigée, Maki n’envoie pas l’outil. Le serveur Ollama doit aussi prendre en charge les [appels de fonction dans Responses](https://docs.ollama.com/api/openai-responses) ; la capacité `tools` ne garantit ni la compatibilité du flux ni que le modèle choisira d’appeler l’outil.
+`read` est disponible en plein écran sur macOS et Linux, hors `-debug`. Choisis Ollama et un modèle que le serveur déclare compatible avec `tools` et ne signale pas comme distant. Avec oMLX, OpenAI, Windows ou en mode texte, Maki ne propose pas l’outil. Ollama doit aussi prendre en charge les [appels de fonction dans Responses](https://docs.ollama.com/api/openai-responses). La capacité `tools` ne garantit pas que le modèle choisira de s’en servir. Maki se fie aux métadonnées du serveur ; pour garder l’inférence sur ta machine, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
 
-`/context` affiche le schéma `read` à part, avant les échanges. Demande par exemple les deux premières lignes de `fictif.txt`. Les trois arguments sont obligatoires : `path`, un chemin relatif à séparateurs `/` (sans segment vide, `.` ou `..`, caractère de contrôle, `:` ou `\`) ; `start_line`, la première ligne à partir de 1 ; `line_count`, le nombre de lignes, de 1 à 200. Les nombres doivent être écrits sous forme d’entiers JSON.
+1. Dans le répertoire de lancement, crée `maki-read/fictif.txt` avec trois lignes de texte non sensible et distinctes. Dans Maki, demande la ligne 2 de `maki-read/fictif.txt` via `read`.
+2. Si le modèle appelle l’outil, vérifie le fichier, la plage et le destinataire affichés. `Échap` refuse. `Ctrl+Y` autorise la lecture, l’envoi et les renvois dans l’historique au même destinataire.
+3. Après la réponse finale, ouvre `/context`. Tu y verras l’appel, l’extrait et la réponse dans cet ordre. Les compteurs de ce tour décrivent uniquement la dernière inférence.
 
-Seuls les appels de fonction structurés sont reconnus. Si le modèle en produit, Maki affiche le nom et les arguments sous forme de chaînes échappées, avec le statut **non exécuté**. Il ne consulte pas le système de fichiers, ne renvoie pas de résultat et ne relance pas le modèle. Ce tour ne rejoint pas l’historique, même s’il contient aussi du texte. Une réponse composée uniquement de texte est traitée comme auparavant.
+Place uniquement des données d’essai dans `maki-read/`. Maki accepte des fichiers ordinaires UTF-8 `.txt` ou `.md`, sans sous-dossier, ni fichier caché, ni lien symbolique ou fichier à plusieurs liens physiques. Les noms doivent utiliser des lettres ASCII, des chiffres, des espaces ou `._-`. Les noms usuels de secrets et d’identifiants sont refusés ; cela ne détecte pas les secrets dans le texte. Une lecture est limitée à 200 lignes, 32 Kio de résultat et 1 Mio parcouru. Une troncature par ces limites est signalée. Si la première ligne demandée n’est pas atteinte, Maki n’envoie pas d’extrait.
+
+Maki n’autorise qu’une lecture et une relance par question. Un refus, une erreur, une interruption ou une seconde demande d’outil laisse le contexte précédent intact. Interrompre la relance ou taper `/clear` n’annule pas un envoi déjà effectué.
 
 ### Lire les compteurs
 

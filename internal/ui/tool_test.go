@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -38,6 +39,9 @@ func readAgent(t *testing.T, name string, tr *localTransport) *agent.Agent {
 }
 
 func TestReadToolTUI(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("read indisponible sur cette plateforme")
+	}
 	const lead = `data: {"type":"response.output_text.delta","delta":"Je propose une lecture."}` + "\n\n"
 	tr := &localTransport{show: `{"capabilities":["completion","tools"]}`, streams: []string{plainStream, lead + readStream, plainStream, plainStream}}
 	a := readAgent(t, "ollama", tr)
@@ -59,8 +63,7 @@ func TestReadToolTUI(t *testing.T) {
 	if m.conversation != previous || len(tr.requests) != 2 || !slices.Equal(tr.lookups, []int{1}) {
 		t.Fatalf("tour réutilisé ou relancé : %d requêtes d’inférence, sondes après %v", len(tr.requests), tr.lookups)
 	}
-	if x := m.current(); x.answer.String() != "Je propose une lecture." || !strings.Contains(x.notice, `Nom : "read"`) ||
-		!strings.Contains(x.notice, `"{\"path\":\"fictif.txt\",\"start_line\":2,\"line_count\":5}"`) || !strings.Contains(x.notice, "non exécuté") {
+	if x := m.current(); x.answer.String() != "Je propose une lecture." || !strings.Contains(x.notice, "fichier hors périmètre") {
 		t.Fatalf("demande non affichée à part : %q, %q", x.answer.String(), x.notice)
 	}
 	submitModelTest(m, "/context")
@@ -98,11 +101,17 @@ func TestReadToolNotAdvertised(t *testing.T) {
 		{"ollama", `{"capabilities":["completion"]}`},
 		{"ollama", `{"capabilities":"tools"}`},
 		{"ollama", `{}`},
+		{"ollama", `{"capabilities":["tools"],"remote_host":"https://ollama.example"}`},
+		{"ollama", `{"capabilities":["tools"],"remote_model":"test"}`},
+
 		{"omlx", `{"capabilities":["tools"]}`},
 	} {
 		tr := &localTransport{show: tc.show, streams: []string{plainStream}}
 		a := readAgent(t, tc.provider, tr)
-		if _, err := a.Ask(t.Context(), initialContext(true), "bonjour", io.Discard); err != nil || a.ReadTool() != "" || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
+		if _, err := a.AskWithRead(t.Context(), initialContext(true), "bonjour", io.Discard, func(agent.ReadRequest) bool {
+			t.Fatal("confirmation inattendue")
+			return false
+		}); err != nil || a.ReadTool() != "" || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
 			t.Errorf("%s %s : outil proposé ou réponse texte impossible (%v)", tc.provider, tc.show, err)
 		}
 	}

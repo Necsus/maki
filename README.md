@@ -4,7 +4,7 @@ Maki est un client de conversation en Go pour le terminal. Discute avec un modè
 
 Que reçoit le modèle quand tu poses une deuxième question ? Maki te permet d’inspecter les messages envoyés à chaque tour, de suivre les tokens réutilisés et de voir les requêtes HTTP.
 
-Le projet sert à comprendre comment fonctionne un agent de programmation, en commençant par la gestion du contexte. Pour l’instant, Maki ne lit pas les fichiers de ton projet et n’exécute pas d’outils.
+Le projet sert à comprendre comment fonctionne un agent de programmation. Avec un modèle Ollama compatible, tu peux suivre une [lecture d’essai autorisée](GUIDE.md#autoriser-une-lecture-dessai), de la demande du modèle à sa réponse finale.
 
 [Guide d’utilisation](GUIDE.md) · [Cadrage du projet](CADRAGE.md) · [Licence MIT](LICENSE)
 
@@ -59,7 +59,7 @@ Pour voir la différence entre ce qui reste à l’écran et ce que le modèle r
 2. Tape `/context` pour voir l’instruction de Maki, puis la question et la réponse qui accompagneront ton prochain envoi. Reviens avec `Échap`.
 3. Tape `/clear`, puis `/context`. L’instruction reste applicable et les échanges restent visibles dans le terminal, mais ils ne seront plus envoyés.
 
-Pour changer de modèle, utilise `/model`. Pour changer de fournisseur, utilise `/provider`. Le changement conserve le contexte : **avant de passer d’un modèle local à OpenAI, utilise `/clear` si tu ne veux pas transmettre les échanges précédents**.
+Pour changer de modèle, utilise `/model`. Pour changer de fournisseur, utilise `/provider`. Le changement efface le contexte s’il contient un extrait lu par `read`. Sinon, **avant de passer d’un modèle local à OpenAI, utilise `/clear` si tu ne veux pas transmettre les échanges précédents**.
 
 Le [guide](GUIDE.md#commandes) répertorie les commandes, les raccourcis et les options de lancement.
 
