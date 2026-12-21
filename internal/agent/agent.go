@@ -45,10 +45,11 @@ type Estimate struct {
 
 // Conversation ne contient que les tours terminés, dans l’ordre d’envoi.
 type Conversation struct {
-	Messages []Message
-	Usage    Usage
-	Estimate *Estimate
-	readFrom *Agent
+	Messages        []Message
+	Usage           Usage  // Dernière inférence du dernier tour réussi.
+	UsageBeforeRead *Usage // Première inférence si le tour a été relancé après lecture.
+	Estimate        *Estimate
+	readFrom        *Agent
 }
 
 func (c *Conversation) HasReadResult() bool { return c.readFrom != nil }
@@ -61,7 +62,8 @@ type windowProvider interface {
 type Provider interface {
 	CheckModel(ctx context.Context, model string) error
 	// Chat écrit les fragments dans l’ordre. Un texte partiel peut précéder
-	// une erreur, notamment ToolRequests quand le modèle demande un outil.
+	// une erreur. Une demande d’outil confirmée (ToolRequests sans Cause)
+	// peut être accompagnée des mesures déclarées pour cette inférence.
 	Chat(ctx context.Context, model string, prompt Prompt, out io.Writer) (Usage, error)
 }
 
@@ -126,9 +128,12 @@ func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question
 	}
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
 	usage, err := a.provider.Chat(ctx, a.model, prompt, out)
+	var beforeRead *Usage
 	var requests *ToolRequests
 	if prompt.ReadTool != "" && errors.As(err, &requests) {
 		answer.Reset()
+		first := usage
+		beforeRead = &first
 		usage, err = a.completeRead(ctx, &prompt, requests, confirm, out)
 		readFrom = a
 	}
@@ -155,9 +160,10 @@ func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question
 		}
 	}
 	return &Conversation{
-		Messages: append(prompt.Messages, Message{Role: "assistant", Content: answer.String()}),
-		Usage:    usage,
-		Estimate: estimate,
-		readFrom: readFrom,
+		Messages:        append(prompt.Messages, Message{Role: "assistant", Content: answer.String()}),
+		Usage:           usage,
+		UsageBeforeRead: beforeRead,
+		Estimate:        estimate,
+		readFrom:        readFrom,
 	}, nil
 }

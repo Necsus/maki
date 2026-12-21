@@ -182,7 +182,7 @@ func (a *Agent) completeRead(ctx context.Context, prompt *Prompt, requests *Tool
 	prompt.Messages = append(prompt.Messages,
 		Message{Type: "function_call", CallID: call.CallID, Name: call.Name, Arguments: call.Arguments},
 		Message{Type: "function_call_output", CallID: call.CallID, Output: excerpt})
-	prompt.ReadTool = ""
+	// Garder le préfixe transmis, sans exécuter de nouvelle demande d’outil.
 	usage, err := a.provider.Chat(ctx, a.model, *prompt, out)
 	var more *ToolRequests
 	if errors.As(err, &more) {

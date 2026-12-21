@@ -143,7 +143,7 @@ func (o ollama) Chat(ctx context.Context, model string, prompt agent.Prompt, out
 	}
 	usage, err := responses.ReadStream(ctx, response.Body, out, o.api.trace)
 	if err != nil {
-		return agent.Usage{}, fmt.Errorf("Ollama : %w", err)
+		return usage, fmt.Errorf("Ollama : %w", err)
 	}
 	return usage, nil
 }

@@ -150,7 +150,7 @@ Quand tu saisis une question au clavier, Maki envoie son instruction fixe dans `
 
 1. Dans le répertoire de lancement, crée `maki-read/fictif.txt` avec trois lignes de texte non sensible et distinctes. Dans Maki, demande la ligne 2 de `maki-read/fictif.txt` via `read`.
 2. Si le modèle appelle l’outil, vérifie le fichier, la plage et le destinataire affichés. `Échap` refuse. `Ctrl+Y` autorise la lecture, l’envoi et les renvois dans l’historique au même destinataire.
-3. Après la réponse finale, ouvre `/context`. Tu y verras l’appel, l’extrait et la réponse dans cet ordre. Les compteurs de ce tour décrivent uniquement la dernière inférence.
+3. Après la réponse finale, ouvre `/context`. Tu y verras l’appel, l’extrait et la réponse dans cet ordre, ainsi que les mesures de la demande de lecture et celles de la relance.
 
 Place uniquement des données d’essai dans `maki-read/`. Maki accepte des fichiers ordinaires UTF-8 `.txt` ou `.md`, sans sous-dossier, ni fichier caché, ni lien symbolique ou fichier à plusieurs liens physiques. Les noms doivent utiliser des lettres ASCII, des chiffres, des espaces ou `._-`. Les noms usuels de secrets et d’identifiants sont refusés ; cela ne détecte pas les secrets dans le texte. Une lecture est limitée à 200 lignes, 32 Kio de résultat et 1 Mio parcouru. Une troncature par ces limites est signalée. Si la première ligne demandée n’est pas atteinte, Maki n’envoie pas d’extrait.
 
@@ -160,18 +160,30 @@ Maki n’autorise qu’une lecture et une relance par question. Un refus, une er
 
 Exemple en bas à droite de l’écran : `↑ 12.0k  ↓ 2.0k  ◈ 10.0k  Cache 83.3%  Contexte ≈14.0k 42.7%`.
 
-`/context` donne les valeurs entières du dernier tour réussi, y compris en mode texte interactif :
+`/context` donne les valeurs entières de chaque inférence du dernier tour réussi, y compris en mode texte interactif. Les compteurs en bas de l’écran et l’occupation estimée ne portent que sur la dernière inférence :
 
 - **Cache** : sur 12 000 tokens en entrée (`↑`), le fournisseur en a réutilisé 10 000 (`◈`), soit 83,3 %. Les 2 000 autres sont hors cache.
 - **Contexte** : les 12 000 tokens en entrée et les 2 000 générés (`↓`) occupent environ 14 000 tokens, soit 42,7 % d’une fenêtre de 32 768. Il resterait 18 768 tokens avant la prochaine question. Un `!` signale un dépassement estimé.
 
-Maki ne cumule pas les tours et ne soustrait pas le cache. Le prochain envoi peut être tokenisé différemment. Le reste estimé ne garantit pas la longueur de la prochaine réponse.
+Maki ne cumule ni les inférences ni les tours pour l’occupation et ne soustrait pas le cache. Le prochain envoi peut être tokenisé différemment. Le reste estimé ne garantit pas la longueur de la prochaine réponse.
 
 `◈ 0` signifie que le fournisseur déclare zéro token réutilisé. `—` indique une mesure absente ou un taux impossible à calculer. Sans fenêtre connue, Maki affiche l’occupation disponible sans taux de remplissage ni reste chiffré.
 
 Après chaque réponse interactive réussie, Maki lit la fenêtre du modèle chargé dans [`GET /api/ps`](https://docs.ollama.com/api/ps) pour Ollama (`context_length`) ou [`GET /v1/models`](https://github.com/jundot/omlx/blob/main/omlx/server.py) pour oMLX (`max_model_len`). Cette lecture ne relance pas le modèle. Si elle échoue ou dépasse 500 ms, la réponse reste acquise. Pour [OpenAI avec ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), Maki laisse la fenêtre inconnue sans appel supplémentaire.
 
 Maki ne sauvegarde pas la conversation sur disque. Le volume renvoyé augmente à chaque tour, sans résumé ni suppression automatique. Si le modèle refuse une requête trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
+
+### Comparer le préfixe lors d’une lecture
+
+Sur macOS ou Linux, depuis la racine du dépôt, lance ce test. Il utilise un fichier temporaire de trois lignes fictives et un transport Ollama simulé, sans serveur ni clé. `-debug` reste incompatible avec `read` : les traces HTTP ordinaires pourraient exposer les extraits.
+
+```sh
+go test ./internal/ui -run '^TestReadLoopSuccess$' -v
+```
+
+1. Dans les deux requêtes affichées, vérifie que `model`, `instructions` et `tools` sont identiques. Les premiers éléments de `input` sont inchangés. La relance ajoute `function_call`, puis `function_call_output` avec la seule ligne autorisée, `extrait autorisé`.
+2. Dans le premier `/context` affiché, compare la demande de lecture et la relance : la simulation indique respectivement 0 token de cache et une mesure absente (`—`). L’occupation vaut 22 tokens (20 en entrée et 2 en sortie à la relance). Le `/context` suivant, après une réponse sans outil, n’affiche plus qu’une inférence.
+3. Pour observer les compteurs d’un fournisseur réel, suis la [lecture d’essai](#autoriser-une-lecture-dessai) sans `-debug`. Garde le même modèle et utilise uniquement des données fictives. Un préfixe préservé dans la requête ne prouve pas sa réutilisation par le serveur. Seuls ses compteurs la déclarent ; zéro ou `—` sont des résultats valables.
 
 ## Mode texte et scripts
 

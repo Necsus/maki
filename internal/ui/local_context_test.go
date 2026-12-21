@@ -156,8 +156,10 @@ func TestLocalContextRequests(t *testing.T) {
 			}
 			text := output.String()
 			for want, occurrences := range map[string]int{
-				"Instructions de Maki :\n" + agent.SystemInstructions:                                   6,
-				agent.SystemInstructions + "\n\nAucun échange en mémoire.":                              1,
+				"Instructions de Maki :\n" + agent.SystemInstructions:      6,
+				agent.SystemInstructions + "\n\nAucun échange en mémoire.": 1,
+				"Dernier tour réussi (tokens)\nInférence 1\n":              5,
+				"Inférence 2": 0,
 				"Entrée : 20   Sortie : 8\nCache : 0   Taux de cache : 0.0%":                            2,
 				"Contexte estimé : 28   Fenêtre : —   Remplissage : —\nReste estimé : —":                2,
 				"Cache : 10000   Taux de cache : 83.3%   Hors cache : 2000":                             1,

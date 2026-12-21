@@ -33,13 +33,15 @@ func contextCommand(c *agent.Conversation, text, readTool string) string {
 			return instructions + "\n\nAucun échange en mémoire."
 		}
 		var b strings.Builder
-		u := c.Usage
-		uncached := "—"
-		if u.Input != nil && u.Cached != nil {
-			uncached = strconv.Itoa(*u.Input - *u.Cached)
+		b.WriteString("Dernier tour réussi (tokens)\n")
+		if c.UsageBeforeRead != nil {
+			b.WriteString("Inférence 1 (demande de lecture)\n")
+			writeUsage(&b, *c.UsageBeforeRead)
+			b.WriteString("\nInférence 2 (après lecture)\n")
+		} else {
+			b.WriteString("Inférence 1\n")
 		}
-		fmt.Fprintf(&b, "Dernière inférence (tokens)\nEntrée : %s   Sortie : %s\n", count(u.Input), count(u.Output))
-		fmt.Fprintf(&b, "Cache : %s   Taux de cache : %s   Hors cache : %s\n", count(u.Cached), rate(u.Cached, u.Input), uncached)
+		writeUsage(&b, c.Usage)
 		b.WriteString(estimateDetails(c.Estimate))
 		b.WriteString("\n\n")
 		b.WriteString(instructions)
@@ -62,6 +64,15 @@ func contextCommand(c *agent.Conversation, text, readTool string) string {
 	default:
 		return ""
 	}
+}
+
+func writeUsage(b *strings.Builder, u agent.Usage) {
+	uncached := "—"
+	if u.Input != nil && u.Cached != nil {
+		uncached = strconv.Itoa(*u.Input - *u.Cached)
+	}
+	fmt.Fprintf(b, "Entrée : %s   Sortie : %s\n", count(u.Input), count(u.Output))
+	fmt.Fprintf(b, "Cache : %s   Taux de cache : %s   Hors cache : %s\n", count(u.Cached), rate(u.Cached, u.Input), uncached)
 }
 
 func count(n *int) string {
@@ -98,7 +109,7 @@ func estimateDetails(e *agent.Estimate) string {
 			rest = fmt.Sprintf("Reste estimé : %d", remaining)
 		}
 	}
-	return fmt.Sprintf("Contexte estimé : %s   Fenêtre : %s   Remplissage : %s\n%s\nEntrée + sortie, hors prochaine question. La tokenisation peut changer.",
+	return fmt.Sprintf("Contexte estimé : %s   Fenêtre : %s   Remplissage : %s\n%s\nEntrée + sortie de la dernière inférence, hors prochaine question. La tokenisation peut changer.",
 		count(e.Occupied), count(e.Window), rate(e.Occupied, e.Window), rest)
 }
 

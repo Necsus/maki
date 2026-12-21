@@ -17,8 +17,10 @@ import (
 
 const (
 	readFixture  = "maki-read/fictif.txt"
-	readUsage    = `data: {"type":"response.completed","response":{"usage":{"input_tokens":20,"output_tokens":2}}}` + "\n\n"
-	answeredRead = `data: {"type":"response.output_text.delta","delta":"La réponse finale."}` + "\n\n" + readUsage
+	readUsage    = `data: {"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":3,"input_tokens_details":{"cached_tokens":0}}}}`
+	answerDelta  = `data: {"type":"response.output_text.delta","delta":"La réponse finale."}` + "\n\n"
+	answeredRead = answerDelta + `data: {"type":"response.completed","response":{"usage":{"input_tokens":20,"output_tokens":2}}}` + "\n\n"
+	partialUsage = answerDelta + `data: {"type":"response.completed","response":{"usage":{"output_tokens":1,"input_tokens_details":{"cached_tokens":7}}}}` + "\n\n"
 )
 
 func newReadLoop(t *testing.T, streams ...string) (*tui, *localTransport) {
@@ -54,7 +56,8 @@ func showReadConsent(t *testing.T, m *tui) {
 }
 
 func readOneLine() string {
-	return strings.NewReplacer("fictif.txt", readFixture, `\"line_count\":5`, `\"line_count\":1`).Replace(readStream)
+	return strings.NewReplacer("fictif.txt", readFixture, `\"line_count\":5`, `\"line_count\":1`,
+		`data: {"type":"response.completed"}`, readUsage).Replace(readStream)
 }
 
 func drainReadTurn(m *tui) {
@@ -64,10 +67,11 @@ func drainReadTurn(m *tui) {
 }
 
 func TestReadLoopSuccess(t *testing.T) {
-	m, tr := newReadLoop(t, readOneLine(), answeredRead, plainStream)
+	m, tr := newReadLoop(t, plainStream, readOneLine(), answeredRead, partialUsage)
+	finishModelTurn(t, m, "Bonjour ?")
 	previous := m.conversation
 	showReadConsent(t, m)
-	if len(tr.requests) != 1 || len(tr.lookups) != 0 || m.conversation != previous {
+	if len(tr.requests) != 2 || !slices.Equal(tr.lookups, []int{1}) || m.conversation != previous {
 		t.Fatal("le premier appel a déjà été suivi d’une relance ou d’une mise en mémoire")
 	}
 	key(m, tea.KeyEnter)
@@ -83,33 +87,71 @@ func TestReadLoopSuccess(t *testing.T) {
 	m.resize(80, 24)
 	key(m, tea.KeyCtrlY)
 	drainReadTurn(m)
-	if len(tr.requests) != 2 || !slices.Equal(tr.lookups, []int{2}) {
+	if len(tr.requests) != 3 || !slices.Equal(tr.lookups, []int{1, 3}) {
 		t.Fatalf("inférences : %d, mesures de fenêtre après %v", len(tr.requests), tr.lookups)
 	}
-	first, next := tr.requests[0], tr.requests[1]
-	if len(first.Input) != 1 || len(first.Tools) != 1 || len(next.Input) != 3 || len(next.Tools) != 0 || first.Model != next.Model {
-		t.Fatalf("requêtes : %+v puis %+v", first, next)
+	first, next := tr.requests[1], tr.requests[2]
+	wire, err := json.MarshalIndent(tr.requests[1:3], "", "  ")
+	if err != nil {
+		t.Fatal(err)
 	}
-	call, output := next.Input[1], next.Input[2]
+	t.Logf("Requêtes synthétiques du tour avec read :\n%s", wire)
+	if len(first.Input) != 3 || len(next.Input) != len(first.Input)+2 || !slices.Equal(first.Input, next.Input[:len(first.Input)]) ||
+		first.Model != next.Model || first.Instructions != agent.SystemInstructions || first.Instructions != next.Instructions ||
+		len(first.Tools) != 1 || len(next.Tools) != 1 || string(first.Tools[0]) != string(next.Tools[0]) {
+		t.Fatalf("préfixe modifié :\n%s", wire)
+	}
+	call, output := next.Input[len(first.Input)], next.Input[len(first.Input)+1]
 	if call.Type != "function_call" || call.Name != "read" || call.CallID != "call_1" || !strings.Contains(call.Arguments, readFixture) ||
 		output.Type != "function_call_output" || output.CallID != call.CallID || !strings.HasSuffix(output.Output, "\nextrait autorisé\n") || strings.Contains(output.Output, "AVANT") || strings.Contains(output.Output, "APRÈS") {
 		t.Fatalf("appel et résultat : %+v, %+v", call, output)
 	}
-	if !m.conversation.HasReadResult() || m.conversation.Estimate == nil || m.conversation.Estimate.Occupied == nil || *m.conversation.Estimate.Occupied != 22 {
-		t.Fatalf("contexte ou occupation incorrects : %+v", m.conversation)
+	if !m.conversation.HasReadResult() || !strings.HasSuffix(m.footer(), "↑ 20  ↓ 2  ◈ —  Cache —  Contexte ≈22 0.1%") {
+		t.Fatalf("contexte ou compteurs incorrects : %s", m.footer())
 	}
+	checkReadInspection(t, m,
+		"Inférence 1 (demande de lecture)\nEntrée : 10   Sortie : 3\nCache : 0   Taux de cache : 0.0%   Hors cache : 10",
+		"Inférence 2 (après lecture)\nEntrée : 20   Sortie : 2\nCache : —   Taux de cache : —   Hors cache : —",
+		"Contexte estimé : 22", `Appel "read" ("call_1")`, `Résultat ("call_1")`, "│ extrait autorisé", "assistant :\nLa réponse finale.")
+	finishModelTurn(t, m, "Suite ?")
+	if len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{1, 3, 4}) || len(tr.requests[3].Input) != len(next.Input)+2 ||
+		!slices.Equal(tr.requests[3].Input[:len(next.Input)], next.Input) || tr.requests[3].Input[len(next.Input)].Content != "La réponse finale." {
+		t.Fatalf("historique rejoué : %+v, lectures de fenêtre après %v", tr.requests, tr.lookups)
+	}
+	checkReadInspection(t, m, "Inférence 1\nEntrée : —   Sortie : 1\nCache : 7   Taux de cache : —   Hors cache : —", "Contexte estimé : —")
+	if strings.Contains(m.inspection, "Inférence 2") || m.conversation.UsageBeforeRead != nil || len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{1, 3, 4}) {
+		t.Fatalf("mesures du tour précédent conservées ou requête supplémentaire : %s", m.inspection)
+	}
+}
+
+func checkReadInspection(t *testing.T, m *tui, parts ...string) {
+	t.Helper()
 	submitModelTest(m, "/context")
+	t.Logf("/context :\n%s", m.inspection)
 	inspection := m.inspection
-	for _, part := range []string{`Appel "read" ("call_1")`, `Résultat ("call_1")`, "│ extrait autorisé", "assistant :\nLa réponse finale."} {
+	for _, part := range parts {
 		_, rest, found := strings.Cut(inspection, part)
 		if !found {
 			t.Fatalf("%q absent ou dans le mauvais ordre : %s", part, m.inspection)
 		}
 		inspection = rest
 	}
-	finishModelTurn(t, m, "Suite ?")
-	if len(tr.requests) != 3 || len(tr.requests[2].Input) != 5 || !slices.Equal(tr.requests[2].Input[:3], next.Input) || tr.requests[2].Input[3].Content != "La réponse finale." {
-		t.Fatalf("historique rejoué : %+v", tr.requests)
+}
+
+func TestReadLoopClear(t *testing.T) {
+	m, tr := newReadLoop(t, readOneLine(), answeredRead)
+	showReadConsent(t, m)
+	key(m, tea.KeyCtrlY)
+	drainReadTurn(m)
+	if m.conversation.UsageBeforeRead == nil {
+		t.Fatal("première inférence non mémorisée")
+	}
+	submitModelTest(m, "/clear")
+	submitModelTest(m, "/context")
+	if !strings.Contains(m.inspection, "Aucun échange en mémoire.") || strings.Contains(m.inspection, "Inférence") ||
+		!strings.HasSuffix(m.footer(), emptyStats) || m.conversation.UsageBeforeRead != nil || m.conversation.HasReadResult() ||
+		len(tr.requests) != 2 || !slices.Equal(tr.lookups, []int{2}) {
+		t.Fatalf("/clear : %s / %s, %d inférences, mesures après %v", m.inspection, m.footer(), len(tr.requests), tr.lookups)
 	}
 }
 
@@ -125,6 +167,7 @@ func TestReadLoopStopsWithoutSaving(t *testing.T) {
 			m, tr := newReadLoop(t, plainStream, readOneLine(), tc.response)
 			finishModelTurn(t, m, "Avant l’essai")
 			previous := m.conversation
+			inspection := contextCommand(previous, "/context", m.agent.ReadTool())
 			if tc.name == "ligne absente" {
 				if err := os.WriteFile(readFixture, []byte("une seule ligne\n"), 0600); err != nil {
 					t.Fatal(err)
@@ -145,6 +188,7 @@ func TestReadLoopStopsWithoutSaving(t *testing.T) {
 			}
 			drainReadTurn(m)
 			if len(tr.requests) != wantRequests || !slices.Equal(tr.lookups, []int{1}) || m.conversation != previous ||
+				contextCommand(m.conversation, "/context", m.agent.ReadTool()) != inspection ||
 				!strings.Contains(m.current().notice, tc.notice) || strings.Contains(m.current().notice, "extrait autorisé") {
 				t.Fatalf("inférences : %d, mesures : %v, avis : %q", len(tr.requests), tr.lookups, m.current().notice)
 			}

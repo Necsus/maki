@@ -157,7 +157,7 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 			hasText = hasText || strings.TrimSpace(e.Delta) != ""
 		case "response.completed":
 			if err := calls.result(nil); err != nil {
-				return agent.Usage{}, err
+				return readUsage(e.Response.Usage), err
 			}
 			if !hasText {
 				return agent.Usage{}, errors.New("réponse vide")
