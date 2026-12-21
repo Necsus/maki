@@ -189,11 +189,16 @@ func (m *tui) showModels(catalog *modelCatalog) {
 func (m *tui) applySelection(a *agent.Agent) {
 	s := m.selection
 	changedProvider := m.agent != nil && s.provider != m.session.Provider
+	changedModel := s.chosen != m.session.Model
+	resetAutoCompact := m.autoCompact != nil && (m.autoCompact != a || changedProvider || changedModel)
+	if resetAutoCompact {
+		m.autoCompact = nil
+	}
 	resetRead := m.agent != a && m.conversation.HasReadResult()
 	if resetRead {
 		m.conversation = initialContext(true)
 	}
-	if changedProvider || s.chosen != m.session.Model {
+	if changedProvider || changedModel {
 		m.conversation.Estimate = nil
 		m.inspection = ""
 	}
@@ -208,6 +213,9 @@ func (m *tui) applySelection(a *agent.Agent) {
 		m.addLocalNotice("Fournisseur changé : " + m.session.providerLabel() + ". Contexte conservé.")
 	} else {
 		m.reflow()
+	}
+	if resetAutoCompact {
+		m.addLocalNotice(autoCompactDeactivated + " Confirmez à nouveau avec /autocompact si nécessaire.")
 	}
 	if s.step != restoreModel && m.saveChoice != nil && m.saveChoice(modelChoice{s.provider, s.chosen}) != nil {
 		m.addLocalNotice("Le choix du fournisseur et du modèle n’a pas été mémorisé.")

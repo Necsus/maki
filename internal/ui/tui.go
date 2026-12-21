@@ -65,7 +65,8 @@ type tui struct {
 	history        string // rendu jusqu’à la dernière question incluse
 	turn           *turn
 	readConsent    *readConsent
-	compactConsent bool
+	compactConsent compactConsent
+	autoCompact    *agent.Agent // Accord en mémoire pour cette instance du destinataire.
 	frame          int
 	quitting       bool
 	actions        ProviderActions
@@ -240,7 +241,7 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.readConsentKey(msg)
 			return m, nil
 		}
-		if m.compactConsent && msg.Type != tea.KeyCtrlC {
+		if m.compactConsent != noCompactConsent && msg.Type != tea.KeyCtrlC {
 			return m, m.compactConsentKey(msg)
 		}
 		if m.updates.open {
@@ -326,6 +327,9 @@ func (m *tui) submit() tea.Cmd {
 	case "/compact":
 		m.requestCompact()
 		return nil
+	case "/autocompact":
+		m.requestAutoCompact()
+		return nil
 	case "/model":
 		m.editor.Reset()
 		m.layout(false)
@@ -362,11 +366,11 @@ func (m *tui) startExchange(question string, compact bool) tea.Cmd {
 	m.layout(false)
 	m.exchanges = append(m.exchanges, &exchange{question: terminalSafe(question), local: compact})
 	m.frame = 0
-	m.turn = startTurn(m.ctx, m.agent, m.conversation, question, compact)
 	m.reflow()
 	if compact || wasInspecting || len(m.exchanges) == 1 {
 		m.viewport.GotoBottom()
 	}
+	m.turn = startTurn(m.ctx, m.agent, m.conversation, question, compact)
 	return tea.Batch(tick(m.turn), m.turn.next)
 }
 
@@ -431,7 +435,7 @@ func (m *tui) View() string {
 		view, _ := m.readConsentView()
 		return view
 	}
-	if m.compactConsent {
+	if m.compactConsent != noCompactConsent {
 		view, _ := m.compactConsentView()
 		return view
 	}

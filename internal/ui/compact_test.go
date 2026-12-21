@@ -33,7 +33,7 @@ func TestCompactConfirmation(t *testing.T) {
 	a, p := contextAgent(t)
 	m := newTUI(t.Context(), a, SessionInfo{Provider: "openai", Model: "test", Profile: "default"}, false)
 	submitModelTest(m, "/compact")
-	if m.compactConsent || m.turn != nil || len(p.inputs) != 0 || !strings.Contains(m.current().question, compactEmpty) {
+	if m.compactConsent != noCompactConsent || m.turn != nil || len(p.inputs) != 0 || !strings.Contains(m.current().question, compactEmpty) {
 		t.Fatal("compactage sans historique")
 	}
 	finishModelTurn(t, m, "Garde le mot coquelicot.")
@@ -49,11 +49,11 @@ func TestCompactConfirmation(t *testing.T) {
 	m.Update(tea.KeyMsg{Type: tea.KeyCtrlY, Paste: true})
 	m.resize(20, 6)
 	key(m, tea.KeyCtrlY)
-	if !m.compactConsent || m.turn != nil || len(p.inputs) != 1 {
+	if m.compactConsent != consentManualCompact || m.turn != nil || len(p.inputs) != 1 {
 		t.Fatal("envoi sans avertissement visible ni accord explicite")
 	}
 	key(m, tea.KeyEsc)
-	if m.compactConsent || m.turn != nil || m.conversation != before {
+	if m.compactConsent != noCompactConsent || m.turn != nil || m.conversation != before {
 		t.Fatal("contexte modifié malgré l’annulation")
 	}
 }

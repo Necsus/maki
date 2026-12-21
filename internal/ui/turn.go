@@ -81,6 +81,7 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 		return t.next
 	}
 	m.readConsent = nil
+	completedQuestion := false
 	var requests *agent.ToolRequests
 	if t.ctx.Err() != nil {
 		message := "Génération interrompue."
@@ -98,6 +99,7 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 		x.notice = m.styles.red.paint(message)
 	} else {
 		m.conversation = t.result
+		completedQuestion = !t.compact
 		if t.compact {
 			x.notice = m.styles.gray.paint(compactDone)
 		}
@@ -106,6 +108,15 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 	m.turn = nil
 	if m.quitting {
 		return tea.Quit
+	}
+	if completedQuestion && m.ctx.Err() == nil {
+		ready, notice := compactAfterTurn(m.autoCompact, m.agent, m.conversation)
+		if ready {
+			return m.startExchange(autoCompactStarted+" Échap pour interrompre.", true)
+		}
+		if notice != "" {
+			x.notice = m.styles.gray.paint(notice)
+		}
 	}
 	m.editor.Focus()
 	m.refresh()

@@ -41,7 +41,7 @@ func (out *terminalText) answer(ctx context.Context, a *agent.Agent, question st
 		return out.printf("%s\n", toolNotice(requests))
 	}
 	out.conversation = next
-	return nil
+	return out.maybeAutoCompact(ctx, a)
 }
 
 type answerWriter struct {

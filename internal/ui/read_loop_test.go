@@ -146,7 +146,7 @@ func TestCompactKeepsReadDestination(t *testing.T) {
 	before := m.conversation
 	original := tr.requests[1]
 	submitModelTest(m, "/compact")
-	if len(tr.requests) != 2 || !m.compactConsent || m.conversation != before {
+	if len(tr.requests) != 2 || m.compactConsent != consentManualCompact || m.conversation != before {
 		t.Fatal("requête ou modification avant confirmation")
 	}
 	key(m, tea.KeyCtrlY)
@@ -194,6 +194,40 @@ func TestCompactKeepsReadDestination(t *testing.T) {
 	m.applySelection(a)
 	if m.conversation.HasReadResult() || len(m.conversation.Messages) != 0 || !strings.Contains(m.current().question, "Contexte réinitialisé") {
 		t.Fatal("le résumé dérivé a survécu au changement de destinataire")
+	}
+}
+
+func TestAutoCompactAfterRead(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, final string
+		calls              int
+	}{
+		{"seuil atteint à la relance", readOneLine(), measuredAnswer(6144), 3},
+		{"première mesure seule au seuil", strings.Replace(readOneLine(), `"input_tokens":10`, `"input_tokens":6144`, 1), answeredRead, 2},
+		{"dernière mesure absente", strings.Replace(readOneLine(), `"input_tokens":10`, `"input_tokens":6144`, 1), partialUsage, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, tr := newReadLoop(t, tc.first, tc.final, compactStream)
+			tr.window = 8192
+			enableAutoCompact(t, m)
+			showReadConsent(t, m)
+			if len(tr.requests) != 1 || len(tr.lookups) != 0 || len(m.conversation.Messages) != 0 {
+				t.Fatal("le tour a été évalué ou poursuivi avant l’accord de lecture")
+			}
+			key(m, tea.KeyCtrlY)
+			drainReadTurn(m)
+			if len(tr.requests) != tc.calls || !slices.Equal(tr.lookups, []int{2}) {
+				t.Fatalf("%d inférences, mesures de fenêtre après %v", len(tr.requests), tr.lookups)
+			}
+			if tc.calls == 3 {
+				read, compact := tr.requests[1], tr.requests[2]
+				if len(compact.Input) != len(read.Input)+2 || !slices.Equal(compact.Input[:len(read.Input)], read.Input) ||
+					compact.Model != read.Model || !m.conversation.HasReadResult() || len(m.conversation.Messages) != 1 ||
+					compact.Input[len(read.Input)].Content != "La réponse finale." {
+					t.Fatalf("historique compacté ou destinataire incorrect : %+v", compact)
+				}
+			}
+		})
 	}
 }
 

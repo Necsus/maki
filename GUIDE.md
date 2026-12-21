@@ -91,6 +91,7 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | `/context` | Inspecter l’instruction de Maki, l’outil éventuellement proposé, les échanges du prochain envoi et les mesures du dernier tour réussi. |
 | `/clear` | Vider l’historique et effacer ses mesures, sans retirer l’instruction de Maki ni effacer l’affichage. |
 | `/compact` | Demander au modèle de remplacer les échanges en mémoire par un résumé, après confirmation. |
+| `/autocompact` | Activer le compactage automatique après confirmation, ou le désactiver. |
 | `/update` | Vérifier les mises à jour et proposer l’installation. |
 | `/quit` | Quitter Maki. |
 
@@ -152,6 +153,14 @@ Quand tu saisis une question au clavier, Maki envoie son instruction fixe dans `
 
 La confirmation transmet l’historique actif entier, y compris les résultats de `read` au seul destinataire déjà autorisé. Le résumé peut omettre ou déformer des informations, et le gain de place n’est pas garanti. Sans nouvel échange, Maki n’envoie rien. En cas d’échec, d’appel d’outil ou d’interruption (`Échap` en plein écran, `Ctrl+C` en mode texte pendant l’inférence), Maki garde le contexte et les mesures précédents sans relancer.
 
+### Activer le compactage automatique
+
+Au démarrage, le compactage automatique est désactivé. Tape `/autocompact`, vérifie le fournisseur et le modèle affichés, puis confirme avec `Ctrl+Y` en plein écran ou `oui` en mode texte. Cet accord autorise au plus un renvoi de l’historique actif entier par tour, y compris les résultats de `read` déjà autorisés pour ce destinataire. Il n’est pas mémorisé et prend fin quand tu retapes `/autocompact`, que tu fermes Maki ou que tu sélectionnes un autre destinataire. Une nouvelle connexion au même fournisseur et modèle demande aussi un nouvel accord. `/clear` laisse l’accord en place et `/compact` demande toujours sa propre confirmation.
+
+Après une réponse finale réussie, Maki tente le compactage si l’occupation estimée atteint **75 %** de la fenêtre avant arrondi, cache inclus, et qu’il reste au moins **1 024 tokens estimés** pour la consigne et le résumé. En dessous du seuil, il ne fait rien. Si l’occupation ou la fenêtre est inconnue, ou si la marge manque, il indique la raison et n’envoie rien. La marge n’est pas une limite de génération et ne garantit pas que la requête tiendra.
+
+Maki annonce le compactage après la réponse et ne tente pas de compacter le résumé lui-même. Interromps-le avec `Échap` en plein écran ou `Ctrl+C` en mode texte. En cas d’interruption ou d’échec, le tour qui vient de réussir reste dans `/context`, sans relance automatique.
+
 ### Autoriser une lecture d’essai
 
 `read` est disponible en plein écran sur macOS et Linux, hors `-debug`. Choisis Ollama et un modèle que le serveur déclare compatible avec `tools` et ne signale pas comme distant. Avec oMLX, OpenAI, Windows ou en mode texte, Maki ne propose pas l’outil. Ollama doit aussi prendre en charge les [appels de fonction dans Responses](https://docs.ollama.com/api/openai-responses). La capacité `tools` ne garantit pas que le modèle choisira de s’en servir. Maki se fie aux métadonnées du serveur ; pour garder l’inférence sur ta machine, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
@@ -179,7 +188,7 @@ Maki ne cumule ni les inférences ni les tours pour l’occupation et ne soustra
 
 Après chaque réponse interactive réussie, Maki lit la fenêtre du modèle chargé dans [`GET /api/ps`](https://docs.ollama.com/api/ps) pour Ollama (`context_length`) ou [`GET /v1/models`](https://github.com/jundot/omlx/blob/main/omlx/server.py) pour oMLX (`max_model_len`). Cette lecture ne relance pas le modèle. Si elle échoue ou dépasse 500 ms, la réponse reste acquise. Pour [OpenAI avec ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), Maki laisse la fenêtre inconnue sans appel supplémentaire.
 
-Maki ne sauvegarde pas la conversation sur disque et ne résume rien automatiquement. `/compact` doit pouvoir envoyer le contexte entier au modèle : si la requête est déjà trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
+Maki ne sauvegarde pas la conversation sur disque. Le compactage doit pouvoir envoyer le contexte entier au modèle : si la requête est déjà trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
 
 ### Comparer le préfixe lors d’une lecture
 
@@ -203,7 +212,7 @@ Exemple avec PowerShell :
 "Combien font 2 + 2 ?", "Combien font 3 + 3 ?" | go run ./cmd/maki -model qwen3:4b
 ```
 
-Avec une entrée redirigée, chaque question est indépendante et part sans instruction de Maki. `/context`, `/clear` et `/compact` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
+Avec une entrée redirigée, chaque question est indépendante et part sans instruction de Maki. `/context`, `/clear`, `/compact` et `/autocompact` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
 
 En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute pas de couleurs aux sorties redirigées ni lorsque `NO_COLOR` est défini. En plein écran, sans couleur, les questions sont plus en retrait que les réponses.
 

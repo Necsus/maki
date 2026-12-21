@@ -136,9 +136,15 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 			}
 			continue
 		}
+		if output.conversation != nil && text == "/autocompact" {
+			if err := output.toggleAutoCompact(input, a); err != nil {
+				return err
+			}
+			continue
+		}
 		compact := output.conversation != nil && text == "/compact"
 		if compact {
-			confirmed, err := output.confirmCompact(input)
+			confirmed, err := output.confirmCompact(input, consentManualCompact)
 			if err != nil {
 				return err
 			}
@@ -195,6 +201,7 @@ type terminalText struct {
 	restore      func() error
 	conversation *agent.Conversation
 	session      SessionInfo
+	autoCompact  *agent.Agent
 }
 
 func newTerminalText(file *os.File, color string) *terminalText {

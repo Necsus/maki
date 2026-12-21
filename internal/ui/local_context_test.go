@@ -20,6 +20,7 @@ type localTransport struct {
 	lookups  []int
 	show     string
 	checks   int
+	window   int // Si renseignée, fenêtre constante dès le premier tour.
 	streams  []string
 }
 
@@ -47,13 +48,17 @@ func (tr *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		if _, ok := r.Context().Deadline(); !ok {
 			return nil, fmt.Errorf("lecture de fenêtre sans délai")
 		}
-		if len(tr.requests) == 1 {
-			return nil, fmt.Errorf("fenêtre indisponible")
+		window := tr.window
+		if window == 0 {
+			if len(tr.requests) == 1 {
+				return nil, fmt.Errorf("fenêtre indisponible")
+			}
+			window = 32768
 		}
 		if r.URL.Path == "/api/ps" {
-			body = `{"models":[{"name":"other","context_length":512},{"name":"test:latest","context_length":32768}]}`
+			body = fmt.Sprintf(`{"models":[{"name":"other","context_length":512},{"name":"test:latest","context_length":%d}]}`, window)
 		} else {
-			body = `{"data":[{"id":"other","max_model_len":512},{"id":"test","max_model_len":32768}]}`
+			body = fmt.Sprintf(`{"data":[{"id":"other","max_model_len":512},{"id":"test","max_model_len":%d}]}`, window)
 		}
 	case "POST /v1/responses":
 		var req responses.Request

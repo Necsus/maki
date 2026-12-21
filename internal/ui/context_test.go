@@ -232,7 +232,7 @@ func TestCommandColors(t *testing.T) {
 func TestIndependentText(t *testing.T) {
 	a, p := contextAgent(t)
 	out := &terminalText{file: io.Discard, conversation: initialContext(false)}
-	questions := []string{"Q1", "Q2", "/context", "/clear", "/compact", "/provider", "/model"}
+	questions := []string{"Q1", "Q2", "/context", "/clear", "/compact", "/autocompact", "/provider", "/model"}
 	if err := out.runText(t.Context(), a, strings.NewReader(strings.Join(questions, "\n")), false); err != nil {
 		t.Fatal(err)
 	}
