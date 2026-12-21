@@ -50,8 +50,10 @@ type Conversation struct {
 	UsageBeforeRead *Usage // Première inférence si le tour a été relancé après lecture.
 	Estimate        *Estimate
 	readFrom        *Agent
+	hasSummary      bool // Le premier message est le résumé généré.
 }
 
+// HasReadResult inclut un résumé dérivé d’un extrait.
 func (c *Conversation) HasReadResult() bool { return c.readFrom != nil }
 
 type windowProvider interface {
@@ -114,16 +116,12 @@ func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question
 	var answer strings.Builder
 	var readFrom *Agent
 	if current != nil {
-		prompt.Instructions = SystemInstructions
-		if confirm != nil {
-			prompt.ReadTool = a.ReadTool()
+		var err error
+		prompt, err = a.historyPrompt(current, confirm != nil)
+		if err != nil {
+			return nil, err
 		}
 		readFrom = current.readFrom
-		if readFrom != nil && (readFrom != a || prompt.ReadTool == "") {
-			return nil, errors.New("contexte avec extrait : réinitialisez-le avant de changer de destinataire ou de mode")
-		}
-		prompt.Messages = make([]Message, len(current.Messages), len(current.Messages)+2)
-		copy(prompt.Messages, current.Messages)
 		out = io.MultiWriter(out, &answer)
 	}
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
@@ -165,5 +163,19 @@ func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question
 		UsageBeforeRead: beforeRead,
 		Estimate:        estimate,
 		readFrom:        readFrom,
+		hasSummary:      current.hasSummary,
 	}, nil
+}
+
+func (a *Agent) historyPrompt(current *Conversation, offerRead bool) (Prompt, error) {
+	prompt := Prompt{Instructions: SystemInstructions}
+	if offerRead {
+		prompt.ReadTool = a.ReadTool()
+	}
+	if current.readFrom != nil && (current.readFrom != a || prompt.ReadTool == "") {
+		return Prompt{}, errors.New("contexte avec données de lecture : réinitialisez-le avant de changer de destinataire ou de mode")
+	}
+	prompt.Messages = make([]Message, len(current.Messages), len(current.Messages)+2)
+	copy(prompt.Messages, current.Messages)
+	return prompt, nil
 }

@@ -203,22 +203,15 @@ func (m *tui) applySelection(a *agent.Agent) {
 	m.model = statusText(m.session.Provider + " · " + m.session.Model)
 	m.selection = nil
 	if resetRead {
-		m.addSelectionNotice("Contexte réinitialisé : il contenait un extrait réservé au destinataire précédent.")
+		m.addLocalNotice("Contexte réinitialisé : il contenait des données de lecture réservées au destinataire précédent.")
 	} else if changedProvider {
-		m.addSelectionNotice("Fournisseur changé : " + m.session.providerLabel() + ". Contexte conservé.")
+		m.addLocalNotice("Fournisseur changé : " + m.session.providerLabel() + ". Contexte conservé.")
 	} else {
 		m.reflow()
 	}
 	if s.step != restoreModel && m.saveChoice != nil && m.saveChoice(modelChoice{s.provider, s.chosen}) != nil {
-		m.addSelectionNotice("Le choix du fournisseur et du modèle n’a pas été mémorisé.")
+		m.addLocalNotice("Le choix du fournisseur et du modèle n’a pas été mémorisé.")
 	}
-}
-
-func (m *tui) addSelectionNotice(text string) {
-	m.inspection = ""
-	m.exchanges = append(m.exchanges, &exchange{local: true, question: text})
-	m.reflow()
-	m.viewport.GotoBottom()
 }
 
 func (m *tui) leaveSelection() tea.Cmd {

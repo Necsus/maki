@@ -90,6 +90,7 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | `/model` | Changer de modèle chez le fournisseur actif. |
 | `/context` | Inspecter l’instruction de Maki, l’outil éventuellement proposé, les échanges du prochain envoi et les mesures du dernier tour réussi. |
 | `/clear` | Vider l’historique et effacer ses mesures, sans retirer l’instruction de Maki ni effacer l’affichage. |
+| `/compact` | Demander au modèle de remplacer les échanges en mémoire par un résumé, après confirmation. |
 | `/update` | Vérifier les mises à jour et proposer l’installation. |
 | `/quit` | Quitter Maki. |
 
@@ -111,7 +112,7 @@ Une installation vérifie la signature du manifeste, l’archive et le démarrag
 
 ### Changer de modèle ou de fournisseur
 
-**Si le contexte contient un extrait lu par `read`, le changement de fournisseur ou de modèle le réinitialise entièrement**, réponse dérivée comprise. Sinon, le changement conserve le contexte et les compteurs. L’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas transmettre les échanges précédents, notamment en passant d’un modèle local à OpenAI.
+**Si le contexte contient un extrait lu par `read` ou un résumé qui en dérive, le changement de fournisseur ou de modèle le réinitialise entièrement**, réponse dérivée comprise. Sinon, le changement conserve le contexte et les compteurs. L’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas transmettre les échanges précédents, notamment en passant d’un modèle local à OpenAI.
 
 Dans le catalogue, tape du texte pour filtrer les modèles sans nouvelle requête. Utilise les flèches et `Entrée` pour choisir, ou `Échap` pour annuler. Maki surligne le modèle actif s’il figure dans le catalogue du fournisseur actif, sinon le premier modèle. Pour actualiser la liste de `/model` sans changer de session, repasse par `/provider` et sélectionne à nouveau le couple actif.
 
@@ -140,9 +141,16 @@ Dans iTerm2, tu peux aussi associer `Maj+Espace` à `Send Hex Code` avec la vale
 
 ## Contexte et cache
 
-Quand tu saisis une question au clavier, Maki envoie son instruction fixe dans `instructions`. Dans `input`, il envoie **tous les échanges réussis de la session** depuis le lancement ou le dernier `/clear`, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
+Quand tu saisis une question au clavier, Maki envoie son instruction fixe dans `instructions`. Dans `input`, il envoie le résumé s’il y en a un, les échanges réussis qui ne sont pas résumés, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
 
 `/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, fais défiler le détail de `/context` et reviens avec `Échap`. Après `/clear`, la mention `Contexte réinitialisé.` sépare les échanges. Cette commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
+
+### Résumer les échanges à la demande
+
+1. Ouvre `/context` pour voir ce qui sera envoyé. Saisis `/compact`, vérifie le destinataire, puis confirme avec `Ctrl+Y` en plein écran ou `oui` en mode texte. Annule avec `Échap` en plein écran ou `Entrée` sans texte en mode texte.
+2. Après un succès, rouvre `/context`. Le résumé apparaît comme un message de l’assistant, sans l’autorité d’une instruction. L’occupation est indisponible jusqu’à un tour mesuré avec le nouveau contexte. Les anciens échanges restent à l’écran, mais ne sont plus renvoyés. `/clear` retire aussi le résumé.
+
+La confirmation transmet l’historique actif entier, y compris les résultats de `read` au seul destinataire déjà autorisé. Le résumé peut omettre ou déformer des informations, et le gain de place n’est pas garanti. Sans nouvel échange, Maki n’envoie rien. En cas d’échec, d’appel d’outil ou d’interruption (`Échap` en plein écran, `Ctrl+C` en mode texte pendant l’inférence), Maki garde le contexte et les mesures précédents sans relancer.
 
 ### Autoriser une lecture d’essai
 
@@ -171,7 +179,7 @@ Maki ne cumule ni les inférences ni les tours pour l’occupation et ne soustra
 
 Après chaque réponse interactive réussie, Maki lit la fenêtre du modèle chargé dans [`GET /api/ps`](https://docs.ollama.com/api/ps) pour Ollama (`context_length`) ou [`GET /v1/models`](https://github.com/jundot/omlx/blob/main/omlx/server.py) pour oMLX (`max_model_len`). Cette lecture ne relance pas le modèle. Si elle échoue ou dépasse 500 ms, la réponse reste acquise. Pour [OpenAI avec ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), Maki laisse la fenêtre inconnue sans appel supplémentaire.
 
-Maki ne sauvegarde pas la conversation sur disque. Le volume renvoyé augmente à chaque tour, sans résumé ni suppression automatique. Si le modèle refuse une requête trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
+Maki ne sauvegarde pas la conversation sur disque et ne résume rien automatiquement. `/compact` doit pouvoir envoyer le contexte entier au modèle : si la requête est déjà trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
 
 ### Comparer le préfixe lors d’une lecture
 
@@ -195,7 +203,7 @@ Exemple avec PowerShell :
 "Combien font 2 + 2 ?", "Combien font 3 + 3 ?" | go run ./cmd/maki -model qwen3:4b
 ```
 
-Avec une entrée redirigée, chaque question est indépendante et part sans instruction de Maki. `/context` et `/clear` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
+Avec une entrée redirigée, chaque question est indépendante et part sans instruction de Maki. `/context`, `/clear` et `/compact` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
 
 En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute pas de couleurs aux sorties redirigées ni lorsque `NO_COLOR` est défini. En plein écran, sans couleur, les questions sont plus en retrait que les réponses.
 

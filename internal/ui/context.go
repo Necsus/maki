@@ -33,16 +33,7 @@ func contextCommand(c *agent.Conversation, text, readTool string) string {
 			return instructions + "\n\nAucun échange en mémoire."
 		}
 		var b strings.Builder
-		b.WriteString("Dernier tour réussi (tokens)\n")
-		if c.UsageBeforeRead != nil {
-			b.WriteString("Inférence 1 (demande de lecture)\n")
-			writeUsage(&b, *c.UsageBeforeRead)
-			b.WriteString("\nInférence 2 (après lecture)\n")
-		} else {
-			b.WriteString("Inférence 1\n")
-		}
-		writeUsage(&b, c.Usage)
-		b.WriteString(estimateDetails(c.Estimate))
+		writeContextUsage(&b, c)
 		b.WriteString("\n\n")
 		b.WriteString(instructions)
 		b.WriteString("\n\nÉchanges avant la prochaine question :")
@@ -64,6 +55,23 @@ func contextCommand(c *agent.Conversation, text, readTool string) string {
 	default:
 		return ""
 	}
+}
+
+func writeContextUsage(b *strings.Builder, c *agent.Conversation) {
+	if !c.CanCompact() {
+		b.WriteString("Contexte estimé : — (en attente d’un tour sur le contexte résumé)")
+		return
+	}
+	b.WriteString("Dernier tour réussi (tokens)\n")
+	if c.UsageBeforeRead != nil {
+		b.WriteString("Inférence 1 (demande de lecture)\n")
+		writeUsage(b, *c.UsageBeforeRead)
+		b.WriteString("\nInférence 2 (après lecture)\n")
+	} else {
+		b.WriteString("Inférence 1\n")
+	}
+	writeUsage(b, c.Usage)
+	b.WriteString(estimateDetails(c.Estimate))
 }
 
 func writeUsage(b *strings.Builder, u agent.Usage) {

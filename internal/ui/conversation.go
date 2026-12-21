@@ -15,6 +15,13 @@ type exchange struct {
 	notice   string
 }
 
+func (m *tui) addLocalNotice(text string) {
+	m.inspection = ""
+	m.exchanges = append(m.exchanges, &exchange{local: true, question: text})
+	m.reflow()
+	m.viewport.GotoBottom()
+}
+
 func (m *tui) current() *exchange {
 	return m.exchanges[len(m.exchanges)-1]
 }

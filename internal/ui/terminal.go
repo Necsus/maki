@@ -93,6 +93,7 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 		return runTUI(ctx, a, session, output.color != "", actions)
 	}
 	output.conversation = initialContext(interactive)
+	output.session = session
 	return output.runText(ctx, a, os.Stdin, buffered)
 }
 
@@ -135,11 +136,25 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 			}
 			continue
 		}
-		if output.conversation != nil {
+		compact := output.conversation != nil && text == "/compact"
+		if compact {
+			confirmed, err := output.confirmCompact(input)
+			if err != nil {
+				return err
+			}
+			if !confirmed {
+				continue
+			}
+		} else if output.conversation != nil {
 			text = input.Text()
 		}
 		turn, stop := signal.NotifyContext(ctx, os.Interrupt)
-		err := output.answer(turn, a, text, buffered)
+		var err error
+		if compact {
+			err = output.compact(turn, a)
+		} else {
+			err = output.answer(turn, a, text, buffered)
+		}
 		stop()
 		if err != nil {
 			if output.conversation == nil || ctx.Err() != nil {
@@ -179,6 +194,7 @@ type terminalText struct {
 	interactive  bool
 	restore      func() error
 	conversation *agent.Conversation
+	session      SessionInfo
 }
 
 func newTerminalText(file *os.File, color string) *terminalText {

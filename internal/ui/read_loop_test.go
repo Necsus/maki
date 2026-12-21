@@ -138,6 +138,65 @@ func checkReadInspection(t *testing.T, m *tui, parts ...string) {
 	}
 }
 
+func TestCompactKeepsReadDestination(t *testing.T) {
+	m, tr := newReadLoop(t, readOneLine(), answeredRead, compactStream, answeredRead)
+	showReadConsent(t, m)
+	key(m, tea.KeyCtrlY)
+	drainReadTurn(m)
+	before := m.conversation
+	original := tr.requests[1]
+	submitModelTest(m, "/compact")
+	if len(tr.requests) != 2 || !m.compactConsent || m.conversation != before {
+		t.Fatal("requête ou modification avant confirmation")
+	}
+	key(m, tea.KeyCtrlY)
+	finishCompact(t, m)
+	if len(tr.requests) != 3 || !slices.Equal(tr.lookups, []int{2}) {
+		t.Fatalf("inférences : %d, fenêtres : %v", len(tr.requests), tr.lookups)
+	}
+	request := tr.requests[2]
+	if request.Model != original.Model || request.Instructions != original.Instructions || len(request.Tools) != 1 || string(request.Tools[0]) != string(original.Tools[0]) ||
+		len(request.Input) != len(before.Messages)+1 || !slices.Equal(request.Input[:len(before.Messages)], before.Messages) ||
+		request.Input[len(before.Messages)].Role != "user" || !strings.Contains(request.Input[len(before.Messages)].Content, "sans appeler d’outil") {
+		t.Fatalf("préfixe, paire appel/résultat ou consigne : %+v", request)
+	}
+	compact := m.conversation
+	if !compact.HasReadResult() || compact.UsageBeforeRead != nil || compact.Estimate != nil || !strings.HasSuffix(m.footer(), emptyStats) ||
+		!strings.Contains(transcript(m), "Lis la ligne 2.") || !strings.Contains(transcript(m), "La réponse finale.") {
+		t.Fatalf("contexte, compteurs ou affichage : %+v / %s / %s", compact, m.footer(), transcript(m))
+	}
+	checkReadInspection(t, m, "Contexte estimé : —", "Outil proposé au prochain envoi", "Résumé généré par Maki (/compact) :\nRésumé de l’essai.")
+	if strings.Contains(m.inspection, "extrait autorisé") || strings.Contains(m.inspection, "Lis la ligne 2.") || strings.Contains(m.inspection, "Entrée :") {
+		t.Fatalf("ancien contexte ou mesures de la demande de résumé : %s", m.inspection)
+	}
+	if _, err := m.agent.Ask(t.Context(), compact, "Autre mode", io.Discard); err == nil {
+		t.Fatal("résumé dérivé d’une lecture accepté dans un mode sans read")
+	}
+	finishModelTurn(t, m, "Suite ?")
+	if len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{2, 4}) || !strings.Contains(m.footer(), "Contexte ≈22") {
+		t.Fatalf("inférences : %d, fenêtres : %v, compteurs : %s", len(tr.requests), tr.lookups, m.footer())
+	}
+	next := tr.requests[3]
+	if len(next.Input) != 2 || next.Input[0] != compact.Messages[0] ||
+		next.Input[0].Role != "assistant" || next.Input[1] != (agent.Message{Role: "user", Content: "Suite ?"}) ||
+		next.Instructions != original.Instructions || len(next.Tools) != 1 || string(next.Tools[0]) != string(original.Tools[0]) || !m.conversation.CanCompact() {
+		t.Fatalf("requête suivante : %+v", next)
+	}
+	b := &modelBackend{}
+	a, err := agent.New(t.Context(), b, "autre")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Compact(t.Context(), m.conversation, true); err == nil || len(b.requests) != 0 {
+		t.Fatal("compactage transmis à un autre destinataire")
+	}
+	m.selection = &selection{provider: "omlx", chosen: "autre"}
+	m.applySelection(a)
+	if m.conversation.HasReadResult() || len(m.conversation.Messages) != 0 || !strings.Contains(m.current().question, "Contexte réinitialisé") {
+		t.Fatal("le résumé dérivé a survécu au changement de destinataire")
+	}
+}
+
 func TestReadLoopClear(t *testing.T) {
 	m, tr := newReadLoop(t, readOneLine(), answeredRead)
 	showReadConsent(t, m)

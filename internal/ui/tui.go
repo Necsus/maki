@@ -59,22 +59,23 @@ type tui struct {
 	width    int
 	height   int
 
-	conversation *agent.Conversation
-	inspection   string
-	exchanges    []*exchange
-	history      string // rendu jusqu’à la dernière question incluse
-	turn         *turn
-	readConsent  *readConsent
-	frame        int
-	quitting     bool
-	actions      ProviderActions
-	openAI       openAIAccess
-	catalog      *modelCatalog // catalogue du fournisseur actif, jamais celui d’un changement en attente
-	selection    *selection
-	lastChoice   modelChoice
-	saveChoice   func(modelChoice) error
-	commands     commandMenu
-	updates      updatePanel
+	conversation   *agent.Conversation
+	inspection     string
+	exchanges      []*exchange
+	history        string // rendu jusqu’à la dernière question incluse
+	turn           *turn
+	readConsent    *readConsent
+	compactConsent bool
+	frame          int
+	quitting       bool
+	actions        ProviderActions
+	openAI         openAIAccess
+	catalog        *modelCatalog // catalogue du fournisseur actif, jamais celui d’un changement en attente
+	selection      *selection
+	lastChoice     modelChoice
+	saveChoice     func(modelChoice) error
+	commands       commandMenu
+	updates        updatePanel
 }
 
 func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool) *tui {
@@ -239,6 +240,9 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.readConsentKey(msg)
 			return m, nil
 		}
+		if m.compactConsent && msg.Type != tea.KeyCtrlC {
+			return m, m.compactConsentKey(msg)
+		}
 		if m.updates.open {
 			return m, m.updateKey(msg.Type)
 		}
@@ -319,6 +323,9 @@ func (m *tui) submit() tea.Cmd {
 		m.editor.Reset()
 		m.layout(false)
 		return m.chooseProvider()
+	case "/compact":
+		m.requestCompact()
+		return nil
 	case "/model":
 		m.editor.Reset()
 		m.layout(false)
@@ -334,28 +341,30 @@ func (m *tui) submit() tea.Cmd {
 		return nil
 	}
 	m.editor.Reset()
+	if text == "" {
+		return m.startExchange(question, false)
+	}
+	m.layout(false)
+	if strings.TrimSpace(question) == "/clear" {
+		m.addLocalNotice(text)
+	} else {
+		m.inspection = "Contexte · Échap pour revenir\n\n" + text
+		m.reflow()
+		m.viewport.GotoTop()
+	}
+	return nil
+}
+
+func (m *tui) startExchange(question string, compact bool) tea.Cmd {
 	wasInspecting := m.inspection != ""
 	m.inspection = ""
-	if text != "" {
-		m.layout(false)
-		if strings.TrimSpace(question) == "/clear" {
-			m.exchanges = append(m.exchanges, &exchange{question: text, local: true})
-			m.reflow()
-			m.viewport.GotoBottom()
-		} else {
-			m.inspection = "Contexte · Échap pour revenir\n\n" + text
-			m.reflow()
-			m.viewport.GotoTop()
-		}
-		return nil
-	}
 	m.editor.Blur()
 	m.layout(false)
-	m.exchanges = append(m.exchanges, &exchange{question: terminalSafe(question)})
+	m.exchanges = append(m.exchanges, &exchange{question: terminalSafe(question), local: compact})
 	m.frame = 0
-	m.turn = startTurn(m.ctx, m.agent, m.conversation, question)
+	m.turn = startTurn(m.ctx, m.agent, m.conversation, question, compact)
 	m.reflow()
-	if wasInspecting || len(m.exchanges) == 1 {
+	if compact || wasInspecting || len(m.exchanges) == 1 {
 		m.viewport.GotoBottom()
 	}
 	return tea.Batch(tick(m.turn), m.turn.next)
@@ -420,6 +429,10 @@ func (m *tui) View() string {
 	}
 	if m.readConsent != nil {
 		view, _ := m.readConsentView()
+		return view
+	}
+	if m.compactConsent {
+		view, _ := m.compactConsentView()
 		return view
 	}
 	editor := m.editor.View()

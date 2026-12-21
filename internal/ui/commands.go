@@ -15,6 +15,7 @@ var localCommands = [...]localCommand{
 	{"/model", "Choose a model"},
 	{"/context", "Inspect conversation context"},
 	{"/clear", "Reset conversation context"},
+	{"/compact", "Summarize conversation context"},
 	{"/update", "Check for updates"},
 	{"/quit", "Exit Maki"},
 }

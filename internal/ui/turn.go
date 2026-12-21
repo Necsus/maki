@@ -17,16 +17,21 @@ type turn struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 	fragments chan fragmentMsg
+	compact   bool
 	// Le résultat n’est lu qu’après fermeture du canal.
 	result *agent.Conversation
 	err    error
 }
 
-func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string) *turn {
+func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string, compact bool) *turn {
 	ctx, cancel := context.WithCancel(ctx)
-	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan fragmentMsg)}
+	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan fragmentMsg), compact: compact}
 	go func() {
-		t.result, t.err = a.AskWithRead(ctx, current, question, t, t.confirmRead)
+		if compact {
+			t.result, t.err = a.Compact(ctx, current, true)
+		} else {
+			t.result, t.err = a.AskWithRead(ctx, current, question, t, t.confirmRead)
+		}
 		close(t.fragments)
 	}()
 	return t
@@ -78,8 +83,12 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 	m.readConsent = nil
 	var requests *agent.ToolRequests
 	if t.ctx.Err() != nil {
-		x.notice = m.styles.gray.paint("Génération interrompue.")
-	} else if errors.As(t.err, &requests) {
+		message := "Génération interrompue."
+		if t.compact {
+			message = "Compactage interrompu."
+		}
+		x.notice = m.styles.gray.paint(message)
+	} else if !t.compact && errors.As(t.err, &requests) {
 		x.notice = m.styles.gray.paint(toolNotice(requests))
 	} else if t.err != nil {
 		message := terminalSafe(t.err.Error())
@@ -89,6 +98,9 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 		x.notice = m.styles.red.paint(message)
 	} else {
 		m.conversation = t.result
+		if t.compact {
+			x.notice = m.styles.gray.paint(compactDone)
+		}
 	}
 	t.cancel()
 	m.turn = nil
