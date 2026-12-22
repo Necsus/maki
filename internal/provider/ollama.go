@@ -123,15 +123,11 @@ func (o ollama) Chat(ctx context.Context, model string, prompt agent.Prompt, out
 	think := false
 	request.Think = &think
 	api := o.api
-	hasRead := prompt.HasReadResult()
-	if api.trace != nil && (hasRead || prompt.ReadTool != "") {
-		return agent.Usage{}, errors.New("Ollama : outil read indisponible en mode debug")
-	}
-	if hasRead || prompt.ReadTool != "" {
-		// Garder le même destinataire et ne jamais suivre un 307/308 avec un extrait.
-		client := *api.client
-		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-		api.client = &client
+	if prompt.HasReadData() || prompt.ReadTool != "" {
+		if api.trace != nil {
+			return agent.Usage{}, errors.New("Ollama : outil read indisponible en mode debug")
+		}
+		api = api.withoutRedirect()
 	}
 	response, err := api.request(ctx, http.MethodPost, "/v1/responses", request)
 	if err != nil {

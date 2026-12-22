@@ -85,8 +85,8 @@ func TestRememberInteractiveChoices(t *testing.T) {
 	key(m, tea.KeyDown)
 	finishSelection(t, m, key(m, tea.KeyEnter))
 	key(m, tea.KeyDown)
-	finishSelection(t, m, key(m, tea.KeyEnter))
-	if len(b.requests) != 0 {
+	pickModel(t, m)
+	if len(b.requests) != 0 || len(b.checked) != 0 {
 		t.Fatal("génération avant la première question")
 	}
 	t.Chdir(t.TempDir())
@@ -94,13 +94,13 @@ func TestRememberInteractiveChoices(t *testing.T) {
 	finishModelTurn(t, m, "Q1")
 	submitModelTest(m, "/model")
 	key(m, tea.KeyDown)
-	finishSelection(t, m, key(m, tea.KeyEnter))
+	pickModel(t, m)
 	m = restart("ollama", "third")
 	submitModelTest(m, "/provider")
 	key(m, tea.KeyDown)
 	finishSelection(t, m, key(m, tea.KeyEnter))
 	key(m, tea.KeyDown)
-	finishSelection(t, m, key(m, tea.KeyEnter))
+	pickModel(t, m)
 	restart("omlx", "second")
 }
 
@@ -258,8 +258,8 @@ func TestChoiceFileUnavailable(t *testing.T) {
 	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
 	m.useChoiceFile()
 	finishSelection(t, m, m.Init())
-	finishSelection(t, m, key(m, tea.KeyEnter))
-	if m.agent == nil || !strings.Contains(m.View(), "n’a pas été mémorisé") {
+	pickModel(t, m)
+	if !strings.Contains(m.View(), "n’a pas été mémorisé") {
 		t.Fatal(m.View())
 	}
 	entries, err := os.ReadDir(filepath.Dir(path))

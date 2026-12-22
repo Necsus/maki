@@ -223,7 +223,7 @@ func (p *Provider) CheckModel(ctx context.Context, model string) error {
 		return err
 	}
 	if len(routes) == 0 {
-		return errors.New("aucun modèle de conversation GitHub Copilot compatible et accessible pour ce compte")
+		return fmt.Errorf("%w : aucun modèle de conversation GitHub Copilot compatible et accessible pour ce compte", agent.ErrModelUnavailable)
 	}
 	for _, route := range routes {
 		if route.id == model {
@@ -237,7 +237,7 @@ func (p *Provider) CheckModel(ctx context.Context, model string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("modèle %q indisponible sur GitHub Copilot ; modèles accessibles : %s", model, strings.Join(modelIDs(routes), ", "))
+	return fmt.Errorf("%w sur GitHub Copilot : %q ; modèles accessibles : %s", agent.ErrModelUnavailable, model, strings.Join(modelIDs(routes), ", "))
 }
 
 func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {

@@ -44,7 +44,10 @@ func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		return cmd.Run()
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return m.startupErr
 }
 
 type tui struct {
@@ -59,24 +62,27 @@ type tui struct {
 	width    int
 	height   int
 
-	conversation   *agent.Conversation
-	inspection     string
-	exchanges      []*exchange
-	history        string // rendu jusqu’à la dernière question incluse
-	turn           *turn
-	readConsent    *readConsent
-	compactConsent compactConsent
-	autoCompact    *agent.Agent // Accord en mémoire pour cette instance du destinataire.
-	frame          int
-	quitting       bool
-	actions        ProviderActions
-	openAI         openAIAccess
-	catalog        *modelCatalog // catalogue du fournisseur actif, jamais celui d’un changement en attente
-	selection      *selection
-	lastChoice     modelChoice
-	saveChoice     func(modelChoice) error
-	commands       commandMenu
-	updates        updatePanel
+	conversation     *agent.Conversation
+	inspection       string
+	exchanges        []*exchange
+	history          string // rendu jusqu’à la dernière question incluse
+	turn             *turn
+	readConsent      *readConsent
+	compactConsent   compactConsent
+	autoCompact      *agent.Agent // Accord en mémoire pour cette instance du destinataire.
+	frame            int
+	quitting         bool
+	actions          ProviderActions
+	openAI           openAIAccess
+	copilotVerified  bool
+	copilotSignedOut bool // Reste bloqué tant qu’un modèle n’a pas été validé après déconnexion.
+	startupErr       error
+	catalog          *modelCatalog // catalogue du fournisseur actif, jamais celui d’un changement en attente
+	selection        *selection
+	lastChoice       modelChoice
+	saveChoice       func(modelChoice) error
+	commands         commandMenu
+	updates          updatePanel
 }
 
 func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool) *tui {
@@ -86,7 +92,7 @@ func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	}
 	m.updates.client = update.New()
 	m.conversation = initialContext(true)
-	m.model = statusText(session.Provider + " · " + session.Model)
+	m.model = session.modelLabel()
 	m.dir = launchDir()
 	m.viewport = viewport.New(0, 0)
 	m.editor = textarea.New()
@@ -198,7 +204,10 @@ func (m *tui) initSelection() tea.Cmd {
 		return nil
 	}
 	if m.session.Provider != "" {
-		return m.chooseModel(m.session.Provider)
+		if m.session.Model != "" {
+			return m.openDirectModel()
+		}
+		return m.chooseModel(m.session.Provider, true)
 	}
 	if m.lastChoice.Provider != "" && m.actions.WithoutLogin != nil {
 		m.selection = &selection{step: restoreModel, provider: m.lastChoice.Provider}
@@ -232,6 +241,11 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case localProbeResult:
 		if m.selection == msg.menu && !m.quitting {
 			msg.menu.available[msg.provider] = msg.available
+		}
+		return m, nil
+	case deviceNotice:
+		if m.selection != nil && m.selection.task == msg.task && !m.quitting {
+			m.selection.deviceNotice = msg.text
 		}
 		return m, nil
 	case selectionResult:
@@ -333,14 +347,14 @@ func (m *tui) submit() tea.Cmd {
 	case "/model":
 		m.editor.Reset()
 		m.layout(false)
-		if m.openAIRequiresLogin() {
+		if m.requiresLogin() {
 			m.showLoginNotice()
 			return nil
 		}
-		return m.chooseModel(m.session.Provider)
+		return m.chooseModel(m.session.Provider, false)
 	}
 	text := contextCommand(m.conversation, question, m.agent.ReadTool())
-	if text == "" && m.openAIRequiresLogin() {
+	if text == "" && m.requiresLogin() {
 		m.showLoginNotice()
 		return nil
 	}
@@ -352,7 +366,11 @@ func (m *tui) submit() tea.Cmd {
 	if strings.TrimSpace(question) == "/clear" {
 		m.addLocalNotice(text)
 	} else {
-		m.inspection = "Contexte · Échap pour revenir\n\n" + text
+		m.inspection = "Contexte · Échap pour revenir\n\n"
+		if m.agent.NeedsModelCheck() {
+			m.inspection += "Le modèle et ses capacités seront vérifiés au prochain envoi.\n\n"
+		}
+		m.inspection += text
 		m.reflow()
 		m.viewport.GotoTop()
 	}

@@ -72,8 +72,8 @@ func TestOpenAIAvailabilityRequiresExplicitAccess(t *testing.T) {
 	}
 	submitModelTest(m, "/provider")
 	key(m, tea.KeyUp)
-	if connections != 0 || strings.Contains(m.selectionView(), "OpenAI ✓") {
-		t.Fatal("opening or navigating the provider menu should not contact OpenAI")
+	if view := m.selectionView(); connections != 0 || strings.Contains(view, "OpenAI ✓") || !strings.Contains(view, "Enter Check access") {
+		t.Fatalf("expected an access hint without contacting OpenAI: %q", view)
 	}
 	cmd := key(m, tea.KeyEnter)
 	if cmd == nil || m.selection.step != selectModel || !strings.Contains(m.selectionView(), "Loading models") {
@@ -89,10 +89,10 @@ func TestOpenAIAvailabilityRequiresExplicitAccess(t *testing.T) {
 	finishSelection(t, m, key(m, tea.KeyEnter))
 	key(m, tea.KeyEsc) // Do not change the active provider.
 	submitModelTest(m, "/provider")
-	if connections != 1 || !strings.Contains(m.selectionView(), "OpenAI ✓") || m.session.Provider != "ollama" || len(remote.requests) != 0 {
-		t.Fatal("expected verified access without a provider change or generation")
-	}
 	key(m, tea.KeyUp)
+	if view := m.selectionView(); connections != 1 || !strings.Contains(view, "OpenAI ✓") || !strings.Contains(view, "Enter Select") || m.session.Provider != "ollama" || len(remote.requests) != 0 {
+		t.Fatalf("expected verified access without a provider change or generation: %q", view)
+	}
 	finishSelection(t, m, key(m, tea.KeyEnter))
 	if view := m.selectionView(); m.selection.step != selectModel || !strings.Contains(view, "❯ remote model") || strings.Contains(view, "Profile:") {
 		t.Fatalf("verified OpenAI should open the model catalogue directly: %q", view)
@@ -173,7 +173,7 @@ func TestChatGPTLogoutRequiresConfirmationAndPreservesContext(t *testing.T) {
 				t.Fatal(view)
 			}
 			key(m, tea.KeyEnter)
-			if logouts != 0 || m.openAIRequiresLogin() || m.selection.step != selectProvider {
+			if logouts != 0 || m.requiresLogin() || m.selection.step != selectProvider {
 				t.Fatal("default cancellation should preserve access")
 			}
 			key(m, tea.KeyCtrlD)
@@ -203,7 +203,7 @@ func TestChatGPTLogoutRequiresConfirmationAndPreservesContext(t *testing.T) {
 			}
 			submitModelTest(m, "/provider")
 			finishSelection(t, m, key(m, tea.KeyEnter))
-			if m.openAIRequiresLogin() || m.conversation != before || len(backend.requests) != 1 {
+			if m.requiresLogin() || m.conversation != before || len(backend.requests) != 1 {
 				t.Fatal("explicit reconnection should restore access without resetting context")
 			}
 		})

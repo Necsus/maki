@@ -15,7 +15,7 @@ import (
 	"github.com/necsus/maki/internal/provider/responses"
 )
 
-func (p *Provider) request(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+func (p *Provider) request(ctx context.Context, method, path string, body []byte, noRedirect bool) (*http.Response, error) {
 	token, err := p.token(ctx, false)
 	if err != nil {
 		return nil, err
@@ -38,7 +38,13 @@ func (p *Provider) request(ctx context.Context, method, path string, body []byte
 			}
 		}
 	}
-	resp, err := p.client.Do(req)
+	client := p.client
+	if noRedirect {
+		copy := *client
+		copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &copy
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -62,7 +68,7 @@ func (p *Provider) request(ctx context.Context, method, path string, body []byte
 }
 
 func (p *Provider) ListModels(ctx context.Context) ([]string, error) {
-	resp, err := p.request(ctx, http.MethodGet, "/models", nil)
+	resp, err := p.request(ctx, http.MethodGet, "/models", nil, false)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +117,7 @@ func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, 
 	if err != nil {
 		return agent.Usage{}, errors.New("encodage de la requête ChatGPT impossible")
 	}
-	resp, err := p.request(ctx, http.MethodPost, "/responses", body)
+	resp, err := p.request(ctx, http.MethodPost, "/responses", body, prompt.HasReadData())
 	if err != nil {
 		return agent.Usage{}, err
 	}

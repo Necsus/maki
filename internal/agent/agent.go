@@ -7,10 +7,14 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 const SystemInstructions = "Tu es Maki, un assistant de programmation dans le terminal. Aide l’utilisateur à partir des informations qu’il te fournit."
+
+// ErrModelUnavailable distingue un modèle absent d’un échec d’accès au catalogue.
+var ErrModelUnavailable = errors.New("modèle indisponible")
 
 type Message struct {
 	Role      string `json:"role,omitempty"`
@@ -27,11 +31,15 @@ type Prompt struct {
 	Instructions string
 	Messages     []Message
 	ReadTool     string
+	hasReadData  bool
 }
 
 func (p Prompt) HasReadResult() bool {
 	return slices.ContainsFunc(p.Messages, func(m Message) bool { return m.Type == "function_call_output" })
 }
+
+// HasReadData inclut les extraits encodés en texte et les résumés qui en dérivent.
+func (p Prompt) HasReadData() bool { return p.hasReadData || p.HasReadResult() }
 
 // Usage décrit une seule inférence. nil distingue une mesure absente du zéro.
 type Usage struct {
@@ -49,12 +57,11 @@ type Conversation struct {
 	Usage           Usage  // Dernière inférence du dernier tour réussi.
 	UsageBeforeRead *Usage // Première inférence si le tour a été relancé après lecture.
 	Estimate        *Estimate
-	readFrom        *Agent
+	hasReadResult   bool // Inclut un résumé dérivé d’un extrait.
 	hasSummary      bool // Le premier message est le résumé généré.
 }
 
-// HasReadResult inclut un résumé dérivé d’un extrait.
-func (c *Conversation) HasReadResult() bool { return c.readFrom != nil }
+func (c *Conversation) HasReadResult() bool { return c.hasReadResult }
 
 type windowProvider interface {
 	ContextWindow(ctx context.Context, model string) *int
@@ -73,32 +80,61 @@ type readModelProvider interface {
 	CheckModelWithRead(ctx context.Context, model string) (bool, error)
 }
 
+type modelCapabilities struct{ read bool }
+
 type Agent struct {
-	provider  Provider
-	model     string
-	offerRead bool
+	provider Provider
+	model    string
+	// La vue peut inspecter les capacités pendant que le tour les découvre.
+	capabilities atomic.Pointer[modelCapabilities]
+}
+
+// NewFromCatalog sélectionne un modèle listé sans requête. La vérification a lieu au premier envoi.
+func NewFromCatalog(provider Provider, model string) *Agent {
+	return &Agent{provider: provider, model: model}
 }
 
 func New(ctx context.Context, provider Provider, model string) (*Agent, error) {
-	a := &Agent{provider: provider, model: model}
-	var err error
-	if p, ok := provider.(readModelProvider); ok {
-		a.offerRead, err = p.CheckModelWithRead(ctx, model)
-	} else {
-		err = provider.CheckModel(ctx, model)
-	}
-	if err != nil {
+	a := NewFromCatalog(provider, model)
+	if err := a.prepare(ctx); err != nil {
 		return nil, err
 	}
 	return a, nil
 }
 
-// ReadTool renvoie le schéma proposé au prochain tour interactif, ou rien.
-func (a *Agent) ReadTool() string {
-	if a == nil || !a.offerRead || !readSupported {
-		return ""
+func (a *Agent) prepare(ctx context.Context) error {
+	if err := ctx.Err(); err != nil || !a.NeedsModelCheck() {
+		return err
 	}
-	return readTool
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var capabilities modelCapabilities
+	var err error
+	if p, ok := a.provider.(readModelProvider); ok {
+		capabilities.read, err = p.CheckModelWithRead(ctx, a.model)
+	} else {
+		err = a.provider.CheckModel(ctx, a.model)
+	}
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	a.capabilities.Store(&capabilities)
+	return nil
+}
+
+func (a *Agent) NeedsModelCheck() bool { return a.capabilities.Load() == nil }
+
+// ReadTool renvoie le schéma disponible pour un tour interactif, ou rien.
+func (a *Agent) ReadTool() string {
+	if a != nil && readSupported {
+		if capabilities := a.capabilities.Load(); capabilities != nil && capabilities.read {
+			return readTool
+		}
+	}
+	return ""
 }
 
 // Ask propose un nouveau contexte que l’interface adopte après affichage.
@@ -109,23 +145,19 @@ func (a *Agent) Ask(ctx context.Context, current *Conversation, question string,
 
 // AskWithRead n’active l’outil qu’avec une interface capable de confirmer la lecture.
 func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question string, out io.Writer, confirm func(ReadRequest) bool) (*Conversation, error) {
-	if err := ctx.Err(); err != nil {
+	if err := a.prepare(ctx); err != nil {
 		return nil, err
 	}
 	var prompt Prompt
 	var answer strings.Builder
-	var readFrom *Agent
+	var hasReadResult bool
 	if current != nil {
-		var err error
-		prompt, err = a.historyPrompt(current, confirm != nil)
-		if err != nil {
-			return nil, err
-		}
-		readFrom = current.readFrom
+		prompt = a.historyPrompt(current, confirm != nil)
+		hasReadResult = current.hasReadResult
 		out = io.MultiWriter(out, &answer)
 	}
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
-	usage, err := a.provider.Chat(ctx, a.model, prompt, out)
+	usage, err := a.provider.Chat(ctx, a.model, prompt.forTransport(), out)
 	var beforeRead *Usage
 	var requests *ToolRequests
 	if prompt.ReadTool != "" && errors.As(err, &requests) {
@@ -133,7 +165,7 @@ func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question
 		first := usage
 		beforeRead = &first
 		usage, err = a.completeRead(ctx, &prompt, requests, confirm, out)
-		readFrom = a
+		hasReadResult = true
 	}
 	if err != nil {
 		return nil, err
@@ -162,20 +194,37 @@ func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question
 		Usage:           usage,
 		UsageBeforeRead: beforeRead,
 		Estimate:        estimate,
-		readFrom:        readFrom,
+		hasReadResult:   hasReadResult,
 		hasSummary:      current.hasSummary,
 	}, nil
 }
 
-func (a *Agent) historyPrompt(current *Conversation, offerRead bool) (Prompt, error) {
-	prompt := Prompt{Instructions: SystemInstructions}
+func (a *Agent) historyPrompt(current *Conversation, offerRead bool) Prompt {
+	prompt := Prompt{Instructions: SystemInstructions, hasReadData: current.hasReadResult}
 	if offerRead {
 		prompt.ReadTool = a.ReadTool()
 	}
-	if current.readFrom != nil && (current.readFrom != a || prompt.ReadTool == "") {
-		return Prompt{}, errors.New("contexte avec données de lecture : réinitialisez-le avant de changer de destinataire ou de mode")
-	}
 	prompt.Messages = make([]Message, len(current.Messages), len(current.Messages)+2)
 	copy(prompt.Messages, current.Messages)
-	return prompt, nil
+	return prompt
+}
+
+// Les fournisseurs sans read reçoivent le même contenu en texte ordinaire,
+// sans rejouer l’outil ni modifier l’historique gardé par Maki.
+func (p Prompt) forTransport() Prompt {
+	if p.ReadTool != "" || !p.HasReadResult() {
+		return p
+	}
+	messages := slices.Clone(p.Messages)
+	for i, m := range messages {
+		switch m.Type {
+		case "function_call":
+			messages[i] = Message{Role: "assistant", Content: "Appel d’outil précédent : " + m.Name + " " + m.Arguments}
+		case "function_call_output":
+			messages[i] = Message{Role: "assistant", Content: "Données renvoyées par l’outil lors d’un tour précédent :\n" + m.Output}
+		}
+	}
+	p.Messages = messages
+	p.hasReadData = true
+	return p
 }

@@ -36,6 +36,9 @@ func (m *tui) selectionScreen() string {
 
 func (m *tui) selectionView() string {
 	s := m.selection
+	if s.deviceNotice != "" {
+		return m.deviceNoticeView()
+	}
 	switch s.step {
 	case restoreModel:
 		label := (SessionInfo{Provider: s.provider}).providerLabel()
@@ -44,12 +47,14 @@ func (m *tui) selectionView() string {
 		if s.task == nil {
 			return m.logoutPromptView()
 		}
-		return m.renderSelection([]string{"Signing out of ChatGPT…"}, nil, "Ctrl+C Quit")
+		return m.renderSelection([]string{"Signing out of " + m.logoutLabel() + "…"}, nil, "Ctrl+C Quit")
 	case providerHelp:
 		url := providerHelpURL(providerChoices[s.cursor])
 		return m.renderProviderMessage("Documentation\n" + url)
 	case providerActionError:
-		return m.renderProviderMessage("ChatGPT sign-out")
+		return m.renderProviderMessage(m.logoutLabel() + " sign-out")
+	case directModel:
+		return m.renderSelection([]string{"Checking GitHub Copilot · " + statusText(s.chosen)}, nil, "Esc Cancel   Ctrl+C Quit")
 	}
 	label := (SessionInfo{Provider: s.provider}).providerLabel()
 	header := []string{"Select a model · " + label}
@@ -59,14 +64,17 @@ func (m *tui) selectionView() string {
 	case s.step == selectProvider:
 		header[0] = "Select a provider"
 		choices = providerChoices
+		name := providerChoices[s.cursor]
+		if (name == "openai" || name == "copilot") && !m.providerAvailable(name) {
+			hint = "↑↓ Navigate   Enter Check access   Esc Cancel"
+		}
+		if m.canLogout(name) {
+			hint += "   Ctrl+D Sign out"
+		}
 	case s.task != nil:
-		if s.chosen == "" {
-			header = append(header, "Loading models…")
-			if s.provider == "openai" {
-				header = append(header, "Continue in your browser if prompted by ChatGPT.")
-			}
-		} else {
-			header = append(header, "Verifying "+statusText(s.chosen)+"…")
+		header = append(header, "Loading models…")
+		if s.provider == "openai" {
+			header = append(header, "Continue in your browser if prompted by ChatGPT.")
 		}
 		hint = "Esc Cancel   Ctrl+C Quit"
 	case s.catalog == nil || len(s.catalog.models) == 0:
@@ -157,8 +165,29 @@ func (m *tui) renderProviderMessage(title string) string {
 	return strings.Join(lines[:min(len(lines), m.selectionHeight())], "\n")
 }
 
+func (m *tui) deviceNoticeView() string {
+	message := lipgloss.NewStyle().Width(m.width).Render(m.selection.deviceNotice)
+	if lipgloss.Height(message)+1 > m.selectionHeight() {
+		return m.renderSelection([]string{"Resize or Esc"}, nil, "")
+	}
+	return m.renderSelection(strings.Split(message, "\n"), nil, "Esc Cancel   Ctrl+C Quit")
+}
+
+func (m *tui) logoutLabel() string {
+	if providerChoices[m.selection.cursor] == "copilot" {
+		return "GitHub Copilot"
+	}
+	return "ChatGPT"
+}
+
 func (m *tui) logoutPrompt() string {
-	return lipgloss.NewStyle().Width(m.width).Render("Sign out of ChatGPT?\nProfile: " + statusText(m.session.Profile))
+	prompt := "Sign out of " + m.logoutLabel() + "?"
+	if providerChoices[m.selection.cursor] == "openai" {
+		prompt += "\nProfile: " + statusText(m.session.Profile)
+	} else {
+		prompt += "\nOnly the local session is removed."
+	}
+	return lipgloss.NewStyle().Width(m.width).Render(prompt)
 }
 
 func (m *tui) logoutPromptFits() bool {

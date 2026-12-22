@@ -27,6 +27,7 @@ type modelRequest struct {
 	model        string
 	instructions string
 	input        []agent.Message
+	readData     bool
 }
 
 func (b *modelBackend) CheckModel(_ context.Context, model string) error {
@@ -35,7 +36,7 @@ func (b *modelBackend) CheckModel(_ context.Context, model string) error {
 }
 
 func (b *modelBackend) Chat(_ context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
-	b.requests = append(b.requests, modelRequest{model, prompt.Instructions, slices.Clone(prompt.Messages)})
+	b.requests = append(b.requests, modelRequest{model, prompt.Instructions, slices.Clone(prompt.Messages), prompt.HasReadData()})
 	_, err := io.WriteString(out, "R1")
 	inputCount, outputCount := 42, 8
 	return agent.Usage{Input: &inputCount, Output: &outputCount}, err
@@ -47,6 +48,7 @@ func (b *modelBackend) catalog() Catalog {
 			b.lists++
 			return b.models, b.listErr
 		},
+		Pick: func(model string) *agent.Agent { return agent.NewFromCatalog(b, model) },
 		Open: func(ctx context.Context, model string) (*agent.Agent, error) {
 			return agent.New(ctx, b, model)
 		},
@@ -75,6 +77,13 @@ func finishSelection(t *testing.T, m *tui, cmd tea.Cmd) tea.Cmd {
 	}
 	_, next := m.Update(cmd())
 	return next
+}
+
+func pickModel(t *testing.T, m *tui) {
+	t.Helper()
+	if cmd := key(m, tea.KeyEnter); cmd != nil || m.selection != nil || m.agent == nil {
+		t.Fatal("validating a listed model should activate it without a task")
+	}
 }
 
 func finishModelTurn(t *testing.T, m *tui, q string) {
@@ -108,9 +117,8 @@ func TestStartupSelectors(t *testing.T) {
 				cmd = key(m, tea.KeyEnter)
 			}
 			finishSelection(t, m, cmd)
-			finishSelection(t, m, key(m, tea.KeyEnter))
-			if m.agent == nil || m.selection != nil || !slices.Equal(chosen, []string{"omlx"}) ||
-				!slices.Equal(b.checked, []string{"test"}) || len(b.requests) != 0 ||
+			pickModel(t, m)
+			if !slices.Equal(chosen, []string{"omlx"}) || len(b.checked) != 0 || len(b.requests) != 0 ||
 				!strings.Contains(m.header(), "omlx · test") || !strings.Contains(m.welcome(), "oMLX") {
 				t.Fatalf("selection not applied: %+v, %v, %v", m.session, chosen, b.checked)
 			}
@@ -172,8 +180,8 @@ func TestModelSelectionKeepsConversation(t *testing.T) {
 			if len(m.selection.matches) != 1 || strings.ContainsRune(view, '\x1b') || lipgloss.Width(view) > m.width || lipgloss.Height(view) > m.height {
 				t.Fatalf("small uncolored selector: %q, matches %v", view, m.selection.matches)
 			}
-			finishSelection(t, m, key(m, tea.KeyEnter))
-			if m.conversation != before || m.session.Model != b.models[1] || len(b.requests) != 1 || b.lists != 1 {
+			pickModel(t, m)
+			if m.conversation != before || m.session.Model != b.models[1] || len(b.requests) != 1 || b.lists != 1 || len(b.checked) != 1 {
 				t.Fatalf("selection altered conversation or generated: %+v", m.session)
 			}
 			m.resize(80, 24)
@@ -201,6 +209,7 @@ func selectionTestTUI(t *testing.T, name string, b *modelBackend) *tui {
 	}
 	m := newTUI(t.Context(), a, SessionInfo{Provider: name, Model: "first", Profile: "default"}, false)
 	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+	m.actions.WithoutLogin = m.actions.Connect
 	return m
 }
 
@@ -239,17 +248,27 @@ func TestCatalogErrorWrapsOnResize(t *testing.T) {
 	}
 }
 
-func TestModelErrorKeepsSelectionAndShortcuts(t *testing.T) {
+func TestModelErrorOnFirstSendPreservesConversationAndCanRetry(t *testing.T) {
 	b := &modelBackend{models: []string{"first", "second"}}
 	m := selectionTestTUI(t, "ollama", b)
+	finishModelTurn(t, m, "Q1")
+	before := m.conversation
 	finishSelection(t, m, submitModelTest(m, "/model"))
 	key(m, tea.KeyDown)
-	b.checkErr = errors.New("cannot verify the selected model: connection refused")
-	finishSelection(t, m, key(m, tea.KeyEnter))
-	m.resize(20, 5)
-	if view := m.View(); !strings.Contains(view, "refused") || !strings.Contains(view, "❯ second") ||
-		!strings.Contains(view, "↑↓ Enter Esc") || lipgloss.Height(view) > m.height {
-		t.Fatalf("model error hides the selection or shortcuts:\n%s", view)
+	b.checkErr = errors.New("model unavailable")
+	pickModel(t, m)
+	if m.session.Model != "second" || len(b.checked) != 1 || len(b.requests) != 1 {
+		t.Fatal("selection should not check the model or send a prompt")
+	}
+	finishModelTurn(t, m, "Q2")
+	if m.conversation != before || !strings.Contains(m.View(), b.checkErr.Error()) || len(b.requests) != 1 {
+		t.Fatal("failed verification sent or changed the conversation")
+	}
+	b.checkErr = nil
+	finishModelTurn(t, m, "Q3")
+	assertModelRequest(t, b.requests[1], "second", letters("Q1", "R1", "Q3"))
+	if !slices.Equal(b.checked, []string{"first", "second", "second"}) {
+		t.Fatal(b.checked)
 	}
 }
 
@@ -305,7 +324,7 @@ func TestProviderChangeIsTransactional(t *testing.T) {
 			next := &modelBackend{models: []string{firstModel, selectedModel}}
 			switch outcome {
 			case "failure":
-				next.checkErr = errors.New("model unavailable")
+				next.listErr = errors.New("catalogue unavailable")
 			case "timeout":
 				next.listErr = context.DeadlineExceeded
 			case "empty":
@@ -329,16 +348,24 @@ func TestProviderChangeIsTransactional(t *testing.T) {
 				t.Fatal("catalogue before provider selection")
 			}
 			key(m, tea.KeyUp)
-			finishSelection(t, m, key(m, tea.KeyEnter))
+			load := key(m, tea.KeyEnter)
+			if outcome == "late" {
+				result := load()
+				key(m, tea.KeyEsc)
+				m.Update(result)
+			} else {
+				finishSelection(t, m, load)
+			}
 			if len(next.checked) != 0 || before != m.conversation || m.session.Provider != "ollama" {
 				t.Fatal("catalogue loading activated the selection")
 			}
 			assertChoice(t, path, "omlx", "previous")
 			switch outcome {
-			case "timeout", "empty":
-				want := "deadline exceeded"
-				if outcome == "empty" {
-					want = "No models available"
+			case "late":
+			case "timeout", "failure", "empty":
+				want := "No models available"
+				if next.listErr != nil {
+					want = next.listErr.Error()
 				}
 				if !strings.Contains(m.View(), want) {
 					t.Fatal(m.View())
@@ -349,7 +376,11 @@ func TestProviderChangeIsTransactional(t *testing.T) {
 					t.Fatalf("new provider should highlight its first model: %q", view)
 				}
 				key(m, tea.KeyDown)
-				verifyModelSwitch(t, m, outcome, selectedModel)
+				if outcome == "cancelled" {
+					key(m, tea.KeyEsc)
+				} else {
+					pickModel(t, m)
+				}
 			}
 			if outcome == "success" {
 				assertSuccessfulProviderChange(t, m, before, next, selectedModel)
@@ -382,7 +413,7 @@ func assertHistoricalUsage(t *testing.T, m *tui) {
 func assertSuccessfulProviderChange(t *testing.T, m *tui, before *agent.Conversation, next *modelBackend, model string) {
 	t.Helper()
 	if m.conversation != before || !strings.Contains(m.history, "Q1") || !strings.Contains(m.history, "Contexte conservé") ||
-		!strings.Contains(m.welcome(), "Profile") || len(next.requests) != 0 {
+		!strings.Contains(m.welcome(), "Profile") || len(next.requests) != 0 || len(next.checked) != 0 {
 		t.Fatalf("successful switch: %+v / %q", m.conversation, m.history)
 	}
 	assertHistoricalUsage(t, m)
@@ -398,29 +429,4 @@ func assertSuccessfulProviderChange(t *testing.T, m *tui, before *agent.Conversa
 	}
 	finishModelTurn(t, m, "Q3")
 	assertModelRequest(t, next.requests[1], model, []agent.Message{{Role: "user", Content: "Q3"}})
-}
-
-func verifyModelSwitch(t *testing.T, m *tui, outcome, model string) {
-	t.Helper()
-	if outcome == "cancelled" {
-		key(m, tea.KeyEsc)
-		return
-	}
-	cmd := key(m, tea.KeyEnter)
-	if cmd == nil || m.selection.step != selectModel || !strings.Contains(m.selectionView(), "Verifying "+model) || m.session.Provider != "ollama" {
-		t.Fatal("Enter should verify the selected model without first changing the active provider")
-	}
-	if outcome == "late" {
-		result := cmd()
-		key(m, tea.KeyEsc)
-		m.Update(result)
-		return
-	}
-	finishSelection(t, m, cmd)
-	if outcome == "failure" {
-		if !strings.Contains(m.View(), "model unavailable") {
-			t.Fatal(m.View())
-		}
-		key(m, tea.KeyEsc)
-	}
 }

@@ -5,7 +5,24 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/necsus/maki/internal/agent"
 )
+
+func TestOMLXDoesNotRedirectReadData(t *testing.T) {
+	client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "omlx.example" || r.URL.Path != "/v1/responses" {
+			t.Fatalf("requête redirigée : %s", r.URL)
+		}
+		return &http.Response{StatusCode: http.StatusTemporaryRedirect, Body: http.NoBody,
+			Header: http.Header{"Location": {"http://elsewhere.example/v1/responses"}}}, nil
+	})}
+	p := omlx{api: localAPI{baseURL: "http://omlx.example", client: client}}
+	prompt := agent.Prompt{Messages: []agent.Message{{Type: "function_call_output", Output: "extrait fictif"}}}
+	if _, err := p.Chat(t.Context(), "test", prompt, io.Discard); err == nil || !strings.Contains(err.Error(), "HTTP 307") {
+		t.Fatalf("redirection non refusée : %v", err)
+	}
+}
 
 func TestOMLXCheckModel(t *testing.T) {
 	t.Setenv("OMLX_API_KEY", "test-only")

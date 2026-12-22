@@ -94,7 +94,7 @@ func (p *Provider) session(ctx context.Context, terminal io.Writer) (access, err
 	login := github == ""
 	if login {
 		if terminal == nil {
-			return access{}, errors.New("GitHub Copilot : se connecter d’abord dans un terminal avec -provider copilot -model '?'")
+			return access{}, errors.New("GitHub Copilot : se connecter d’abord dans un terminal avec -provider copilot")
 		}
 		var err error
 		github, err = p.deviceLogin(ctx, terminal)
@@ -102,8 +102,17 @@ func (p *Provider) session(ctx context.Context, terminal io.Writer) (access, err
 			return access{}, err
 		}
 	}
+	// Le temps laissé pour saisir le code ne prolonge pas l’échange de jeton.
+	if terminal != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+	}
 	a, err := p.exchange(ctx, github)
 	if err != nil {
+		return access{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return access{}, err
 	}
 	if login && keyring.Set(service, p.clientID, github) != nil {

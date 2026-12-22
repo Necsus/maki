@@ -57,6 +57,11 @@ func TestDeviceLoginAndRenewal(t *testing.T) {
 			if auth != "Bearer private-github" || r.Method != "GET" {
 				t.Fatal("échange sans jeton GitHub")
 			}
+			if exchanges == 0 {
+				if deadline, ok := r.Context().Deadline(); !ok || time.Until(deadline) > 5*time.Second {
+					t.Fatal("échange après connexion sans délai propre")
+				}
+			}
 			exchanges++
 			return reply(200, fmt.Sprintf(`{"token":"private-%d;proxy-ep=proxy.business.githubcopilot.com","expires_at":%d}`, exchanges, time.Now().Add(time.Hour).Unix()))
 		case "https://api.business.githubcopilot.com/models":
@@ -101,6 +106,49 @@ func TestDeviceLoginAndRenewal(t *testing.T) {
 	}
 	if _, err := other.ListModels(ctx); err == nil || catalogs != 3 || exchanges != 3 {
 		t.Fatal("session réutilisée après déconnexion")
+	}
+}
+
+type deviceWriterFunc func([]byte) (int, error)
+
+func (write deviceWriterFunc) Write(p []byte) (int, error) { return write(p) }
+
+func TestDeviceLoginStopsWithoutSaving(t *testing.T) {
+	for _, outcome := range []string{"annulation", "expiration"} {
+		t.Run(outcome, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			p := testProvider(t, func(r *http.Request) (*http.Response, error) {
+				switch r.URL.String() {
+				case deviceURL + "/code":
+					return reply(200, `{"verification_uri":"https://github.com/login/device","device_code":"private-device","user_code":"ABCD-EFGH","interval":1,"expires_in":60}`)
+				case "https://github.com/login/oauth/access_token":
+					if outcome == "expiration" {
+						return reply(200, `{"error":"expired_token","error_description":"private-device"}`)
+					}
+				}
+				t.Fatalf("requête inattendue : %s", r.URL)
+				return nil, nil
+			})
+			p.trace = func(string, ...any) { t.Fatal("trace pendant la connexion") }
+			display := deviceWriterFunc(func(b []byte) (int, error) {
+				if text := string(b); !strings.Contains(text, "ABCD-EFGH") || strings.Contains(text, "private-device") {
+					t.Fatal("affichage du code incorrect")
+				}
+				if outcome == "annulation" {
+					cancel()
+				}
+				return len(b), nil
+			})
+			err := p.Connect(ctx, display)
+			if outcome == "annulation" && !errors.Is(err, context.Canceled) ||
+				outcome == "expiration" && (err == nil || !strings.Contains(err.Error(), "expirée") || strings.Contains(err.Error(), "private-device")) {
+				t.Fatalf("arrêt de la connexion : %v", err)
+			}
+			if _, err := keyring.Get(service, p.clientID); !errors.Is(err, keyring.ErrNotFound) {
+				t.Fatal("un accès a été mémorisé")
+			}
+		})
 	}
 }
 

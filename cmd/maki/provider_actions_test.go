@@ -34,7 +34,7 @@ func TestCopilotScriptNeverStartsLogin(t *testing.T) {
 		return nil, nil
 	})}
 	actions := providerActions(client, "default", nil)
-	actions.Connect = func(context.Context, string) (ui.Catalog, error) {
+	actions.ConnectCopilot = func(context.Context, io.Writer) (ui.Catalog, error) {
 		t.Fatal("connexion interactive depuis un script")
 		return ui.Catalog{}, nil
 	}
@@ -55,6 +55,7 @@ func TestLocalAvailabilityProbe(t *testing.T) {
 		{"omlx", "127.0.0.1:8000", "/v1/models", `{"data":[]}`, http.StatusOK, false},
 		{"omlx", "127.0.0.1:8000", "/v1/models", `{"data":[{"id":"example"}]}`, http.StatusUnauthorized, false},
 		{"openai", "", "", "", 0, false},
+		{"copilot", "", "", "", 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			called := false
@@ -69,7 +70,7 @@ func TestLocalAvailabilityProbe(t *testing.T) {
 				}
 				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 			})}
-			if got := localAvailable(t.Context(), client, tc.name); got != tc.available || called != (tc.name != "openai") {
+			if got := localAvailable(t.Context(), client, tc.name); got != tc.available || called != (tc.name == "ollama" || tc.name == "omlx") {
 				t.Fatalf("availability: %t, HTTP called: %t", got, called)
 			}
 		})

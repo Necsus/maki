@@ -2,6 +2,8 @@ package ui
 
 import (
 	"context"
+	"errors"
+	"io"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -11,10 +13,10 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
-// Catalog exposes the two operations on a connected provider, not its transport.
 type Catalog struct {
 	List func(context.Context) ([]string, error)
-	Open func(context.Context, string) (*agent.Agent, error)
+	Open func(context.Context, string) (*agent.Agent, error) // Vérification au lancement.
+	Pick func(string) *agent.Agent                           // Sélection locale d’un modèle listé.
 }
 
 type modelCatalog struct {
@@ -28,16 +30,19 @@ const (
 	selectProvider selectionStep = iota
 	selectModel
 	restoreModel
+	directModel
 	providerHelp
 	confirmLogout
 	providerActionError
 )
 
-var providerChoices = []string{"openai", "ollama", "omlx"}
+var providerChoices = []string{"openai", "ollama", "omlx", "copilot"}
 
 type selection struct {
 	step          selectionStep
 	provider      string
+	explicit      bool // Le fournisseur a été demandé, pas seulement son catalogue.
+	deviceNotice  string
 	catalog       *modelCatalog
 	matches       []string
 	filter        string
@@ -50,7 +55,10 @@ type selection struct {
 	available     map[string]bool
 }
 
-type selectionTask struct{ cancel context.CancelFunc }
+type selectionTask struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+}
 
 type selectionResult struct {
 	task    *selectionTask
@@ -72,9 +80,9 @@ func (m *tui) chooseProvider() tea.Cmd {
 	return m.probeLocalProviders()
 }
 
-func (m *tui) chooseModel(provider string) tea.Cmd {
-	m.selection = &selection{step: selectModel, provider: provider}
-	if m.catalog != nil && provider == m.session.Provider {
+func (m *tui) chooseModel(provider string, explicit bool) tea.Cmd {
+	m.selection = &selection{step: selectModel, provider: provider, explicit: explicit}
+	if !explicit && m.catalog != nil && len(m.catalog.models) != 0 {
 		m.showModels(m.catalog)
 		return nil
 	}
@@ -83,22 +91,56 @@ func (m *tui) chooseModel(provider string) tea.Cmd {
 
 func (m *tui) chooseProviderEntry(provider string) tea.Cmd {
 	m.selection.cancelProbes()
-	m.selection = &selection{step: selectModel, provider: provider}
-	return m.loadCatalog()
+	return m.chooseModel(provider, true)
 }
 
 func (m *tui) loadCatalog() tea.Cmd {
-	connect, provider := m.actions.Connect, m.selection.provider
-	if m.selection.step == restoreModel || provider == "copilot" {
+	if s := m.selection; s.step == selectModel && !s.explicit && m.catalog != nil {
+		// Après un lancement direct, charger la liste avec le destinataire déjà actif.
+		catalog := m.catalog.Catalog
+		return m.startSelectionTask(func(ctx context.Context) selectionResult {
+			return listModels(ctx, catalog)
+		})
+	}
+	return m.withCatalog(listModels)
+}
+
+func listModels(ctx context.Context, catalog Catalog) selectionResult {
+	models, err := catalog.List(ctx)
+	return selectionResult{catalog: &modelCatalog{Catalog: catalog, models: models}, err: err}
+}
+
+func (m *tui) openDirectModel() tea.Cmd {
+	model := m.session.Model
+	m.selection = &selection{step: directModel, provider: m.session.Provider, chosen: model, explicit: true}
+	return m.withCatalog(func(ctx context.Context, catalog Catalog) selectionResult {
+		a, err := catalog.Open(ctx, model)
+		return selectionResult{agent: a, catalog: &modelCatalog{Catalog: catalog}, err: err}
+	})
+}
+
+func (m *tui) withCatalog(work func(context.Context, Catalog) selectionResult) tea.Cmd {
+	s := m.selection
+	name, connect := s.provider, m.actions.Connect
+	if name == "copilot" && s.explicit && m.actions.ConnectCopilot != nil {
+		connect := m.actions.ConnectCopilot
+		return m.startDeviceTask(func(ctx context.Context, display io.Writer) selectionResult {
+			catalog, err := connect(ctx, display)
+			if err != nil {
+				return selectionResult{err: err}
+			}
+			return work(ctx, catalog)
+		})
+	}
+	if s.step == restoreModel || name == "copilot" {
 		connect = m.actions.WithoutLogin
 	}
 	return m.startSelectionTask(func(ctx context.Context) selectionResult {
-		catalog, err := connect(ctx, provider)
+		catalog, err := connect(ctx, name)
 		if err != nil {
 			return selectionResult{err: err}
 		}
-		models, err := catalog.List(ctx)
-		return selectionResult{catalog: &modelCatalog{Catalog: catalog, models: models}, err: err}
+		return work(ctx, catalog)
 	})
 }
 
@@ -113,7 +155,7 @@ func (m *tui) verifyModel() tea.Cmd {
 
 func (m *tui) startSelectionTask(work func(context.Context) selectionResult) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
-	task := &selectionTask{cancel: cancel}
+	task := &selectionTask{ctx: ctx, cancel: cancel}
 	m.selection.task = task
 	m.selection.problem = ""
 	return func() tea.Msg {
@@ -137,6 +179,7 @@ func (m *tui) receiveSelection(result selectionResult) tea.Cmd {
 	}
 	s.task.cancel()
 	s.task = nil
+	s.deviceNotice = ""
 	if m.finishProviderAction(result.err) {
 		return nil
 	}
@@ -147,20 +190,21 @@ func (m *tui) receiveSelection(result selectionResult) tea.Cmd {
 			m.openAI = openAIUnchecked
 		}
 	}
-	if result.err != nil {
-		problem := statusText(result.err.Error())
-		if s.step == restoreModel && s.catalog == nil {
-			cmd := m.chooseProvider()
-			if s.provider == "openai" {
-				problem = "Accès OpenAI indisponible. Sélectionne OpenAI pour réessayer."
-			}
-			m.selection.problem = problem
-			return cmd
+	if s.provider == "copilot" {
+		switch {
+		case result.err != nil && !errors.Is(result.err, agent.ErrModelUnavailable):
+			m.copilotVerified = false
+		case result.err == nil && (result.catalog != nil || result.agent != nil):
+			m.copilotVerified = result.agent != nil || len(result.catalog.models) != 0
 		}
-		s.step, s.problem = selectModel, problem
-		return nil
+	}
+	if result.err != nil {
+		return m.selectionFailed(result.err)
 	}
 	if result.agent != nil {
+		if s.step == directModel {
+			s.catalog = result.catalog
+		}
 		m.applySelection(result.agent)
 		return nil
 	}
@@ -173,6 +217,35 @@ func (m *tui) receiveSelection(result selectionResult) tea.Cmd {
 		s.step = selectModel
 		s.problem = "Le modèle mémorisé n’est plus disponible."
 	}
+	return nil
+}
+
+func (m *tui) selectionFailed(err error) tea.Cmd {
+	s := m.selection
+	if s.step == directModel {
+		m.startupErr, m.quitting = err, true
+		return tea.Quit
+	}
+	problem := statusText(err.Error())
+	if s.step == restoreModel {
+		missing := errors.Is(err, agent.ErrModelUnavailable)
+		if s.catalog == nil || s.provider == "copilot" && !missing {
+			cmd := m.chooseProvider()
+			if s.provider == "openai" {
+				problem = "Accès OpenAI indisponible. Sélectionne OpenAI pour réessayer."
+			}
+			m.selection.problem = problem
+			return cmd
+		}
+		if missing {
+			s.catalog.models = slices.DeleteFunc(slices.Clone(s.catalog.models), func(id string) bool { return id == s.chosen })
+			if s.provider == "copilot" && len(s.catalog.models) == 0 {
+				m.copilotVerified = false
+			}
+			m.showModels(s.catalog)
+		}
+	}
+	s.step, s.problem, s.chosen = selectModel, problem, ""
 	return nil
 }
 
@@ -189,26 +262,25 @@ func (m *tui) showModels(catalog *modelCatalog) {
 func (m *tui) applySelection(a *agent.Agent) {
 	s := m.selection
 	changedProvider := m.agent != nil && s.provider != m.session.Provider
-	changedModel := s.chosen != m.session.Model
-	resetAutoCompact := m.autoCompact != nil && (m.autoCompact != a || changedProvider || changedModel)
+	changedDestination := m.agent != a
+	resetAutoCompact := m.autoCompact != nil && changedDestination
 	if resetAutoCompact {
 		m.autoCompact = nil
 	}
-	resetRead := m.agent != a && m.conversation.HasReadResult()
-	if resetRead {
-		m.conversation = initialContext(true)
-	}
-	if changedProvider || changedModel {
+	if changedDestination {
 		m.conversation.Estimate = nil
 		m.inspection = ""
 	}
 	m.agent = a
 	m.catalog = s.catalog
 	m.session.Provider, m.session.Model = s.provider, s.chosen
-	m.model = statusText(m.session.Provider + " · " + m.session.Model)
+	if s.provider == "copilot" {
+		m.copilotSignedOut = false
+	}
+	m.model = m.session.modelLabel()
 	m.selection = nil
-	if resetRead {
-		m.addLocalNotice("Contexte réinitialisé : il contenait des données de lecture réservées au destinataire précédent.")
+	if changedDestination && m.conversation.HasReadResult() {
+		m.addLocalNotice("Contexte conservé, données de lecture comprises. Utilisez /clear avant tout envoi si vous ne voulez pas les transmettre.")
 	} else if changedProvider {
 		m.addLocalNotice("Fournisseur changé : " + m.session.providerLabel() + ". Contexte conservé.")
 	} else {
@@ -217,7 +289,7 @@ func (m *tui) applySelection(a *agent.Agent) {
 	if resetAutoCompact {
 		m.addLocalNotice(autoCompactDeactivated + " Confirmez à nouveau avec /autocompact si nécessaire.")
 	}
-	if s.step != restoreModel && slices.Contains(providerChoices, s.provider) && m.saveChoice != nil && m.saveChoice(modelChoice{s.provider, s.chosen}) != nil {
+	if s.step == selectModel && slices.Contains(providerChoices, s.provider) && m.saveChoice != nil && m.saveChoice(modelChoice{s.provider, s.chosen}) != nil {
 		m.addLocalNotice("Le choix du fournisseur et du modèle n’a pas été mémorisé.")
 	}
 }
@@ -281,7 +353,7 @@ func (m *tui) selectionKey(key tea.KeyMsg) tea.Cmd {
 			if !s.logoutFocused {
 				m.backToProviderMenu()
 			} else if m.logoutPromptFits() {
-				return m.logoutOpenAI()
+				return m.logoutProvider()
 			}
 		}
 	case selectModel:
@@ -301,11 +373,13 @@ func (m *tui) modelKey(key tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 		s.chosen = s.matches[s.cursor]
-		if m.agent != nil && s.provider == m.session.Provider && s.chosen == m.session.Model {
+		// Une sélection explicite de Copilot vérifie une nouvelle connexion,
+		// même si le modèle est déjà actif (le compte peut avoir changé).
+		if !(s.provider == "copilot" && s.explicit) && m.agent != nil && s.provider == m.session.Provider && s.chosen == m.session.Model {
 			m.applySelection(m.agent)
 			return nil
 		}
-		return m.verifyModel()
+		m.applySelection(s.catalog.Pick(s.chosen))
 	case tea.KeyRunes:
 		s.filter += statusText(string(key.Runes))
 	case tea.KeySpace:

@@ -46,7 +46,7 @@ func (m *tui) requestAutoCompact() {
 		m.addLocalNotice(autoCompactDeactivated)
 		return
 	}
-	if m.openAIRequiresLogin() {
+	if m.requiresLogin() {
 		m.showLoginNotice()
 		return
 	}

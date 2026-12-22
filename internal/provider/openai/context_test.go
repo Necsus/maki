@@ -22,6 +22,21 @@ func (previousProvider) Chat(_ context.Context, _ string, _ agent.Prompt, out io
 	return agent.Usage{}, err
 }
 
+func TestChatDoesNotRedirectReadData(t *testing.T) {
+	p := connectedProvider(t)
+	p.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != apiURL+"/responses" {
+			t.Fatalf("requête redirigée : %s", r.URL)
+		}
+		return &http.Response{StatusCode: http.StatusTemporaryRedirect, Body: http.NoBody,
+			Header: http.Header{"Location": {"https://elsewhere.example/responses"}}}, nil
+	})
+	prompt := agent.Prompt{Messages: []agent.Message{{Type: "function_call_output", Output: "extrait fictif"}}}
+	if _, err := p.Chat(t.Context(), "test", prompt, io.Discard); err == nil || !strings.Contains(err.Error(), "HTTP 307") {
+		t.Fatalf("redirection non refusée : %v", err)
+	}
+}
+
 func TestConversationRequests(t *testing.T) {
 	p := connectedProvider(t)
 	var inputs [][]agent.Message

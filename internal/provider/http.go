@@ -17,6 +17,13 @@ type localAPI struct {
 	key     string
 }
 
+func (api localAPI) withoutRedirect() localAPI {
+	client := *api.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	api.client = &client
+	return api
+}
+
 func (api localAPI) request(ctx context.Context, method, path string, payload any) (*http.Response, error) {
 	var body []byte
 	if payload != nil {

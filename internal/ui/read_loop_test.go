@@ -3,8 +3,8 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
-	"io"
 	"os"
 	"slices"
 	"strings"
@@ -45,7 +45,7 @@ func showReadConsent(t *testing.T, m *tui) {
 	if m.readConsent == nil {
 		t.Fatalf("confirmation manquante : %s", m.current().notice)
 	}
-	for _, want := range []string{readFixture, "Lignes : 2 à 2", `Ollama / "test"`, "historique", "Ctrl+Y", "Échap"} {
+	for _, want := range []string{readFixture, "Lignes : 2 à 2", `Ollama / "test"`, "changement de modèle ou de fournisseur", "/clear", "Ctrl+Y", "Échap"} {
 		if !strings.Contains(m.View(), want) {
 			t.Errorf("%q absent de la confirmation : %s", want, m.View())
 		}
@@ -138,7 +138,7 @@ func checkReadInspection(t *testing.T, m *tui, parts ...string) {
 	}
 }
 
-func TestCompactKeepsReadDestination(t *testing.T) {
+func TestCompactKeepsReadHistory(t *testing.T) {
 	m, tr := newReadLoop(t, readOneLine(), answeredRead, compactStream, answeredRead)
 	showReadConsent(t, m)
 	key(m, tea.KeyCtrlY)
@@ -169,9 +169,6 @@ func TestCompactKeepsReadDestination(t *testing.T) {
 	if strings.Contains(m.inspection, "extrait autorisé") || strings.Contains(m.inspection, "Lis la ligne 2.") || strings.Contains(m.inspection, "Entrée :") {
 		t.Fatalf("ancien contexte ou mesures de la demande de résumé : %s", m.inspection)
 	}
-	if _, err := m.agent.Ask(t.Context(), compact, "Autre mode", io.Discard); err == nil {
-		t.Fatal("résumé dérivé d’une lecture accepté dans un mode sans read")
-	}
 	finishModelTurn(t, m, "Suite ?")
 	if len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{2, 4}) || !strings.Contains(m.footer(), "Contexte ≈22") {
 		t.Fatalf("inférences : %d, fenêtres : %v, compteurs : %s", len(tr.requests), tr.lookups, m.footer())
@@ -182,18 +179,56 @@ func TestCompactKeepsReadDestination(t *testing.T) {
 		next.Instructions != original.Instructions || len(next.Tools) != 1 || string(next.Tools[0]) != string(original.Tools[0]) || !m.conversation.CanCompact() {
 		t.Fatalf("requête suivante : %+v", next)
 	}
-	b := &modelBackend{}
-	a, err := agent.New(t.Context(), b, "autre")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.Compact(t.Context(), m.conversation, true); err == nil || len(b.requests) != 0 {
-		t.Fatal("compactage transmis à un autre destinataire")
-	}
-	m.selection = &selection{provider: "omlx", chosen: "autre"}
-	m.applySelection(a)
-	if m.conversation.HasReadResult() || len(m.conversation.Messages) != 0 || !strings.Contains(m.current().question, "Contexte réinitialisé") {
-		t.Fatal("le résumé dérivé a survécu au changement de destinataire")
+}
+
+func TestCopilotSwitchKeepsReadAndDerivedSummary(t *testing.T) {
+	for _, mode := range []string{"lecture", "résumé", "/clear"} {
+		t.Run(mode, func(t *testing.T) {
+			m, local := newReadLoop(t, readOneLine(), answeredRead, compactStream)
+			enableAutoCompact(t, m)
+			showReadConsent(t, m)
+			key(m, tea.KeyCtrlY)
+			drainReadTurn(m)
+			if mode == "résumé" {
+				submitModelTest(m, "/compact")
+				key(m, tea.KeyCtrlY)
+				finishCompact(t, m)
+			}
+			if !m.conversation.HasReadResult() {
+				t.Fatal("le test doit inclure un contexte dérivé d’une lecture")
+			}
+			if mode == "/clear" {
+				submitModelTest(m, "/clear")
+			}
+			before, sends := m.conversation, len(local.requests)
+			messages, usage := slices.Clone(before.Messages), before.Usage
+			remote := &modelBackend{models: []string{"remote"}}
+			m.actions.WithoutLogin = func(context.Context, string) (Catalog, error) { return remote.catalog(), nil }
+			submitModelTest(m, "/provider")
+			selectCopilot(t, m)
+			finishSelection(t, m, key(m, tea.KeyEnter))
+			pickModel(t, m)
+			if m.conversation != before || !slices.Equal(before.Messages, messages) || before.Usage != usage || before.Estimate != nil || m.autoCompact != nil ||
+				len(local.requests) != sends || len(remote.checked)+len(remote.requests) != 0 {
+				t.Fatal("sélection a modifié l’historique ou effectué une requête")
+			}
+			if strings.Contains(m.history, "Contexte conservé, données de lecture comprises") != (mode != "/clear") {
+				t.Fatal(m.history)
+			}
+			const question = "Première question à Copilot"
+			finishModelTurn(t, m, question)
+			if !slices.Equal(remote.checked, []string{"remote"}) || len(remote.requests) != 1 || remote.requests[0].readData != (mode != "/clear") ||
+				!slices.Equal(m.conversation.Messages[:len(messages)], messages) || m.conversation.HasReadResult() != (mode != "/clear") {
+				t.Fatal("vérification ou historique incorrect au premier envoi")
+			}
+			want := slices.Clone(messages)
+			if mode == "lecture" {
+				call, output := want[1], want[2]
+				want[1] = agent.Message{Role: "assistant", Content: "Appel d’outil précédent : read " + call.Arguments}
+				want[2] = agent.Message{Role: "assistant", Content: "Données renvoyées par l’outil lors d’un tour précédent :\n" + output.Output}
+			}
+			assertModelRequest(t, remote.requests[0], "remote", append(want, agent.Message{Role: "user", Content: question}))
+		})
 	}
 }
 
@@ -295,34 +330,28 @@ func TestReadLoopStopsWithoutSaving(t *testing.T) {
 	}
 }
 
-func TestReadLoopDoesNotTransferHistoryToNewDestination(t *testing.T) {
-	for _, target := range []modelChoice{{Provider: "omlx", Model: "test"}, {Provider: "ollama", Model: "autre"}} {
-		t.Run(target.Provider+"/"+target.Model, func(t *testing.T) {
-			m, _ := newReadLoop(t, readOneLine(), answeredRead)
-			showReadConsent(t, m)
-			key(m, tea.KeyCtrlY)
-			drainReadTurn(m)
-			old := m.conversation
-			if !old.HasReadResult() {
-				t.Fatal("lecture absente")
-			}
-			b := &modelBackend{}
-			a, err := agent.New(t.Context(), b, target.Model)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := a.Ask(t.Context(), old, "test", io.Discard); err == nil || len(b.requests) != 0 {
-				t.Fatal("l’agent a transmis le contexte au nouveau destinataire")
-			}
-			m.selection = &selection{provider: target.Provider, chosen: target.Model}
-			m.applySelection(a)
-			if m.conversation.HasReadResult() || len(m.conversation.Messages) != 0 || !strings.Contains(m.current().question, "Contexte réinitialisé") {
-				t.Fatalf("ancien contexte encore actif : %+v", m.conversation)
-			}
-			finishModelTurn(t, m, "Nouvelle question")
-			if len(b.requests) != 1 || !slices.Equal(b.requests[0].input, []agent.Message{{Role: "user", Content: "Nouvelle question"}}) {
-				t.Fatalf("envoi au nouveau destinataire : %+v", b.requests)
-			}
-		})
+func TestSameProviderModelSwitchKeepsReadForExplicitCompact(t *testing.T) {
+	m, _ := newReadLoop(t, readOneLine(), answeredRead)
+	showReadConsent(t, m)
+	key(m, tea.KeyCtrlY)
+	drainReadTurn(m)
+	before := m.conversation
+	b := &modelBackend{models: []string{"test", "autre"}}
+	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+	finishSelection(t, m, submitModelTest(m, "/model"))
+	key(m, tea.KeyDown)
+	pickModel(t, m)
+	checkReadInspection(t, m, "extrait autorisé")
+	submitModelTest(m, "/compact")
+	if before != m.conversation || len(b.checked)+len(b.requests) != 0 {
+		t.Fatal("le changement de modèle ou la demande de confirmation a modifié l’historique ou fait une requête")
+	}
+	key(m, tea.KeyCtrlY)
+	finishCompact(t, m)
+	if len(b.requests) != 1 || b.requests[0].model != "autre" || !m.conversation.HasReadResult() {
+		t.Fatal("le compactage confirmé n’a pas utilisé le modèle sélectionné")
+	}
+	if input := b.requests[0].input; input[2].Type != "" || !strings.Contains(input[2].Content, "extrait autorisé") {
+		t.Fatalf("données de lecture non transmises en texte : %+v", input)
 	}
 }

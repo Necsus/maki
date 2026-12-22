@@ -2,16 +2,19 @@ package ui
 
 import (
 	"context"
+	"io"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
 
 type ProviderActions struct {
-	Connect      func(context.Context, string) (Catalog, error)
-	WithoutLogin func(context.Context, string) (Catalog, error)
-	CheckLocal   func(context.Context, string) bool
-	OpenHelp     func(context.Context, string) error
-	LogoutOpenAI func(context.Context) error
+	Connect        func(context.Context, string) (Catalog, error)
+	ConnectCopilot func(context.Context, io.Writer) (Catalog, error)
+	WithoutLogin   func(context.Context, string) (Catalog, error)
+	CheckLocal     func(context.Context, string) bool
+	OpenHelp       func(context.Context, string) error
+	LogoutOpenAI   func(context.Context) error
+	LogoutCopilot  func(context.Context) error
 }
 
 type openAIAccess int
@@ -53,19 +56,25 @@ func (s *selection) cancelProbes() {
 }
 
 func (m *tui) providerAvailable(name string) bool {
-	if name == "openai" {
+	switch name {
+	case "openai":
 		return m.openAI == openAIVerified
+	case "copilot":
+		return m.copilotVerified
+	default:
+		return m.selection.available[name]
 	}
-	return m.selection.available[name]
 }
 
-func (m *tui) openAIRequiresLogin() bool {
-	return m.session.Provider == "openai" && m.openAI == openAISignedOut
+func (m *tui) requiresLogin() bool {
+	return m.session.Provider == "openai" && m.openAI == openAISignedOut ||
+		m.session.Provider == "copilot" && m.copilotSignedOut
 }
 
 func (m *tui) showLoginNotice() {
 	m.inspection = ""
-	notice := m.styles.red.paint("OpenAI est déconnecté. Lance /provider et choisis OpenAI pour te reconnecter.")
+	label := m.session.providerLabel()
+	notice := m.styles.red.paint(label + " est déconnecté. Lance /provider et choisis " + label + " pour te reconnecter.")
 	if len(m.exchanges) == 0 || m.current().notice != notice {
 		m.exchanges = append(m.exchanges, &exchange{notice: notice})
 	}
@@ -84,7 +93,7 @@ func (m *tui) providerMenuKey(key tea.KeyType) tea.Cmd {
 		case tea.KeyF1:
 			return m.showProviderHelp(name)
 		case tea.KeyCtrlD:
-			if name == "openai" && m.actions.LogoutOpenAI != nil {
+			if m.canLogout(name) {
 				s.step, s.logoutFocused = confirmLogout, false
 			}
 		default:
@@ -121,12 +130,20 @@ func providerHelpURL(name string) string {
 	}
 }
 
-func (m *tui) logoutOpenAI() tea.Cmd {
-	logout := m.actions.LogoutOpenAI
-	// A failed or interrupted logout can still have cleared the local token.
-	m.openAI = openAISignedOut
-	if m.session.Provider == "openai" {
-		m.catalog = nil
+func (m *tui) canLogout(name string) bool {
+	return name == "openai" && m.actions.LogoutOpenAI != nil ||
+		name == "copilot" && m.actions.LogoutCopilot != nil
+}
+
+func (m *tui) logoutProvider() tea.Cmd {
+	logout := m.actions.LogoutCopilot
+	if providerChoices[m.selection.cursor] == "openai" {
+		logout = m.actions.LogoutOpenAI
+		// A failed OpenAI logout can still have cleared the local token.
+		m.openAI = openAISignedOut
+		if m.session.Provider == "openai" {
+			m.catalog = nil
+		}
 	}
 	return m.startSelectionTask(func(ctx context.Context) selectionResult {
 		return selectionResult{err: logout(ctx)}
@@ -139,6 +156,12 @@ func (m *tui) finishProviderAction(err error) bool {
 		return false
 	}
 	if err == nil {
+		if s.step == confirmLogout && providerChoices[s.cursor] == "copilot" {
+			m.copilotVerified, m.copilotSignedOut = false, true
+			if m.session.Provider == "copilot" {
+				m.catalog = nil
+			}
+		}
 		m.backToProviderMenu()
 	} else {
 		if s.step == confirmLogout {

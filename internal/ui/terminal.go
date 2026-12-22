@@ -36,6 +36,14 @@ func (s SessionInfo) providerLabel() string {
 	}
 }
 
+func (s SessionInfo) modelLabel() string {
+	name := s.Provider
+	if name == "copilot" {
+		name = s.providerLabel()
+	}
+	return statusText(name + " · " + s.Model)
+}
+
 func (s SessionInfo) writeDebugInfo(w io.Writer, color bool) error {
 	var label, value tint
 	if color {
@@ -67,9 +75,18 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 	buffered := debug && sameTerminal(os.Stdout, os.Stderr)
 	interactive := interactiveDevice(os.Stdin)
 	fullscreen := useTUI(interactive, output.interactive, buffered)
-	if session.Model == "" {
-		if !fullscreen {
-			return ErrModelRequired
+	if !interactive || !interactiveDevice(os.Stderr) {
+		// Ne jamais produire de code d’appareil si l’entrée ou stderr est redirigé.
+		actions.ConnectCopilot = nil
+	}
+	if session.Model == "" && !fullscreen {
+		return ErrModelRequired
+	}
+	if fullscreen && (session.Model == "" || session.Provider == "copilot") {
+		if debug && session.Model != "" {
+			if err := session.writeDebugInfo(os.Stderr, false); err != nil {
+				return fmt.Errorf("afficher le fournisseur et le modèle : %w", err)
+			}
 		}
 		return runTUI(ctx, nil, session, output.color != "", actions)
 	}
@@ -78,12 +95,15 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 			return err
 		}
 	}
-	connect := actions.Connect
-	if session.Provider == "copilot" && (!interactive || !interactiveDevice(os.Stderr)) {
-		// Ne jamais envoyer un code d’appareil dans une trace ou un script.
-		connect = actions.WithoutLogin
+	var catalog Catalog
+	var err error
+	if session.Provider == "copilot" && actions.ConnectCopilot != nil {
+		catalog, err = actions.ConnectCopilot(ctx, os.Stderr)
+	} else if session.Provider == "copilot" {
+		catalog, err = actions.WithoutLogin(ctx, session.Provider)
+	} else {
+		catalog, err = actions.Connect(ctx, session.Provider)
 	}
-	catalog, err := connect(ctx, session.Provider)
 	if err != nil {
 		return err
 	}

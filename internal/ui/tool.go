@@ -33,7 +33,7 @@ func (t *turn) confirmRead(request agent.ReadRequest) bool {
 
 func (m *tui) readConsentView() (string, bool) {
 	r := m.readConsent.request
-	text := fmt.Sprintf("Autoriser la lecture et l’envoi de cet extrait ?\n\nFichier : %s\nLignes : %d à %d incluses\nDestinataire : %s / %s\n\nL’extrait (32 Kio au plus) pourra être renvoyé avec l’historique à ce destinataire.\n\nCtrl+Y pour autoriser · Échap pour refuser",
+	text := fmt.Sprintf("Autoriser la lecture et l’envoi de cet extrait ?\n\nFichier : %s\nLignes : %d à %d incluses\nDestinataire : %s / %s\n\nL’extrait (32 Kio au plus) rejoindra le contexte et pourra suivre vos prochains envois, même après un changement de modèle ou de fournisseur. /clear retire le contexte.\n\nCtrl+Y pour autoriser · Échap pour refuser",
 		strconv.QuoteToASCII(r.Path), r.Start, r.End, m.session.providerLabel(), strconv.QuoteToASCII(m.session.Model))
 	view := lipgloss.NewStyle().Width(m.width).Render(text)
 	if lipgloss.Height(view) > m.height {

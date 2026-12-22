@@ -19,16 +19,13 @@ func (a *Agent) Compact(ctx context.Context, current *Conversation, offerRead bo
 	if !current.CanCompact() {
 		return nil, errors.New("aucun nouvel échange à résumer")
 	}
-	if err := ctx.Err(); err != nil {
+	if err := a.prepare(ctx); err != nil {
 		return nil, err
 	}
-	prompt, err := a.historyPrompt(current, offerRead)
-	if err != nil {
-		return nil, err
-	}
+	prompt := a.historyPrompt(current, offerRead)
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: compactInstruction})
 	var summary strings.Builder
-	if _, err := a.provider.Chat(ctx, a.model, prompt, &summary); err != nil {
+	if _, err := a.provider.Chat(ctx, a.model, prompt.forTransport(), &summary); err != nil {
 		return nil, fmt.Errorf("compactage : %w", err)
 	}
 	if err := ctx.Err(); err != nil {
@@ -39,8 +36,8 @@ func (a *Agent) Compact(ctx context.Context, current *Conversation, offerRead bo
 		return nil, errors.New("compactage : résumé vide")
 	}
 	return &Conversation{
-		Messages:   []Message{{Role: "assistant", Content: "Résumé généré par Maki (/compact) :\n" + text}},
-		readFrom:   current.readFrom,
-		hasSummary: true,
+		Messages:      []Message{{Role: "assistant", Content: "Résumé généré par Maki (/compact) :\n" + text}},
+		hasReadResult: current.hasReadResult,
+		hasSummary:    true,
 	}, nil
 }

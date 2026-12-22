@@ -13,7 +13,6 @@ import (
 
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider"
-	"github.com/necsus/maki/internal/provider/copilot"
 	"github.com/necsus/maki/internal/provider/openai"
 	"github.com/necsus/maki/internal/ui"
 )
@@ -59,9 +58,6 @@ func parseOptions(args []string) (options, error) {
 	if opt.logout && s.Provider != "openai" && s.Provider != "copilot" {
 		return opt, errors.New("-logout nécessite -provider openai ou copilot")
 	}
-	if s.Provider == "copilot" && !opt.logout && s.Model == "" {
-		return opt, errors.New("GitHub Copilot nécessite -model NOM ou -model '?' pour lister les modèles")
-	}
 	if opt.logout && s.Model != "" || flags.NArg() != 0 {
 		return opt, errors.New("arguments incompatibles ou inattendus")
 	}
@@ -72,10 +68,10 @@ func parseOptions(args []string) (options, error) {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai] [-model NOM] [-account PROFIL] [-debug]")
+	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai|copilot] [-model NOM] [-account PROFIL] [-debug]")
 	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFIL]")
-	fmt.Fprintln(w, "        maki -provider copilot -model NOM [-debug] (ou -model '?' pour le catalogue)")
 	fmt.Fprintln(w, "        maki -provider copilot -logout")
+	fmt.Fprintln(w, "        -model est obligatoire hors plein écran ; avec Copilot, -model '?' liste les modèles.")
 	fmt.Fprintln(w, "        maki --version")
 	fmt.Fprintln(w, "        maki update [--check|--rollback]")
 }
@@ -121,11 +117,7 @@ func run(opt options) error {
 	}
 	ctx := context.Background()
 	if opt.logout && opt.session.Provider == "copilot" {
-		remote, err := copilot.New(client, nil)
-		if err != nil {
-			return err
-		}
-		if err := remote.Logout(); err != nil {
+		if err := logoutCopilot(client); err != nil {
 			return err
 		}
 		fmt.Fprintln(os.Stderr, "Session GitHub Copilot retirée du trousseau local.")
@@ -161,14 +153,9 @@ func catalog(p provider.Catalog) ui.Catalog {
 			}
 			return models, ctx.Err()
 		},
+		Pick: func(model string) *agent.Agent { return agent.NewFromCatalog(p, model) },
 		Open: func(ctx context.Context, model string) (*agent.Agent, error) {
-			ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
-			defer cancel()
-			a, err := agent.New(ctx, p, model)
-			if err != nil {
-				return nil, err
-			}
-			return a, ctx.Err()
+			return agent.New(ctx, p, model)
 		},
 	}
 }

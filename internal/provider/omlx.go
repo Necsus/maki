@@ -90,6 +90,9 @@ func (o omlx) Chat(ctx context.Context, model string, prompt agent.Prompt, out i
 	request := responses.NewRequest(model, prompt)
 	store := false
 	request.Store = &store
+	if prompt.HasReadData() {
+		o.api = o.api.withoutRedirect()
+	}
 	response, err := o.request(ctx, http.MethodPost, "/v1/responses", request)
 	if err != nil {
 		return agent.Usage{}, err
