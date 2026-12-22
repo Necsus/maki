@@ -14,12 +14,14 @@ func TestReadFilename(t *testing.T) {
 		want bool
 	}{
 		{"maki-read/Essai 1.MD", true}, {"maki-read/note.txt", true},
-		{"note.txt", false}, {"/maki-read/note.txt", false}, {"maki-read/../note.txt", false},
-		{"maki-read/sous-dossier/note.txt", false}, {"maki-read/.env.txt", false},
+		{"note.txt", true}, {"/maki-read/note.txt", false}, {"maki-read/../note.txt", false},
+		{"docs/sous-dossier/note.txt", true}, {"maki-read/.env.txt", false},
+		{"docs/.cache/note.txt", false}, {"docs/Secrets/note.md", false}, {"../note.md", false},
+		{"docs//note.txt", false}, {`docs\note.md`, false}, {"C:/docs/note.txt", false},
 		{"maki-read/access-TOKEN.md", false}, {"maki-read/id_ed25519.txt", false},
 		{"maki-read/fichier.pem", false}, {"maki-read/invisible\u202e.txt", false},
 	} {
-		if _, ok := readFilename(tc.path); ok != tc.want {
+		if ok := validReadPath(tc.path); ok != tc.want {
 			t.Errorf("%q : autorisé = %v", tc.path, ok)
 		}
 	}
@@ -32,6 +34,8 @@ func TestReadExcerpt(t *testing.T) {
 		wantError        bool
 	}{
 		{"plage exacte", "avant\nun\r\ndeux\naprès\n", "un\r\ndeux\n", 2, 3, false},
+		{"limite atteinte", strings.Repeat("a\n", 200), strings.Repeat("a\n", 200), 1, 200, false},
+		{"limite dépassée", strings.Repeat("a\n", 201), strings.Repeat("a\n", 200) + readTruncated, 1, 200, false},
 		{"fin sans saut de ligne", "avant\nun", "un", 2, 5, false},
 		{"ligne vide", "avant\n\naprès", "\n", 2, 2, false},
 		{"hors fichier", "avant\n", "", 2, 2, true},

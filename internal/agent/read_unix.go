@@ -6,63 +6,100 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
 
 const readSupported = true
 
-func readAfterConsent(ctx context.Context, name string, request ReadRequest, confirm func(ReadRequest) bool) (string, error) {
-	dir, err := unix.Open(readDir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+var (
+	errReadDenied  = errors.New("lecture refusée : fichier indisponible ou non autorisé")
+	errReadChanged = errors.New("lecture refusée : la cible a changé, aucun extrait envoyé")
+)
+
+func captureReadRoot() (unix.Stat_t, error) {
+	var root unix.Stat_t
+	err := unix.Stat(".", &root)
+	return root, err
+}
+
+// O_NOFOLLOW ne protège que le dernier composant. Ouvrir chaque dossier
+// relativement au précédent, sans traverser de lien ni changer de périphérique.
+func readParent(root unix.Stat_t, path string) (int, string, error) {
+	if !validReadPath(path) {
+		return -1, "", errReadDenied
+	}
+	const flags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
+	dir, err := unix.Open(".", flags, 0)
 	if err != nil {
-		return "", errors.New("lecture refusée : dossier maki-read indisponible ou non autorisé")
+		return -1, "", errReadDenied
+	}
+	var current unix.Stat_t
+	if unix.Fstat(dir, &current) != nil || current.Dev != root.Dev || current.Ino != root.Ino {
+		unix.Close(dir)
+		return -1, "", errReadChanged
+	}
+	for {
+		name, rest, more := strings.Cut(path, "/")
+		if !more {
+			return dir, name, nil
+		}
+		next, err := unix.Openat(dir, name, flags, 0)
+		unix.Close(dir)
+		if err != nil {
+			return -1, "", errReadDenied
+		}
+		if unix.Fstat(next, &current) != nil || current.Dev != root.Dev {
+			unix.Close(next)
+			return -1, "", errReadDenied
+		}
+		dir, path = next, rest
+	}
+}
+
+func readFile(ctx context.Context, root unix.Stat_t, request ReadRequest) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	dir, name, err := readParent(root, request.Path)
+	if err != nil {
+		return "", err
 	}
 	defer unix.Close(dir)
-	var root, original, opened unix.Stat_t
-	if unix.Fstat(dir, &root) != nil || unix.Fstatat(dir, name, &original, unix.AT_SYMLINK_NOFOLLOW) != nil ||
+	var original, opened unix.Stat_t
+	if unix.Fstatat(dir, name, &original, unix.AT_SYMLINK_NOFOLLOW) != nil ||
 		original.Mode&unix.S_IFMT != unix.S_IFREG || original.Nlink != 1 || original.Dev != root.Dev {
-		return "", errors.New("lecture refusée : fichier indisponible ou non autorisé")
+		return "", errReadDenied
 	}
-	// O_NOFOLLOW ferme la course avec un lien symbolique et O_NONBLOCK
-	// évite de rester bloqué si un tube remplace la cible avant l’ouverture.
+	// O_NONBLOCK évite de rester bloqué si un tube remplace la cible.
 	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return "", errors.New("lecture refusée : ouverture du fichier impossible")
+		return "", errReadDenied
 	}
 	file := os.NewFile(uintptr(fd), name)
 	defer file.Close()
-	if unix.Fstat(fd, &opened) != nil || !sameReadFile(original, opened) || !stillReadTarget(dir, name, root, opened) {
-		return "", errReadChanged
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	if !confirm(request) {
-		return "", errReadRefused
-	}
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	if !stillReadTarget(dir, name, root, opened) {
+	if unix.Fstat(fd, &opened) != nil || !sameReadFile(original, opened) || !stillReadTarget(root, request.Path, opened) {
 		return "", errReadChanged
 	}
 	text, err := readExcerpt(ctx, file, opened.Size, request)
 	if err != nil {
 		return "", err
 	}
-	if !stillReadTarget(dir, name, root, opened) {
+	if !stillReadTarget(root, request.Path, opened) {
 		return "", errReadChanged
 	}
 	return text, nil
 }
 
-var errReadChanged = errors.New("lecture refusée : la cible a changé, aucun extrait envoyé")
-
-func stillReadTarget(dir int, name string, root, file unix.Stat_t) bool {
-	var currentRoot, currentFile unix.Stat_t
-	return unix.Fstatat(unix.AT_FDCWD, readDir, &currentRoot, unix.AT_SYMLINK_NOFOLLOW) == nil &&
-		currentRoot.Dev == root.Dev && currentRoot.Ino == root.Ino && currentRoot.Mode&unix.S_IFMT == unix.S_IFDIR &&
-		unix.Fstatat(dir, name, &currentFile, unix.AT_SYMLINK_NOFOLLOW) == nil && sameReadFile(file, currentFile)
+func stillReadTarget(root unix.Stat_t, path string, file unix.Stat_t) bool {
+	dir, name, err := readParent(root, path)
+	if err != nil {
+		return false
+	}
+	defer unix.Close(dir)
+	var current unix.Stat_t
+	return unix.Fstatat(dir, name, &current, unix.AT_SYMLINK_NOFOLLOW) == nil && sameReadFile(file, current)
 }
 
 func sameReadFile(a, b unix.Stat_t) bool {

@@ -23,9 +23,23 @@ func (*ToolRequests) Error() string { return "demande d’outil : non exécuté"
 func (r *ToolRequests) Unwrap() error { return r.Cause }
 
 type ToolCall struct {
-	CallID, Name, Arguments string
-	Incomplete              bool
-	Problem                 string // Motif local, jamais fourni par le modèle.
+	CallID, Name string
+	// Objet JSON brut, conservé pour détecter les clés dupliquées et citer les appels invalides.
+	Arguments  string
+	Incomplete bool
+	Problem    string // Motif local, jamais fourni par le modèle.
+}
+
+type ToolResult struct {
+	CallID, Output string
+}
+
+// ToolExecution décrit le traitement local, pas la réussite de la relance.
+// Le résultat de l’outil n’est pas recopié dans la trace.
+type ToolExecution struct {
+	Name      string
+	Arguments map[string]any
+	Succeeded bool
 }
 
 func checkCall(call ToolCall, offered, known []catalogTool) (Tool, map[string]any, string) {
@@ -52,7 +66,7 @@ func checkCall(call ToolCall, offered, known []catalogTool) (Tool, map[string]an
 	return Tool{}, nil, "outil inconnu"
 }
 
-func (a *Agent) completeTool(ctx context.Context, prompt *Prompt, requests *ToolRequests, offered, known []catalogTool, confirm func(ReadRequest) bool, out io.Writer) (Usage, error) {
+func (a *Agent) completeTool(ctx context.Context, prompt *Prompt, requests *ToolRequests, offered, known []catalogTool, observe func(ToolExecution), out io.Writer) (Usage, error) {
 	rejected := *requests
 	rejected.Calls = slices.Clone(requests.Calls)
 	var tool Tool
@@ -64,13 +78,17 @@ func (a *Agent) completeTool(ctx context.Context, prompt *Prompt, requests *Tool
 		return Usage{}, &rejected
 	}
 	call := requests.Calls[0]
-	if slices.ContainsFunc(prompt.Messages, func(m Message) bool { return m.CallID == call.CallID }) {
-		return Usage{}, errors.New("outil refusé : identifiant d’appel déjà utilisé")
+	if slices.ContainsFunc(prompt.Messages, func(m Message) bool { return m.Call != nil && m.Call.CallID == call.CallID }) {
+		rejected.Calls[0].Problem = "identifiant d’appel déjà utilisé"
+		return Usage{}, &rejected
 	}
 	if err := ctx.Err(); err != nil {
 		return Usage{}, err
 	}
-	result, err := tool.Run(ctx, args, confirm)
+	result, err := tool.Run(ctx, args)
+	if observe != nil {
+		observe(ToolExecution{Name: tool.Name, Arguments: args, Succeeded: err == nil})
+	}
 	if err != nil {
 		return Usage{}, err
 	}
@@ -78,8 +96,8 @@ func (a *Agent) completeTool(ctx context.Context, prompt *Prompt, requests *Tool
 		return Usage{}, err
 	}
 	prompt.Messages = append(prompt.Messages,
-		Message{Type: "function_call", CallID: call.CallID, Name: call.Name, Arguments: call.Arguments},
-		Message{Type: "function_call_output", CallID: call.CallID, Output: result})
+		Message{Call: &call},
+		Message{Result: &ToolResult{CallID: call.CallID, Output: result}})
 	// Garder le préfixe transmis, sans exécuter de nouvelle demande d’outil.
 	usage, err := a.provider.Chat(ctx, a.model, *prompt, out)
 	var more *ToolRequests

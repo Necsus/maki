@@ -80,15 +80,15 @@ func TestCatalogWithoutGeneration(t *testing.T) {
 	if _, err := p.Chat(t.Context(), "gemini", agent.Prompt{}, io.Discard); err == nil {
 		t.Fatal("le catalogue seul ne vérifie pas le modèle")
 	}
-	if err := p.CheckModel(t.Context(), "Exact"); err == nil || !strings.Contains(err.Error(), "exact") {
+	if _, err := p.CheckModel(t.Context(), "Exact"); err == nil || !strings.Contains(err.Error(), "exact") {
 		t.Fatal(err)
 	}
-	body = `{"data":[{"id":"enabled","capabilities":{"type":"chat"},"policy":{"state":"enabled"},"supported_endpoints":["/responses"]}]}`
-	if err := p.CheckModel(t.Context(), "enabled"); err != nil {
-		t.Fatal(err)
+	body = `{"data":[{"id":"enabled","capabilities":{"type":"chat","supports":{"tool_calls":true}},"policy":{"state":"enabled"},"supported_endpoints":["/responses"]}]}`
+	if caps, err := p.CheckModel(t.Context(), "enabled"); err != nil || caps.Tools != agent.ToolsSupported {
+		t.Fatalf("capacités Copilot : %+v (%v)", caps, err)
 	}
 	p.access.baseURL = "https://api.business.githubcopilot.com"
-	if err := p.CheckModel(t.Context(), "enabled"); err == nil || !strings.Contains(err.Error(), "aucun modèle") {
+	if _, err := p.CheckModel(t.Context(), "enabled"); err == nil || !strings.Contains(err.Error(), "aucun modèle") {
 		t.Fatal(err)
 	}
 	body = `{"data":null}`
@@ -116,7 +116,7 @@ func TestCatalogBadRequest(t *testing.T) {
 			return reply(http.StatusBadRequest, tc.body)
 		})
 		p.trace = func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) }
-		err := p.CheckModel(t.Context(), "?")
+		_, err := p.CheckModel(t.Context(), "?")
 		if calls != 1 || err == nil || !strings.Contains(err.Error(), "HTTP 400") || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%d appels, attendu %q : %v", calls, tc.want, err)
 		}
@@ -169,9 +169,9 @@ func TestConversationAndScripts(t *testing.T) {
 			t.Fatal("nombre d’envois incorrect")
 		}
 		req := requests[i]
-		want := []agent.Message{{Role: "user", Content: q}}
+		want := []responses.InputItem{{Role: "user", Content: q}}
 		if i == 1 {
-			want = append([]agent.Message{{Role: "user", Content: "Q1"}, {Role: "assistant", Content: "R"}}, want...)
+			want = append([]responses.InputItem{{Role: "user", Content: "Q1"}, {Role: "assistant", Content: "R"}}, want...)
 		}
 		if req.Model != "exact" || !req.Stream || req.Store == nil || *req.Store || len(req.Tools) != 0 || !slices.Equal(req.Input, want) {
 			t.Fatalf("envoi incorrect : %+v", req)
@@ -212,7 +212,7 @@ func TestStreamingAndFailures(t *testing.T) {
 		calls++
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(stream)}, nil
 	})
-	if err := p.CheckModel(ctx, "exact"); err != nil {
+	if _, err := p.CheckModel(ctx, "exact"); err != nil {
 		t.Fatal(err)
 	}
 	chat := func(w io.Writer) error { _, err := p.Chat(ctx, "exact", agent.Prompt{}, w); return err }

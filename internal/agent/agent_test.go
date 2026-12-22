@@ -15,9 +15,9 @@ type fakeProvider struct {
 	err    error
 }
 
-func (p *fakeProvider) CheckModel(_ context.Context, model string) error {
+func (p *fakeProvider) CheckModel(_ context.Context, model string) (ModelCapabilities, error) {
 	p.model = model
-	return p.err
+	return ModelCapabilities{}, p.err
 }
 
 func (p *fakeProvider) Chat(_ context.Context, model string, prompt Prompt, out io.Writer) (Usage, error) {

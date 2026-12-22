@@ -2,64 +2,35 @@ package ui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
-
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/necsus/maki/internal/agent"
 )
 
-type readConsent struct {
-	request  agent.ReadRequest
-	decision chan bool
-}
-
-func (t *turn) confirmRead(request agent.ReadRequest) bool {
-	consent := &readConsent{request: request, decision: make(chan bool, 1)}
+func (t *turn) observeTool(event agent.ToolExecution) {
 	select {
-	case t.fragments <- fragmentMsg{turn: t, consent: consent}:
+	case t.fragments <- fragmentMsg{turn: t, tool: &event}:
 	case <-t.ctx.Done():
-		return false
-	}
-	select {
-	case allow := <-consent.decision:
-		return allow
-	case <-t.ctx.Done():
-		return false
 	}
 }
 
-func (m *tui) readConsentView() (string, bool) {
-	r := m.readConsent.request
-	text := fmt.Sprintf("Autoriser la lecture et l’envoi de cet extrait ?\n\nFichier : %s\nLignes : %d à %d incluses\nDestinataire : %s / %s\n\nL’extrait (32 Kio au plus) rejoindra le contexte et pourra suivre vos prochains envois, même après un changement de modèle ou de fournisseur. /clear retire le contexte.\n\nCtrl+Y pour autoriser · Échap pour refuser",
-		strconv.QuoteToASCII(r.Path), r.Start, r.End, m.session.providerLabel(), strconv.QuoteToASCII(m.session.Model))
-	view := lipgloss.NewStyle().Width(m.width).Render(text)
-	if lipgloss.Height(view) > m.height {
-		return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render("Agrandis la fenêtre ou appuie sur Échap pour refuser."), false
+func toolTrace(event agent.ToolExecution) string {
+	status := "exécuté"
+	if !event.Succeeded {
+		status = "échec"
 	}
-	return view, true
-}
-
-func (m *tui) readConsentKey(key tea.KeyMsg) {
-	if key.Paste {
-		return
-	}
-	allow := key.Type == tea.KeyCtrlY
-	if allow {
-		if _, visible := m.readConsentView(); !visible {
-			return
+	var args []string
+	for _, key := range slices.Sorted(maps.Keys(event.Arguments)) {
+		value := event.Arguments[key]
+		if s, ok := value.(string); ok {
+			value = strconv.QuoteToASCII(s)
 		}
-		if answer := &m.current().answer; answer.Len() > 0 {
-			answer.WriteString("\n\n")
-			m.refresh()
-		}
-	} else if key.Type != tea.KeyEsc {
-		return
+		args = append(args, fmt.Sprintf("%s=%v", key, value))
 	}
-	m.readConsent.decision <- allow
-	m.readConsent = nil
+	return fmt.Sprintf("Outil · %s(%s) · %s", event.Name, strings.Join(args, ", "), status)
 }
 
 func (s SessionInfo) toolMode(fullscreen bool) string {

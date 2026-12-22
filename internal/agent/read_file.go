@@ -19,11 +19,13 @@ func readExcerpt(ctx context.Context, r io.Reader, size int64, request ReadReque
 	var excerpt strings.Builder
 	const capacity = maxReadBytes - len(readHeader)
 	line, truncated := 1, false
+	var consumed int64
 	for line <= request.End {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
 		part, err := input.ReadSlice('\n')
+		consumed += int64(len(part))
 		if err != nil && err != bufio.ErrBufferFull && err != io.EOF {
 			return "", errors.New("lecture du fichier impossible")
 		}
@@ -40,6 +42,11 @@ func readExcerpt(ctx context.Context, r io.Reader, size int64, request ReadReque
 			break
 		}
 		if err == nil {
+			if line == request.End {
+				// Un appel avec le chemin seul ne doit pas faire passer un préfixe pour le fichier entier.
+				truncated = line-request.Start+1 == maxReadLines && consumed < size
+				break
+			}
 			line++
 		}
 	}

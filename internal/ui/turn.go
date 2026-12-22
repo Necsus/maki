@@ -30,7 +30,7 @@ func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation,
 		if compact {
 			t.result, t.err = a.Compact(ctx, current, tools)
 		} else {
-			t.result, t.err = a.AskWithTools(ctx, current, question, t, tools, t.confirmRead)
+			t.result, t.err = a.AskWithTools(ctx, current, question, t, tools, t.observeTool)
 		}
 		close(t.fragments)
 	}()
@@ -53,10 +53,10 @@ func (t *turn) Write(data []byte) (int, error) {
 }
 
 type fragmentMsg struct {
-	turn    *turn
-	text    string
-	consent *readConsent
-	done    bool
+	turn *turn
+	text string
+	tool *agent.ToolExecution
+	done bool
 }
 
 func (t *turn) next() tea.Msg {
@@ -71,16 +71,19 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 	x := m.current()
 	if !msg.done {
 		if t.ctx.Err() == nil {
-			if msg.consent != nil {
-				m.readConsent = msg.consent
+			if msg.tool != nil {
+				if x.answer.Len() > 0 {
+					x.beforeTool = x.answer.String() + "\n\n"
+					x.answer.Reset()
+				}
+				x.beforeTool += m.styles.command.paint(toolTrace(*msg.tool))
 			} else {
 				x.answer.WriteString(terminalSafe(msg.text))
-				m.refresh()
 			}
+			m.refresh()
 		}
 		return t.next
 	}
-	m.readConsent = nil
 	completedQuestion := false
 	var requests *agent.ToolRequests
 	if t.ctx.Err() != nil {

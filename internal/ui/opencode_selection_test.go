@@ -12,6 +12,7 @@ import (
 
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider"
+	"github.com/necsus/maki/internal/provider/responses"
 )
 
 func openCodeSelectionActions(t *testing.T, client *http.Client, contacts *[]string) ProviderActions {
@@ -92,10 +93,10 @@ func TestOpenCodeOffersRemainDistinct(t *testing.T) {
 				t.Fatal("la reprise doit vérifier uniquement l’offre mémorisée, sans générer")
 			}
 
-			wantInput := letters("Q1", "R1", "envoi 1")
+			wantInput := []responses.InputItem{{Role: "user", Content: "Q1"}, {Role: "assistant", Content: "R1"}, {Role: "user", Content: "envoi 1"}}
 			if tc.clear {
 				submitModelTest(m, "/clear")
-				wantInput = []agent.Message{{Role: "user", Content: "envoi 1"}}
+				wantInput = wantInput[2:]
 			}
 			finishModelTurn(t, m, "envoi 1")
 			if first.checks != 4 || len(first.requests) != 1 || next.checks != 0 || len(next.requests) != 0 ||

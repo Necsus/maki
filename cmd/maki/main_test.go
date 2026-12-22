@@ -149,9 +149,9 @@ func (p deadlineCatalog) ListModels(ctx context.Context) ([]string, error) {
 	return nil, context.DeadlineExceeded
 }
 
-func (p deadlineCatalog) CheckModel(ctx context.Context, _ string) error {
+func (p deadlineCatalog) CheckModel(ctx context.Context, _ string) (agent.ModelCapabilities, error) {
 	p.check(ctx)
-	return context.DeadlineExceeded
+	return agent.ModelCapabilities{}, context.DeadlineExceeded
 }
 
 func (deadlineCatalog) Chat(context.Context, string, agent.Prompt, io.Writer) (agent.Usage, error) {

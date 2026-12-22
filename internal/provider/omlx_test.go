@@ -1,6 +1,8 @@
 package provider
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -18,7 +20,7 @@ func TestOMLXDoesNotRedirectReadData(t *testing.T) {
 			Header: http.Header{"Location": {"http://elsewhere.example/v1/responses"}}}, nil
 	})}
 	p := omlx{api: localAPI{baseURL: "http://omlx.example", client: client}}
-	prompt := agent.Prompt{Messages: []agent.Message{{Type: "function_call_output", Output: "extrait fictif"}}}
+	prompt := agent.Prompt{Messages: []agent.Message{{Result: &agent.ToolResult{Output: "extrait fictif"}}}}
 	if _, err := p.Chat(t.Context(), "test", prompt, io.Discard); err == nil || !strings.Contains(err.Error(), "HTTP 307") {
 		t.Fatalf("redirection non refusée : %v", err)
 	}
@@ -48,13 +50,34 @@ func TestOMLXCheckModel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = provider.CheckModel(t.Context(), "local")
+		caps, err := provider.CheckModel(t.Context(), "local")
 		if tc.want == "" {
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || caps.Tools != agent.ToolsSupported {
+				t.Fatalf("capacités oMLX : %+v (%v)", caps, err)
 			}
 		} else if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("attendu %q, obtenu %v", tc.want, err)
 		}
+	}
+}
+
+func TestOMLXToolsAndDebug(t *testing.T) {
+	const call = `data: {"type":"response.completed","response":{"usage":{"input_tokens":12,"output_tokens":4},"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"echo","status":"completed","arguments":"{\"word\":\"abricot\"}"}]}}` + "\n\n"
+	tool := agent.ToolDefinition{Name: "echo", Description: "Répète un mot.", Parameters: map[string]agent.ToolParameter{"word": {Type: "string"}}}
+	client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		defer r.Body.Close()
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(call))}, nil
+	})}
+	p := omlx{api: localAPI{baseURL: "http://omlx.example", client: client}}
+	usage, err := p.Chat(t.Context(), "local", agent.Prompt{Tools: []agent.ToolDefinition{tool}}, io.Discard)
+	var requests *agent.ToolRequests
+	if !errors.As(err, &requests) || len(requests.Calls) != 1 || requests.Calls[0].Incomplete ||
+		usage.Input == nil || *usage.Input != 12 || usage.Output == nil || *usage.Output != 4 {
+		t.Fatalf("appel ou mesures oMLX : %+v, %v", usage, err)
+	}
+	var trace strings.Builder
+	p.api.trace = func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) }
+	if _, err := p.Chat(t.Context(), "local", agent.Prompt{Tools: []agent.ToolDefinition{tool}}, io.Discard); err == nil || trace.Len() != 0 {
+		t.Fatalf("outils oMLX non bloqués en mode debug : %v", err)
 	}
 }

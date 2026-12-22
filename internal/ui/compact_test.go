@@ -10,7 +10,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider/responses"
 )
 
 const compactStream = `data: {"type":"response.output_text.delta","delta":"Résumé de l’essai."}` + "\n\n" +
@@ -139,7 +139,7 @@ func TestCompactText(t *testing.T) {
 		if len(tr.requests) != 3 || strings.Count(output.String(), compactEmpty) != 3 || strings.Contains(output.String(), "777") {
 			t.Fatalf("%d inférences, sortie : %s", len(tr.requests), output.String())
 		}
-		want := []agent.Message{{Role: "assistant", Content: "Résumé généré par Maki (/compact) :\nRésumé de l’essai."}, {Role: "user", Content: "Q2"}}
+		want := []responses.InputItem{{Role: "assistant", Content: "Résumé généré par Maki (/compact) :\nRésumé de l’essai."}, {Role: "user", Content: "Q2"}}
 		if !slices.Equal(tr.requests[2].Input, want) || len(out.conversation.Messages) != 0 {
 			t.Fatalf("requête suivante : %+v, contexte final : %+v", tr.requests[2], out.conversation)
 		}

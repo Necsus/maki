@@ -15,7 +15,9 @@ import (
 
 type previousProvider struct{}
 
-func (previousProvider) CheckModel(context.Context, string) error { return nil }
+func (previousProvider) CheckModel(context.Context, string) (agent.ModelCapabilities, error) {
+	return agent.ModelCapabilities{Tools: agent.ToolsUnsupported}, nil
+}
 
 func (previousProvider) Chat(_ context.Context, _ string, _ agent.Prompt, out io.Writer) (agent.Usage, error) {
 	_, err := io.WriteString(out, "réponse locale")
@@ -31,7 +33,7 @@ func TestChatDoesNotRedirectReadData(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusTemporaryRedirect, Body: http.NoBody,
 			Header: http.Header{"Location": {"https://elsewhere.example/responses"}}}, nil
 	})
-	prompt := agent.Prompt{Messages: []agent.Message{{Type: "function_call_output", Output: "extrait fictif"}}}
+	prompt := agent.Prompt{Messages: []agent.Message{{Result: &agent.ToolResult{Output: "extrait fictif"}}}}
 	if _, err := p.Chat(t.Context(), "test", prompt, io.Discard); err == nil || !strings.Contains(err.Error(), "HTTP 307") {
 		t.Fatalf("redirection non refusée : %v", err)
 	}

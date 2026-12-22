@@ -190,7 +190,7 @@ func checkOpenCodeGoConversations(t *testing.T, tr *openCodeTransport, trace str
 		t.Fatalf("contexte après changement de modèle et coupure : %v", context)
 	}
 	for i, question := range []string{"après clear", "ligne 1", "ligne 2"} {
-		if !slices.Equal(tr.requests[i+4].Input, []agent.Message{{Role: "user", Content: question}}) {
+		if !slices.Equal(tr.requests[i+4].Input, []responses.InputItem{{Role: "user", Content: question}}) {
 			t.Fatalf("contexte non indépendant pour %q", question)
 		}
 	}
@@ -207,9 +207,9 @@ func checkOpenCodeGoConversations(t *testing.T, tr *openCodeTransport, trace str
 
 func checkOpenCodeConversations(t *testing.T, tr *openCodeTransport) {
 	t.Helper()
-	user := func(text string) agent.Message { return agent.Message{Role: "user", Content: text} }
-	answer := agent.Message{Role: "assistant", Content: "Réponse"}
-	inputs := [][]agent.Message{
+	user := func(text string) responses.InputItem { return responses.InputItem{Role: "user", Content: text} }
+	answer := responses.InputItem{Role: "assistant", Content: "Réponse"}
+	inputs := [][]responses.InputItem{
 		{user("coupure")}, {user("Q1")}, {user("Q1"), answer, user("coupure")}, {user("Q1"), answer, user("Q2")},
 		{user("Q3")}, {user("nouveau lancement")}, {user("ligne 1")}, {user("ligne 2")},
 	}

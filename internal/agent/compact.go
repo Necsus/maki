@@ -37,9 +37,9 @@ func (a *Agent) Compact(ctx context.Context, current *Conversation, selection *T
 		return nil, errors.New("compactage : résumé vide")
 	}
 	return &Conversation{
-		Messages:      []Message{{Role: "assistant", Content: "Résumé généré par Maki (/compact) :\n" + text}},
-		hasReadResult: current.hasReadResult,
-		hasSummary:    true,
-		sessionID:     prompt.SessionID,
+		Messages:    []Message{{Role: "assistant", Content: "Résumé généré par Maki (/compact) :\n" + text}},
+		hasToolData: current.hasToolData,
+		hasSummary:  true,
+		sessionID:   prompt.SessionID,
 	}, nil
 }

@@ -88,7 +88,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "        maki -provider copilot -logout")
 	fmt.Fprintln(w, "        En plein écran, -provider seul ouvre son catalogue, y compris opencode (à l’usage) et opencode-go (forfait).")
 	fmt.Fprintln(w, "        -model est obligatoire hors plein écran.")
-	fmt.Fprintln(w, "        Sans -tools, tous les outils natifs sont activés au démarrage ; -tools= les désactive tous.")
+	fmt.Fprintln(w, "        Par défaut, read peut lire et envoyer des extraits sans confirmation ; -tools= désactive les outils.")
 	fmt.Fprintln(w, "        /tools peut changer ce choix pendant la session.")
 	fmt.Fprintln(w, "        Avec les deux offres OpenCode ou Copilot, -model '?' liste les modèles sans génération.")
 	fmt.Fprintln(w, "        maki --version")

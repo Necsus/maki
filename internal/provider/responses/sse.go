@@ -15,7 +15,7 @@ const (
 	maxStream = 32 << 20
 )
 
-var errAnswerTooLarge = errors.New("réponse trop volumineuse")
+var ErrAnswerTooLarge = errors.New("réponse trop volumineuse")
 
 // SSEStream borne le flux, les événements et le texte. Chaque protocole
 // décide quels fragments écrire et quel événement confirme la fin du tour.
@@ -66,7 +66,7 @@ func (s *SSEStream) WriteText(delta string) error {
 		return nil
 	}
 	if s.written+len(delta) > maxAnswer {
-		return errAnswerTooLarge
+		return ErrAnswerTooLarge
 	}
 	n, err := io.WriteString(s.out, delta)
 	if err != nil {

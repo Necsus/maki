@@ -2,10 +2,15 @@
 
 package agent
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 const readSupported = false
 
-func readAfterConsent(context.Context, string, ReadRequest, func(ReadRequest) bool) (string, error) {
-	return "", errReadRefused
+func captureReadRoot() (struct{}, error) { return struct{}{}, nil }
+
+func readFile(context.Context, struct{}, ReadRequest) (string, error) {
+	return "", errors.New("plateforme sans prise en charge de read")
 }

@@ -15,22 +15,28 @@ type messageEvent struct {
 		Usage json.RawMessage `json:"usage"`
 	} `json:"message"`
 	Block struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+		Type  string          `json:"type"`
+		Text  string          `json:"text"`
+		ID    string          `json:"id"`
+		Name  string          `json:"name"`
+		Input json.RawMessage `json:"input"`
 	} `json:"content_block"`
 	Delta struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-		Stop string `json:"stop_reason"`
+		Type        string `json:"type"`
+		Text        string `json:"text"`
+		PartialJSON string `json:"partial_json"`
+		Stop        string `json:"stop_reason"`
 	} `json:"delta"`
 	Usage json.RawMessage `json:"usage"`
 }
 
 type messageState struct {
-	started, stopped bool
-	block            string
-	index            int
-	usage            messagesUsage
+	started, stopped, toolStop bool
+	block                      string
+	index                      int
+	current                    *pendingCall
+	calls                      streamedCalls
+	usage                      messagesUsage
 }
 
 // Les blocs de raisonnement ne sont ni affichés ni réinjectés dans l’historique.
@@ -48,7 +54,9 @@ func (s *messageState) blockText(e messageEvent) (string, error) {
 		case "text":
 			return e.Block.Text, nil
 		case "thinking", "redacted_thinking":
-		case "tool_use", "server_tool_use":
+		case "tool_use":
+			s.current = s.calls.startBlock(e.Index, e.Block.ID, e.Block.Name, e.Block.Input)
+		case "server_tool_use":
 			return "", errTool
 		default:
 			return "", errInvalidEvent
@@ -64,13 +72,22 @@ func (s *messageState) blockText(e messageEvent) (string, error) {
 			}
 			return e.Delta.Text, nil
 		case "input_json_delta":
-			return "", errTool
+			if s.block != "tool_use" {
+				return "", errInvalidEvent
+			}
+			if s.current != nil {
+				s.current.append(e.Delta.PartialJSON)
+			}
 		case "":
 			return "", errInvalidEvent
 		}
 	case "content_block_stop":
 		if s.block == "" {
 			return "", errInvalidEvent
+		}
+		if s.block == "tool_use" && s.current != nil {
+			s.current.closed = true
+			s.current = nil
 		}
 		s.block = ""
 		s.index++
@@ -83,19 +100,19 @@ func (p *Provider) readMessages(stream *responses.SSEStream) (agent.Usage, error
 	for {
 		data, err := stream.Next()
 		if err != nil {
-			return agent.Usage{}, err
+			return agent.Usage{}, state.calls.result(err)
 		}
 		var e messageEvent
 		if json.Unmarshal(data, &e) != nil || e.Type == "" {
-			return agent.Usage{}, errInvalidEvent
+			return agent.Usage{}, state.calls.result(errInvalidEvent)
 		}
 		if e.Type == "error" || e.Error != nil {
-			return agent.Usage{}, e.Error.failure()
+			return agent.Usage{}, state.calls.result(e.Error.failure())
 		}
 		switch e.Type {
 		case "message_start":
 			if state.started {
-				return agent.Usage{}, errInvalidEvent
+				return agent.Usage{}, state.calls.result(errInvalidEvent)
 			}
 			state.started = true
 			state.usage.update(e.Message.Usage)
@@ -104,25 +121,39 @@ func (p *Provider) readMessages(stream *responses.SSEStream) (agent.Usage, error
 		case "content_block_start", "content_block_delta", "content_block_stop":
 			text, err := state.blockText(e)
 			if err != nil {
-				return agent.Usage{}, err
+				return agent.Usage{}, state.calls.result(err)
 			}
 			if err := p.writeDelta(stream, text); err != nil {
+				if err == responses.ErrAnswerTooLarge {
+					return agent.Usage{}, state.calls.result(err)
+				}
 				return agent.Usage{}, err
 			}
 		case "message_delta":
 			if !state.started || state.block != "" {
-				return agent.Usage{}, errInvalidEvent
+				return agent.Usage{}, state.calls.result(errInvalidEvent)
 			}
 			state.usage.update(e.Usage)
 			switch e.Delta.Stop {
 			case "end_turn", "stop_sequence":
 				state.stopped = true
+			case "tool_use":
+				state.stopped, state.toolStop = true, true
 			case "":
 			default:
-				return agent.Usage{}, errIncomplete
+				return agent.Usage{}, state.calls.result(errIncomplete)
 			}
 		case "message_stop":
-			if !state.stopped || !stream.HasText() {
+			if !state.stopped {
+				return agent.Usage{}, state.calls.result(errIncomplete)
+			}
+			if state.calls.hasAny() {
+				if !state.toolStop {
+					return agent.Usage{}, state.calls.result(errIncomplete)
+				}
+				return state.usage.usage(), state.calls.result(nil)
+			}
+			if state.toolStop || !stream.HasText() {
 				return agent.Usage{}, errIncomplete
 			}
 			return state.usage.usage(), nil

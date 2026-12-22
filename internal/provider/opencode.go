@@ -131,6 +131,9 @@ func openCodeHTTPError(status int) error {
 }
 
 func (p openCode) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	if p.trace != nil && (prompt.HasToolData() || len(prompt.Tools) != 0) {
+		return agent.Usage{}, fmt.Errorf("%s : outils indisponibles en mode debug", p.label())
+	}
 	if prompt.SessionID == "" {
 		return agent.Usage{}, fmt.Errorf("%s : identifiant de conversation manquant", p.label())
 	}
@@ -156,20 +159,40 @@ func (p openCode) Chat(ctx context.Context, model string, prompt agent.Prompt, o
 	}
 	usage, err := responses.ReadStream(ctx, response.Body, out, trace)
 	if err != nil {
-		return agent.Usage{}, p.streamError(err, prompt.SessionID)
+		return usage, p.streamError(err, prompt.SessionID, len(prompt.Tools) != 0)
 	}
 	return usage, nil
 }
 
-func (p openCode) streamError(err error, session string) error {
+func (p openCode) streamError(err error, session string, toolsOffered bool) error {
 	var tools *agent.ToolRequests
 	if errors.As(err, &tools) {
-		// Aucun outil n’est proposé. Ne pas transmettre ses arguments bruts à la vue.
-		if tools.Cause == nil {
-			return fmt.Errorf("%s : demande d’outil inattendue, non exécutée", p.label())
+		if !toolsOffered {
+			// Aucun outil n’est proposé. Ne pas transmettre ses arguments bruts à la vue.
+			if tools.Cause == nil {
+				return fmt.Errorf("%s : demande d’outil inattendue, non exécutée", p.label())
+			}
+			err = tools.Cause
+		} else {
+			for _, call := range tools.Calls {
+				if p.containsSecret(call.CallID, session) || p.containsSecret(call.Name, session) || p.containsSecret(call.Arguments, session) {
+					return fmt.Errorf("%s : demande d’outil refusée", p.label())
+				}
+			}
+			if tools.Cause != nil {
+				tools.Cause = p.plainStreamError(tools.Cause, session)
+			}
+			return fmt.Errorf("%s : %w", p.label(), tools)
 		}
-		err = tools.Cause
 	}
+	return p.plainStreamError(err, session)
+}
+
+func (p openCode) containsSecret(text, session string) bool {
+	return strings.Contains(text, p.key) || strings.Contains(text, session)
+}
+
+func (p openCode) plainStreamError(err error, session string) error {
 	var failure *responses.Failure
 	if errors.As(err, &failure) {
 		if p.goPlan {
@@ -179,7 +202,7 @@ func (p openCode) streamError(err error, session string) error {
 		}
 		err = errors.New("échec de la génération")
 	}
-	if strings.Contains(err.Error(), p.key) || strings.Contains(err.Error(), session) {
+	if p.containsSecret(err.Error(), session) {
 		return fmt.Errorf("%s : erreur de flux", p.label())
 	}
 	return fmt.Errorf("%s : erreur de flux : %w", p.label(), err)

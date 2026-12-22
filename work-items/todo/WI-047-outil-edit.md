@@ -6,14 +6,14 @@ Permettre au modèle de proposer un remplacement localisé et à l’utilisateur
 
 ## Périmètre
 
-Après le WI-046, ajouter `edit` pour un fichier texte ordinaire existant, un texte source non vide et un remplacement littéral. Exiger une occurrence unique. Exclure création, suppression de fichier, modifications multiples et permission de session. Faire approuver la politique d’écriture, les limites, la préservation des métadonnées et les garanties de concurrence par plateforme avant réalisation. Ne pas activer l’outil si ces garanties manquent.
+Après le WI-046, ajouter `edit` au catalogue commun pour un fichier texte ordinaire existant, un texte source non vide et un remplacement littéral. Le harnais applique les mêmes contrôles sur toute route compatible. Exiger une occurrence unique. Exclure création, suppression de fichier, modifications multiples et permission de session. Faire approuver la politique d’écriture, les limites, la préservation des métadonnées et les garanties de concurrence par plateforme avant réalisation. Ne pas activer l’outil si ces garanties manquent.
 
 ## Contraintes
 
-- Reprendre le confinement du WI-014. Obtenir l’autorisation de lecture avant de préparer la comparaison. Refuser les chemins exclus, liens et cibles ambiguës. Ne transmettre aucun contenu local supplémentaire pour produire l’aperçu.
-- Présenter localement le chemin, les différences exactes, le destinataire et le résultat prévu. Exiger un accord ponctuel distinct pour appliquer cette version et transmettre le statut. Un accord de lecture, même de session, ne permet jamais d’écrire.
+- Confiner la cible au dossier de lancement et à ses sous-dossiers. Refuser les chemins exclus, liens et cibles ambiguës. La lecture préparatoire fait partie de `edit` : obtenir son autorisation avant de préparer la comparaison, même si `read` est actif. Ne transmettre aucun contenu local supplémentaire pour produire l’aperçu.
+- Présenter localement le chemin, les différences exactes, le destinataire et le résultat prévu. Exiger un accord ponctuel distinct pour appliquer cette version et transmettre le statut. Ni une lecture automatique ni un accord de parcours ne permettent d’écrire.
 - Si la cible ou son contenu a changé depuis l’aperçu, arrêter sans écraser la modification concurrente. Préserver les octets hors remplacement. Ne pas laisser de fichier partiellement réécrit. Distinguer absence de changement, échec et modification effective.
-- Limiter le tour à une mutation, suivie au plus d’une inférence de réponse finale sans autre exécution. Ne renvoyer qu’un statut borné. Si la relance échoue, signaler que la modification reste sur disque, sans réessai ni annulation implicite.
+- Limiter le tour à une mutation, suivie au plus d’une inférence de réponse finale sans autre exécution. Ne renvoyer qu’un statut borné. Le fil distingue la mutation de la relance. Un changement de fournisseur conserve le contexte sans rejouer la modification ni transférer l’accord. Si la relance échoue, signaler que la modification reste sur disque, sans réessai ni annulation implicite.
 
 ## Validation technique — Agent
 

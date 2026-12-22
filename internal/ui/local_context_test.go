@@ -139,9 +139,9 @@ func TestLocalContextRequests(t *testing.T) {
 			if err := out.runText(t.Context(), a, strings.NewReader(input), true); err != nil {
 				t.Fatal(err)
 			}
-			q1 := agent.Message{Role: "user", Content: " Q1 "}
-			r1 := agent.Message{Role: "assistant", Content: " R1\n suite "}
-			inputs := [][]agent.Message{
+			q1 := responses.InputItem{Role: "user", Content: " Q1 "}
+			r1 := responses.InputItem{Role: "assistant", Content: " R1\n suite "}
+			inputs := [][]responses.InputItem{
 				{q1},
 				{q1, r1, {Role: "user", Content: "coupure"}},
 				{q1, r1, {Role: "user", Content: "Q2"}},
@@ -183,7 +183,7 @@ func TestLocalContextRequests(t *testing.T) {
 	}
 }
 
-func checkLocalProviderChange(t *testing.T, name string, current *agent.Conversation, reply agent.Message) {
+func checkLocalProviderChange(t *testing.T, name string, current *agent.Conversation, reply responses.InputItem) {
 	t.Helper()
 	tr := &localTransport{}
 	p, err := provider.New(name, "", &http.Client{Transport: tr}, nil)
@@ -197,7 +197,7 @@ func checkLocalProviderChange(t *testing.T, name string, current *agent.Conversa
 	if _, err := a.Ask(t.Context(), current, "Q5", io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	want := []agent.Message{{Role: "user", Content: "Q4"}, reply, {Role: "user", Content: "Q5"}}
+	want := []responses.InputItem{{Role: "user", Content: "Q4"}, reply, {Role: "user", Content: "Q5"}}
 	if len(tr.requests) != 1 || tr.requests[0].Instructions != agent.SystemInstructions || !slices.Equal(tr.requests[0].Input, want) {
 		t.Fatalf("envoi après passage à %s : %+v", name, tr.requests)
 	}

@@ -6,14 +6,14 @@ Distinguer la création d’un fichier de son remplacement intégral et empêche
 
 ## Périmètre
 
-Après le WI-047, ajouter `write` pour un seul fichier texte dans un répertoire existant. Distinguer explicitement création et remplacement. Faire valider le contrat, les plafonds de contenu et d’aperçu, l’encodage et les permissions des nouveaux fichiers avant réalisation. Exclure ajout en fin de fichier, création de répertoires, fichiers binaires et opérations par lot.
+Après le WI-047, ajouter `write` au catalogue commun pour un seul fichier texte dans le dossier de lancement ou un de ses sous-dossiers existants. Distinguer explicitement création et remplacement. Faire valider le contrat, les plafonds de contenu et d’aperçu, l’encodage et les permissions des nouveaux fichiers avant réalisation. Exclure ajout en fin de fichier, création de répertoires, fichiers binaires et opérations par lot.
 
 ## Contraintes
 
-- Appliquer les protections de lecture, d’écriture et de fin de tour du WI-047, y compris au répertoire parent. Contrôler la cible avant tout accès et au moment de l’écriture. Ne pas déduire une permission d’écraser d’un accord de création.
+- Appliquer sur toute route compatible les protections de lecture, d’écriture et de fin de tour du WI-047, y compris au répertoire parent. Contrôler la cible avant tout accès et au moment de l’écriture. Ne pas déduire une permission d’écraser d’un accord de création.
 - Montrer le chemin, l’opération, la taille et le contenu à créer ou la différence complète à appliquer. Signaler explicitement une réécriture vide. Si l’aperçu fidèle dépasse la limite, refuser plutôt que faire approuver une version tronquée.
-- Exiger une confirmation ponctuelle liée à l’opération et au contenu présentés. En création, ne jamais remplacer une entrée apparue entre-temps. En remplacement, refuser si la cible a disparu ou changé. Ne pas basculer automatiquement d’un mode à l’autre.
-- En cas d’échec avant application, ne laisser ni fichier partiel ni altération de l’original. Annoncer l’effet réel indépendamment du succès de la réponse finale. Ne pas renvoyer l’ancien contenu au modèle.
+- Exiger une confirmation ponctuelle liée à l’opération et au contenu présentés, indépendamment de la disponibilité de `read`. En création, ne jamais remplacer une entrée apparue entre-temps. En remplacement, refuser si la cible a disparu ou changé. Ne pas basculer automatiquement d’un mode à l’autre.
+- En cas d’échec avant application, ne laisser ni fichier partiel ni altération de l’original. Annoncer dans le fil l’effet réel indépendamment du succès de la réponse finale. Ne pas renvoyer l’ancien contenu au modèle. Un changement de fournisseur conserve l’historique sans réécriture ni réutilisation de l’accord.
 
 ## Validation technique — Agent
 

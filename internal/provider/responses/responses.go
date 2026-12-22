@@ -1,4 +1,4 @@
-// Package responses décode le texte et les demandes de fonction de l’API Responses.
+// Package responses adapte les requêtes et le flux de l’API Responses.
 package responses
 
 import (
@@ -9,25 +9,6 @@ import (
 
 	"github.com/necsus/maki/internal/agent"
 )
-
-type Request struct {
-	Model        string            `json:"model"`
-	Instructions string            `json:"instructions,omitempty"`
-	Input        []agent.Message   `json:"input"`
-	Tools        []json.RawMessage `json:"tools,omitempty"`
-	// nil omet l’option ; false doit être transmis explicitement.
-	Store  *bool `json:"store,omitempty"`
-	Think  *bool `json:"think,omitempty"`
-	Stream bool  `json:"stream"`
-}
-
-func NewRequest(model string, prompt agent.Prompt) Request {
-	r := Request{Model: model, Instructions: prompt.Instructions, Input: prompt.Messages, Stream: true}
-	for _, definition := range prompt.Tools {
-		r.Tools = append(r.Tools, json.RawMessage(definition))
-	}
-	return r
-}
 
 // Failure laisse au fournisseur le choix d’interpréter les champs distants.
 // Error ne les expose pas.
@@ -102,7 +83,7 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 		switch e.Type {
 		case "response.output_text.delta":
 			if err := stream.WriteText(e.Delta); err != nil {
-				if err == errAnswerTooLarge {
+				if err == ErrAnswerTooLarge {
 					return agent.Usage{}, calls.result(err)
 				}
 				return agent.Usage{}, err

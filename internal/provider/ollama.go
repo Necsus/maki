@@ -47,15 +47,11 @@ func (o ollama) ListModels(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
-func (o ollama) CheckModel(ctx context.Context, model string) error {
-	_, err := o.CheckModelWithTools(ctx, model)
-	return err
-}
-
-func (o ollama) CheckModelWithTools(ctx context.Context, model string) (bool, error) {
+func (o ollama) CheckModel(ctx context.Context, model string) (agent.ModelCapabilities, error) {
+	var caps agent.ModelCapabilities
 	response, err := o.api.request(ctx, http.MethodPost, "/api/show", map[string]string{"model": model})
 	if err != nil {
-		return false, fmt.Errorf("impossible de vérifier le modèle %q (Ollama est-il démarré ?) : %w", model, err)
+		return caps, fmt.Errorf("impossible de vérifier le modèle %q (Ollama est-il démarré ?) : %w", model, err)
 	}
 	defer response.Body.Close()
 	switch response.StatusCode {
@@ -64,16 +60,20 @@ func (o ollama) CheckModelWithTools(ctx context.Context, model string) (bool, er
 		// Les serveurs sans métadonnées exploitables restent utilisables en texte.
 		var details struct {
 			Capabilities []string `json:"capabilities"`
-			RemoteHost   string   `json:"remote_host"`
-			RemoteModel  string   `json:"remote_model"`
 		}
-		tools := o.api.trace == nil && err == nil && json.Unmarshal(body, &details) == nil &&
-			details.RemoteHost == "" && details.RemoteModel == "" && slices.Contains(details.Capabilities, "tools")
-		return tools, ctx.Err()
+		if err == nil && json.Unmarshal(body, &details) == nil {
+			switch {
+			case slices.Contains(details.Capabilities, "tools"):
+				caps.Tools = agent.ToolsSupported
+			case details.Capabilities != nil:
+				caps.Tools = agent.ToolsUnsupported
+			}
+		}
+		return caps, ctx.Err()
 	case http.StatusNotFound:
-		return false, fmt.Errorf("modèle %q introuvable dans Ollama ; voir les modèles installés avec `ollama list`", model)
+		return caps, fmt.Errorf("modèle %q introuvable dans Ollama ; voir les modèles installés avec `ollama list`", model)
 	default:
-		return false, fmt.Errorf("impossible de vérifier le modèle %q : Ollama a répondu HTTP %d", model, response.StatusCode)
+		return caps, fmt.Errorf("impossible de vérifier le modèle %q : Ollama a répondu HTTP %d", model, response.StatusCode)
 	}
 }
 
@@ -119,16 +119,16 @@ func (o ollama) ContextWindow(ctx context.Context, model string) *int {
 }
 
 func (o ollama) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
-	request := responses.NewRequest(model, prompt)
-	think := false
-	request.Think = &think
 	api := o.api
-	if prompt.HasReadData() || len(prompt.Tools) != 0 {
+	if prompt.HasToolData() || len(prompt.Tools) != 0 {
 		if api.trace != nil {
-			return agent.Usage{}, errors.New("Ollama : outil read indisponible en mode debug")
+			return agent.Usage{}, errors.New("Ollama : outils indisponibles en mode debug")
 		}
 		api = api.withoutRedirect()
 	}
+	request := responses.NewRequest(model, prompt)
+	think := false
+	request.Think = &think
 	response, err := api.request(ctx, http.MethodPost, "/v1/responses", request)
 	if err != nil {
 		return agent.Usage{}, fmt.Errorf("joindre Ollama : %w", err)

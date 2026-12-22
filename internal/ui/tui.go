@@ -67,7 +67,6 @@ type tui struct {
 	exchanges        []*exchange
 	history          string // rendu jusqu’à la dernière question incluse
 	turn             *turn
-	readConsent      *readConsent
 	compactConsent   compactConsent
 	autoCompact      *agent.Agent // Accord en mémoire pour cette instance du destinataire.
 	frame            int
@@ -251,10 +250,6 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case selectionResult:
 		return m, m.receiveSelection(msg)
 	case tea.KeyMsg:
-		if m.readConsent != nil && msg.Type != tea.KeyCtrlC {
-			m.readConsentKey(msg)
-			return m, nil
-		}
 		if m.compactConsent != noCompactConsent && msg.Type != tea.KeyCtrlC {
 			return m, m.compactConsentKey(msg)
 		}
@@ -460,10 +455,6 @@ func (m *tui) View() string {
 	}
 	if m.selection != nil {
 		return m.selectionScreen()
-	}
-	if m.readConsent != nil {
-		view, _ := m.readConsentView()
-		return view
 	}
 	if m.compactConsent != noCompactConsent {
 		view, _ := m.compactConsentView()

@@ -70,8 +70,9 @@ func TestOpenCodeMissingOrInvalidKey(t *testing.T) {
 
 func TestOpenCodeCatalog(t *testing.T) {
 	const mixed = `{"object":"list","data":[
-		{"id":"zeta-free","limit":{"context":65536},"api":{"messages":{"base_url":"https://ignore.example/"}},` + paidChatFields + `},
-		{"id":"alpha","limit":{"context":"inconnue"},` + paidChatFields + `},
+		{"id":"zeta-free","limit":{"context":65536},"capabilities":{"tools":{"supported":false}},"api":{"messages":{"base_url":"https://ignore.example/"}},` + paidChatFields + `},
+		{"id":"alpha","limit":{"context":"inconnue"},"capabilities":{"tools":{"supported":true}},` + paidChatFields + `},
+		{"id":"inconnu",` + paidChatFields + `},
 		{"id":"nom-ordinaire","type":"chat","modalities":{"input":["text"],"output":["text"]},"cost":{"text":{"input":{"price":0},"output":{"price":0}}}},
 		{"id":"unknown-price","type":"chat","modalities":{"input":["text"],"output":["text"]},"cost":{"text":{"input":{"price":1}}}},
 		{"id":"embedding","type":"embedding","modalities":{"input":["text"],"output":["text"]},"cost":{"text":{"input":{"price":1},"output":{"price":2}}}},
@@ -87,16 +88,22 @@ func TestOpenCodeCatalog(t *testing.T) {
 		checkOpenCodeHTTP(t, req, "GET", "https://opencode.ai/inference/v1/models", "")
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(mixed))}, nil
 	}, &trace)
-	if ids, err := p.ListModels(t.Context()); !slices.Equal(ids, []string{"alpha", "zeta-free"}) || err != nil {
+	if ids, err := p.ListModels(t.Context()); !slices.Equal(ids, []string{"alpha", "inconnu", "zeta-free"}) || err != nil {
 		t.Fatalf("catalogue = %v, erreur = %v", ids, err)
 	}
-	if err := p.CheckModel(t.Context(), "zeta-free"); err != nil {
-		t.Fatal(err)
+	if caps, err := p.CheckModel(t.Context(), "alpha"); err != nil || caps.Tools != agent.ToolsSupported || caps.StaticWindow != 0 {
+		t.Fatalf("capacités alpha : %+v (%v)", caps, err)
 	}
-	if err := p.CheckModel(t.Context(), "Zeta-free"); !errors.Is(err, agent.ErrModelUnavailable) {
+	if caps, err := p.CheckModel(t.Context(), "zeta-free"); err != nil || caps.Tools != agent.ToolsUnsupported || caps.StaticWindow != 65536 {
+		t.Fatalf("capacités zeta-free : %+v (%v)", caps, err)
+	}
+	if caps, err := p.CheckModel(t.Context(), "inconnu"); err != nil || caps.Tools != agent.ToolsUnknown {
+		t.Fatalf("capacités inconnu : %+v (%v)", caps, err)
+	}
+	if _, err := p.CheckModel(t.Context(), "Zeta-free"); !errors.Is(err, agent.ErrModelUnavailable) {
 		t.Fatalf("l’identifiant exact n’a pas été vérifié : %v", err)
 	}
-	if calls != 3 || strings.Contains(trace.String(), "ignore.example") || strings.Contains(trace.String(), fakeOpenCodeKey) || strings.Contains(trace.String(), "Authorization") {
+	if calls != 5 || strings.Contains(trace.String(), "ignore.example") || strings.Contains(trace.String(), fakeOpenCodeKey) || strings.Contains(trace.String(), "Authorization") {
 		t.Fatal("appel ou trace de catalogue inattendu")
 	}
 }
@@ -193,6 +200,42 @@ func TestOpenCodeUnexpectedTool(t *testing.T) {
 		t.Fatal("un appel d’outil inattendu ne doit pas transmettre ses arguments à la vue")
 	}
 	assertOpenCodeSafe(t, trace.String()+err.Error())
+}
+
+func TestOpenCodeToolRoundTripAndSecretFilter(t *testing.T) {
+	const call = `data: {"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":3},"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"echo","status":"completed","arguments":"{\"word\":\"abricot\"}"}]}}` + "\n\n"
+	const leak = `data: {"type":"response.completed","response":{"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"echo","status":"completed","arguments":"{\"word\":\"` + fakeOpenCodeKey + `\"}"}]}}` + "\n\n"
+	tool := agent.ToolDefinition{Name: "echo", Description: "Répète un mot.", Parameters: map[string]agent.ToolParameter{"word": {Type: "string"}}}
+	for _, offer := range []string{"opencode", "opencode-go"} {
+		t.Run(offer, func(t *testing.T) {
+			stream := call
+			p := openCodeOfferForTest(t, offer, func(req *http.Request) (*http.Response, error) {
+				defer req.Body.Close()
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(stream))}, nil
+			}, nil)
+			prompt := agent.Prompt{SessionID: fakeSession, Tools: []agent.ToolDefinition{tool}}
+			usage, err := p.Chat(t.Context(), "exact", prompt, io.Discard)
+			var requests *agent.ToolRequests
+			if !errors.As(err, &requests) || len(requests.Calls) != 1 || requests.Calls[0].CallID != "call_1" || requests.Calls[0].Incomplete ||
+				usage.Input == nil || *usage.Input != 10 || usage.Output == nil || *usage.Output != 3 {
+				t.Fatalf("appel ou mesures OpenCode : %+v, %v", usage, err)
+			}
+			stream = leak
+			_, err = p.Chat(t.Context(), "exact", prompt, io.Discard)
+			if err == nil || errors.As(err, &requests) {
+				t.Fatalf("fuite de clé dans un appel d’outil non bloquée : %v", err)
+			}
+			assertOpenCodeSafe(t, err.Error())
+		})
+	}
+	var trace strings.Builder
+	p := openCodeForTest(t, func(*http.Request) (*http.Response, error) {
+		t.Fatal("envoi d’outils en mode debug")
+		return nil, nil
+	}, &trace)
+	if _, err := p.Chat(t.Context(), "exact", agent.Prompt{SessionID: fakeSession, Tools: []agent.ToolDefinition{tool}}, io.Discard); err == nil || trace.Len() != 0 {
+		t.Fatalf("outils non bloqués en mode debug : %v", err)
+	}
 }
 
 func TestOpenCodeStream(t *testing.T) {

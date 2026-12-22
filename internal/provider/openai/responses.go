@@ -91,25 +91,30 @@ func (p *Provider) ListModels(ctx context.Context) ([]string, error) {
 	return available, nil
 }
 
-func (p *Provider) CheckModel(ctx context.Context, model string) error {
+func (p *Provider) CheckModel(ctx context.Context, model string) (agent.ModelCapabilities, error) {
+	caps := agent.ModelCapabilities{Tools: agent.ToolsSupported}
 	available, err := p.ListModels(ctx)
 	if err != nil {
-		return err
+		return agent.ModelCapabilities{}, err
 	}
 	if slices.Contains(available, model) {
-		return nil
+		return caps, nil
 	}
 	if len(available) == 0 {
-		return errors.New("aucun modèle accessible pour ce profil ChatGPT")
+		return agent.ModelCapabilities{}, errors.New("aucun modèle accessible pour ce profil ChatGPT")
 	}
 	quoted := make([]string, len(available))
 	for i, id := range available {
 		quoted[i] = fmt.Sprintf("%q", id)
 	}
-	return fmt.Errorf("modèle %q indisponible pour ce profil ChatGPT ; modèles accessibles : %s", model, strings.Join(quoted, ", "))
+	return agent.ModelCapabilities{}, fmt.Errorf("modèle %q indisponible pour ce profil ChatGPT ; modèles accessibles : %s", model, strings.Join(quoted, ", "))
 }
 
 func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	noRedirect := prompt.HasToolData() || len(prompt.Tools) != 0
+	if p.trace != nil && noRedirect {
+		return agent.Usage{}, errors.New("ChatGPT : outils indisponibles en mode debug")
+	}
 	request := responses.NewRequest(model, prompt)
 	store := false
 	request.Store = &store
@@ -117,13 +122,20 @@ func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, 
 	if err != nil {
 		return agent.Usage{}, errors.New("encodage de la requête ChatGPT impossible")
 	}
-	resp, err := p.request(ctx, http.MethodPost, "/responses", body, prompt.HasReadData())
+	resp, err := p.request(ctx, http.MethodPost, "/responses", body, noRedirect)
 	if err != nil {
 		return agent.Usage{}, err
 	}
 	defer resp.Body.Close()
 	usage, err := responses.ReadStream(ctx, resp.Body, out, p.trace)
+	var requests *agent.ToolRequests
 	var failure *responses.Failure
+	if errors.As(err, &requests) {
+		if errors.As(requests.Cause, &failure) {
+			requests.Cause = apiFailure(0, failure.Code)
+		}
+		return usage, fmt.Errorf("ChatGPT : %w", err)
+	}
 	if errors.As(err, &failure) {
 		return agent.Usage{}, apiFailure(0, failure.Code)
 	}

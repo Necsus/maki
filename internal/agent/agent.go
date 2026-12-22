@@ -17,31 +17,28 @@ const SystemInstructions = "Tu es Maki, un assistant de programmation dans le te
 // ErrModelUnavailable distingue un modèle absent d’un échec d’accès au catalogue.
 var ErrModelUnavailable = errors.New("modèle indisponible")
 
+// Message contient soit du texte, soit un appel ou un résultat d’outil.
 type Message struct {
-	Role      string `json:"role,omitempty"`
-	Content   string `json:"content,omitempty"`
-	Type      string `json:"type,omitempty"`
-	CallID    string `json:"call_id,omitempty"`
-	Name      string `json:"name,omitempty"`
-	Arguments string `json:"arguments,omitempty"`
-	Output    string `json:"output,omitempty"`
+	Role, Content string
+	Call          *ToolCall
+	Result        *ToolResult
 }
 
 // Prompt sépare les instructions du harnais des messages ordonnés du tour.
 type Prompt struct {
-	SessionID    string `json:"-"` // Métadonnée de transport, hors instructions et messages.
+	SessionID    string // Métadonnée de transport, hors instructions et messages.
 	Instructions string
 	Messages     []Message
-	Tools        []string
-	hasReadData  bool
+	Tools        []ToolDefinition
+	hasToolData  bool
 }
 
-func (p Prompt) HasReadResult() bool {
-	return slices.ContainsFunc(p.Messages, func(m Message) bool { return m.Type == "function_call_output" })
+func (p Prompt) HasToolHistory() bool {
+	return slices.ContainsFunc(p.Messages, func(m Message) bool { return m.Call != nil || m.Result != nil })
 }
 
-// HasReadData inclut les extraits encodés en texte et les résumés qui en dérivent.
-func (p Prompt) HasReadData() bool { return p.hasReadData || p.HasReadResult() }
+// HasToolData inclut les résultats encodés en texte et les résumés qui en dérivent.
+func (p Prompt) HasToolData() bool { return p.hasToolData || p.HasToolHistory() }
 
 // Usage décrit une seule inférence. nil distingue une mesure absente du zéro.
 type Usage struct {
@@ -65,7 +62,7 @@ type Conversation struct {
 	Usage           Usage // Dernière inférence du dernier tour réussi.
 	UsageBeforeTool *ToolUsage
 	Estimate        *Estimate
-	hasReadResult   bool // Inclut un résumé dérivé d’un extrait.
+	hasToolData     bool // Inclut un résumé dérivé d’un résultat d’outil.
 	hasSummary      bool // Le premier message est le résumé généré.
 	sessionID       string
 }
@@ -81,7 +78,7 @@ func (c *Conversation) session() string {
 	return c.sessionID
 }
 
-func (c *Conversation) HasReadResult() bool { return c.hasReadResult }
+func (c *Conversation) HasToolData() bool { return c.hasToolData }
 
 type windowProvider interface {
 	ContextWindow(ctx context.Context, model string) *int
@@ -89,32 +86,32 @@ type windowProvider interface {
 
 // Provider reçoit le prompt d’un tour en lecture seule, sans le conserver.
 type Provider interface {
-	CheckModel(ctx context.Context, model string) error
+	CheckModel(ctx context.Context, model string) (ModelCapabilities, error)
 	// Chat écrit les fragments dans l’ordre. Un texte partiel peut précéder
 	// une erreur. Une demande d’outil confirmée (ToolRequests sans Cause)
 	// peut être accompagnée des mesures déclarées pour cette inférence.
 	Chat(ctx context.Context, model string, prompt Prompt, out io.Writer) (Usage, error)
 }
 
-type toolModelProvider interface {
-	CheckModelWithTools(ctx context.Context, model string) (bool, error)
-}
+type ToolSupport uint8
 
-// Une fenêtre statique peut être obtenue lors de la vérification, sans nouvel appel après le tour.
-type modelWindowProvider interface {
-	CheckModelWithWindow(ctx context.Context, model string) (int, error)
-}
+const (
+	ToolsUnknown ToolSupport = iota
+	ToolsUnsupported
+	ToolsSupported
+)
 
-type modelCapabilities struct {
-	tools  bool
-	window int
+// ModelCapabilities décrit le modèle sur la route vérifiée par le fournisseur.
+type ModelCapabilities struct {
+	Tools        ToolSupport
+	StaticWindow int // Zéro si inconnue ; la fenêtre chargée peut être mesurée après le tour.
 }
 
 type Agent struct {
 	provider Provider
 	model    string
 	// La vue peut inspecter les capacités pendant que le tour les découvre.
-	capabilities atomic.Pointer[modelCapabilities]
+	capabilities atomic.Pointer[ModelCapabilities]
 }
 
 // NewFromCatalog sélectionne un modèle listé sans requête. La vérification a lieu au premier envoi.
@@ -136,16 +133,7 @@ func (a *Agent) prepare(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	var capabilities modelCapabilities
-	var err error
-	switch p := a.provider.(type) {
-	case toolModelProvider:
-		capabilities.tools, err = p.CheckModelWithTools(ctx, a.model)
-	case modelWindowProvider:
-		capabilities.window, err = p.CheckModelWithWindow(ctx, a.model)
-	default:
-		err = a.provider.CheckModel(ctx, a.model)
-	}
+	capabilities, err := a.provider.CheckModel(ctx, a.model)
 	if err != nil {
 		return err
 	}
@@ -164,23 +152,21 @@ func (a *Agent) Ask(ctx context.Context, current *Conversation, question string,
 	return a.AskWithTools(ctx, current, question, out, nil, nil)
 }
 
-// AskWithTools ne propose des outils que pour un tour interactif avec confirmation possible.
-func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, question string, out io.Writer, selection *ToolSelection, confirm func(ReadRequest) bool) (*Conversation, error) {
+// AskWithTools sépare l’observation des exécutions du texte produit par le modèle.
+func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, question string, out io.Writer, selection *ToolSelection, observe func(ToolExecution)) (*Conversation, error) {
 	if err := a.prepare(ctx); err != nil {
 		return nil, err
 	}
 	var prompt Prompt
 	var answer strings.Builder
-	var hasReadResult bool
+	var hasToolData bool
 	var offered []catalogTool
 	if current == nil {
 		prompt.SessionID = current.session()
 	} else {
-		if confirm != nil {
-			offered = selection.offered(a)
-		}
+		offered = selection.offered(a)
 		prompt = historyPrompt(current, definitions(offered))
-		hasReadResult = current.hasReadResult
+		hasToolData = current.hasToolData
 		out = io.MultiWriter(out, &answer)
 	}
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
@@ -190,10 +176,10 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 	if errors.As(err, &requests) {
 		answer.Reset()
 		first := usage
-		usage, err = a.completeTool(ctx, &prompt, requests, offered, selection.all(), confirm, out)
+		usage, err = a.completeTool(ctx, &prompt, requests, offered, selection.all(), observe, out)
 		if err == nil {
 			beforeTool = &ToolUsage{Name: requests.Calls[0].Name, Usage: first}
-			hasReadResult = true
+			hasToolData = true
 		}
 	}
 	if err != nil {
@@ -210,7 +196,7 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		occupied := *usage.Input + *usage.Output
 		estimate.Occupied = &occupied
 	}
-	if window := a.capabilities.Load().window; window > 0 {
+	if window := a.capabilities.Load().StaticWindow; window > 0 {
 		estimate.Window = &window
 	} else if p, ok := a.provider.(windowProvider); ok {
 		lookup, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
@@ -225,14 +211,14 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		Usage:           usage,
 		UsageBeforeTool: beforeTool,
 		Estimate:        estimate,
-		hasReadResult:   hasReadResult,
+		hasToolData:     hasToolData,
 		hasSummary:      current.hasSummary,
 		sessionID:       prompt.SessionID,
 	}, nil
 }
 
-func historyPrompt(current *Conversation, tools []string) Prompt {
-	prompt := Prompt{SessionID: current.session(), Instructions: SystemInstructions, Tools: tools, hasReadData: current.hasReadResult}
+func historyPrompt(current *Conversation, tools []ToolDefinition) Prompt {
+	prompt := Prompt{SessionID: current.session(), Instructions: SystemInstructions, Tools: tools, hasToolData: current.hasToolData}
 	prompt.Messages = make([]Message, len(current.Messages), len(current.Messages)+2)
 	copy(prompt.Messages, current.Messages)
 	return prompt
@@ -241,19 +227,19 @@ func historyPrompt(current *Conversation, tools []string) Prompt {
 // Sans outil annoncé, transporter les anciens résultats en texte ordinaire,
 // sans rejouer l’outil ni modifier l’historique gardé par Maki.
 func (p Prompt) forTransport() Prompt {
-	if len(p.Tools) != 0 || !p.HasReadResult() {
+	if len(p.Tools) != 0 || !p.HasToolHistory() {
 		return p
 	}
 	messages := slices.Clone(p.Messages)
 	for i, m := range messages {
-		switch m.Type {
-		case "function_call":
-			messages[i] = Message{Role: "assistant", Content: "Appel d’outil précédent : " + m.Name + " " + m.Arguments}
-		case "function_call_output":
-			messages[i] = Message{Role: "assistant", Content: "Données renvoyées par l’outil lors d’un tour précédent :\n" + m.Output}
+		switch {
+		case m.Call != nil:
+			messages[i] = Message{Role: "assistant", Content: "Appel d’outil précédent : " + m.Call.Name + " " + m.Call.Arguments}
+		case m.Result != nil:
+			messages[i] = Message{Role: "assistant", Content: "Données renvoyées par l’outil lors d’un tour précédent :\n" + m.Result.Output}
 		}
 	}
 	p.Messages = messages
-	p.hasReadData = true
+	p.hasToolData = true
 	return p
 }

@@ -12,10 +12,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const readDir = "docs/guide"
+
 func makeReadRoot(t *testing.T) {
 	t.Helper()
 	t.Chdir(t.TempDir())
-	if err := os.Mkdir(readDir, 0700); err != nil {
+	if err := os.MkdirAll(readDir, 0700); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -27,24 +29,55 @@ func writeReadFile(t *testing.T, path, text string) {
 	}
 }
 
+func TestReadFromLaunchDirectory(t *testing.T) {
+	makeReadRoot(t)
+	tool := readDefinition()
+	for _, path := range []string{"essai.txt", readDir + "/essai.md"} {
+		writeReadFile(t, path, "ligne 1\nligne 2")
+		args := tool.parseArguments(`{"path":"` + path + `"}`)
+		got, err := tool.Run(t.Context(), args)
+		if err != nil || got != readHeader+"ligne 1\nligne 2" {
+			t.Fatalf("%s : %q, %v", path, got, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	args := tool.parseArguments(`{"path":"essai.txt"}`)
+	if got, err := tool.Run(ctx, args); got != "" || !errors.Is(err, context.Canceled) {
+		t.Fatalf("lecture annulée : %q, %v", got, err)
+	}
+	t.Chdir(t.TempDir())
+	writeReadFile(t, "essai.txt", "autre dossier")
+	if got, err := tool.Run(t.Context(), args); got != "" || !errors.Is(err, errReadChanged) {
+		t.Fatalf("changement de racine : %q, %v", got, err)
+	}
+}
+
 func TestReadRejectsUnexpectedFileTypes(t *testing.T) {
-	const name = "essai.txt"
-	const path = readDir + "/" + name
+	const path = readDir + "/essai.txt"
 	for _, tc := range []struct {
 		name  string
 		setup func() error
 	}{
 		{"lien symbolique interne", func() error { return os.Symlink("autre.txt", path) }},
-		{"lien symbolique externe", func() error { return os.Symlink("../exterieur.txt", path) }},
+		{"lien symbolique externe", func() error { return os.Symlink("../../../exterieur.txt", path) }},
 		{"lien physique", func() error { return os.Link("exterieur.txt", path) }},
 		{"répertoire", func() error { return os.Mkdir(path, 0700) }},
 		{"tube", func() error { return unix.Mkfifo(path, 0600) }},
 		{"fichier absent", func() error { return nil }},
-		{"racine symbolique", func() error {
+		{"dossier intermédiaire symbolique", func() error {
+			writeReadFile(t, path, "marqueur intérieur")
 			if err := os.Rename(readDir, "ailleurs"); err != nil {
 				return err
 			}
-			return os.Symlink("ailleurs", readDir)
+			return os.Symlink("../ailleurs", readDir)
+		}},
+		{"premier dossier symbolique", func() error {
+			writeReadFile(t, path, "marqueur intérieur")
+			if err := os.Rename("docs", "ailleurs"); err != nil {
+				return err
+			}
+			return os.Symlink("ailleurs", "docs")
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -54,10 +87,8 @@ func TestReadRejectsUnexpectedFileTypes(t *testing.T) {
 			if err := tc.setup(); err != nil {
 				t.Fatal(err)
 			}
-			got, err := readAfterConsent(t.Context(), name, ReadRequest{Path: path, Start: 1, End: 1}, func(ReadRequest) bool {
-				t.Fatal("demande de confirmation pour une cible invalide")
-				return false
-			})
+			tool := readDefinition()
+			got, err := tool.Run(t.Context(), tool.parseArguments(`{"path":"`+path+`"}`))
 			if got != "" || err == nil || strings.Contains(err.Error(), "marqueur") {
 				t.Fatalf("cible non refusée ou fuite : %q, %v", got, err)
 			}
@@ -65,59 +96,36 @@ func TestReadRejectsUnexpectedFileTypes(t *testing.T) {
 	}
 }
 
-func TestReadRechecksTargetAfterConsent(t *testing.T) {
-	const name = "essai.txt"
-	const path = readDir + "/" + name
-	for _, action := range []string{"accord", "refus", "annulation", "fichier remplacé", "fichier modifié", "lien ajouté", "racine remplacée"} {
+func TestReadRechecksTargetFromRoot(t *testing.T) {
+	const path = readDir + "/essai.txt"
+	for _, action := range []string{"fichier remplacé", "fichier modifié", "lien ajouté", "dossier remplacé"} {
 		t.Run(action, func(t *testing.T) {
 			makeReadRoot(t)
 			writeReadFile(t, path, "extrait synthétique")
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			request := ReadRequest{Path: path, Start: 1, End: 1}
-			got, err := readAfterConsent(ctx, name, request, func(shown ReadRequest) bool {
-				if shown != request {
-					t.Fatalf("plage présentée : %+v", shown)
-				}
-				var err error
-				switch action {
-				case "refus":
-					return false
-				case "annulation":
-					cancel()
-				case "fichier remplacé":
-					writeReadFile(t, readDir+"/neuf.txt", "autre cible")
-					err = os.Rename(readDir+"/neuf.txt", path)
-				case "fichier modifié":
-					writeReadFile(t, path, "autre contenu")
-				case "lien ajouté":
-					err = os.Link(path, "nouveau-lien.txt")
-				case "racine remplacée":
-					if err := os.Rename(readDir, "ancienne"); err != nil {
-						t.Fatal(err)
-					}
-					err = os.Mkdir(readDir, 0700)
-				}
-				if err != nil {
+			root, err := captureReadRoot()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var original unix.Stat_t
+			if unix.Stat(path, &original) != nil || !stillReadTarget(root, path, original) {
+				t.Fatal("cible initiale introuvable")
+			}
+			switch action {
+			case "fichier remplacé":
+				writeReadFile(t, "neuf.txt", "autre cible")
+				err = os.Rename("neuf.txt", path)
+			case "fichier modifié":
+				writeReadFile(t, path, "autre contenu")
+			case "lien ajouté":
+				err = os.Link(path, "nouveau-lien.txt")
+			case "dossier remplacé":
+				if err := os.Rename("docs", "ancienne"); err != nil {
 					t.Fatal(err)
 				}
-				return true
-			})
-			if action == "accord" {
-				if err != nil || got != readHeader+"extrait synthétique" {
-					t.Fatalf("lecture autorisée : %q, %v", got, err)
-				}
-				return
+				err = os.Symlink("ancienne", "docs")
 			}
-			want := errReadChanged
-			switch action {
-			case "refus":
-				want = errReadRefused
-			case "annulation":
-				want = context.Canceled
-			}
-			if got != "" || !errors.Is(err, want) {
-				t.Fatalf("extrait : %q, erreur : %v, attendu : %v", got, err, want)
+			if err != nil || stillReadTarget(root, path, original) {
+				t.Fatalf("changement de cible non détecté : %v", err)
 			}
 		})
 	}

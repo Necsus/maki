@@ -1,6 +1,7 @@
 package copilot
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,138 @@ import (
 	"github.com/necsus/maki/internal/provider/responses"
 )
 
+type chatMessage struct {
+	Role       string         `json:"role"`
+	Content    *string        `json:"content,omitempty"`
+	ToolCallID string         `json:"tool_call_id,omitempty"`
+	ToolCalls  []chatToolCall `json:"tool_calls,omitempty"`
+}
+
+type chatToolCall struct {
+	ID       string           `json:"id"`
+	Type     string           `json:"type"`
+	Function chatCallFunction `json:"function"`
+}
+
+type chatCallFunction struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+type chatTool struct {
+	Type     string           `json:"type"`
+	Function chatToolFunction `json:"function"`
+}
+
+type chatToolFunction struct {
+	Name        string                 `json:"name"`
+	Description string                 `json:"description"`
+	Parameters  responses.ObjectSchema `json:"parameters"`
+}
+
+type anthropicMessage struct {
+	Role    string `json:"role"`
+	Content any    `json:"content"`
+}
+
+type anthropicBlock struct {
+	Type      string          `json:"type"`
+	ID        string          `json:"id,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	Input     json.RawMessage `json:"input,omitempty"`
+	ToolUseID string          `json:"tool_use_id,omitempty"`
+	Content   *string         `json:"content,omitempty"`
+}
+
+type anthropicTool struct {
+	Name        string                 `json:"name"`
+	Description string                 `json:"description"`
+	InputSchema responses.ObjectSchema `json:"input_schema"`
+}
+
+func encodeChatMessages(instructions string, messages []agent.Message) []chatMessage {
+	encoded := make([]chatMessage, 0, len(messages)+1)
+	if instructions != "" {
+		encoded = append(encoded, chatMessage{Role: "system", Content: &instructions})
+	}
+	for _, m := range messages {
+		switch {
+		case m.Call != nil:
+			encoded = append(encoded, chatMessage{
+				Role: "assistant",
+				ToolCalls: []chatToolCall{{
+					ID: m.Call.CallID, Type: "function",
+					Function: chatCallFunction{Name: m.Call.Name, Arguments: m.Call.Arguments},
+				}},
+			})
+		case m.Result != nil:
+			output := m.Result.Output
+			encoded = append(encoded, chatMessage{Role: "tool", ToolCallID: m.Result.CallID, Content: &output})
+		default:
+			content := m.Content
+			encoded = append(encoded, chatMessage{Role: m.Role, Content: &content})
+		}
+	}
+	return encoded
+}
+
+func encodeChatTools(tools []agent.ToolDefinition) []chatTool {
+	if len(tools) == 0 {
+		return nil
+	}
+	encoded := make([]chatTool, 0, len(tools))
+	for _, def := range tools {
+		encoded = append(encoded, chatTool{
+			Type:     "function",
+			Function: chatToolFunction{Name: def.Name, Description: def.Description, Parameters: responses.EncodeParameters(def.Parameters)},
+		})
+	}
+	return encoded
+}
+
+func encodeAnthropicMessages(messages []agent.Message) ([]anthropicMessage, error) {
+	if messages == nil {
+		return nil, nil
+	}
+	encoded := make([]anthropicMessage, 0, len(messages))
+	for _, m := range messages {
+		switch {
+		case m.Call != nil:
+			raw := bytes.TrimSpace([]byte(m.Call.Arguments))
+			if len(raw) == 0 || raw[0] != '{' || !json.Valid(raw) {
+				return nil, errors.New("arguments d’outil invalides")
+			}
+			encoded = append(encoded, anthropicMessage{
+				Role:    "assistant",
+				Content: []anthropicBlock{{Type: "tool_use", ID: m.Call.CallID, Name: m.Call.Name, Input: json.RawMessage(raw)}},
+			})
+		case m.Result != nil:
+			output := m.Result.Output
+			encoded = append(encoded, anthropicMessage{
+				Role:    "user",
+				Content: []anthropicBlock{{Type: "tool_result", ToolUseID: m.Result.CallID, Content: &output}},
+			})
+		default:
+			encoded = append(encoded, anthropicMessage{Role: m.Role, Content: m.Content})
+		}
+	}
+	return encoded, nil
+}
+
+func encodeAnthropicTools(tools []agent.ToolDefinition) []anthropicTool {
+	if len(tools) == 0 {
+		return nil
+	}
+	encoded := make([]anthropicTool, 0, len(tools))
+	for _, def := range tools {
+		encoded = append(encoded, anthropicTool{
+			Name: def.Name, Description: def.Description,
+			InputSchema: responses.EncodeParameters(def.Parameters),
+		})
+	}
+	return encoded
+}
+
 func (r modelRoute) encode(prompt agent.Prompt) ([]byte, error) {
 	switch r.path {
 	case responsesPath:
@@ -17,30 +150,31 @@ func (r modelRoute) encode(prompt agent.Prompt) ([]byte, error) {
 		payload.Store = new(bool)
 		return json.Marshal(payload)
 	case completionsPath:
-		messages := prompt.Messages
-		if prompt.Instructions != "" {
-			system := agent.Message{Role: "system", Content: prompt.Instructions}
-			messages = append([]agent.Message{system}, messages...)
-		}
 		return json.Marshal(struct {
 			Model    string          `json:"model"`
-			Messages []agent.Message `json:"messages"`
+			Messages []chatMessage   `json:"messages"`
+			Tools    []chatTool      `json:"tools,omitempty"`
 			Stream   bool            `json:"stream"`
 			Options  map[string]bool `json:"stream_options"`
-		}{r.id, messages, true, map[string]bool{"include_usage": true}})
+		}{r.id, encodeChatMessages(prompt.Instructions, prompt.Messages), encodeChatTools(prompt.Tools), true, map[string]bool{"include_usage": true}})
 	case messagesPath:
 		// Messages exige un plafond même si le catalogue n’en annonce pas.
 		limit := r.maxTokens
 		if limit <= 0 {
 			limit = 8192
 		}
+		messages, err := encodeAnthropicMessages(prompt.Messages)
+		if err != nil {
+			return nil, err
+		}
 		return json.Marshal(struct {
-			Model     string          `json:"model"`
-			System    string          `json:"system,omitempty"`
-			Messages  []agent.Message `json:"messages"`
-			Stream    bool            `json:"stream"`
-			MaxTokens int             `json:"max_tokens"`
-		}{r.id, prompt.Instructions, prompt.Messages, true, limit})
+			Model     string             `json:"model"`
+			System    string             `json:"system,omitempty"`
+			Messages  []anthropicMessage `json:"messages"`
+			Tools     []anthropicTool    `json:"tools,omitempty"`
+			Stream    bool               `json:"stream"`
+			MaxTokens int                `json:"max_tokens"`
+		}{r.id, prompt.Instructions, messages, encodeAnthropicTools(prompt.Tools), true, limit})
 	default:
 		return nil, errors.New("protocole GitHub Copilot inconnu")
 	}
@@ -96,6 +230,16 @@ func completionsUsage(raw json.RawMessage) agent.Usage {
 	return usage
 }
 
+type completionToolDelta struct {
+	Index    *int   `json:"index"`
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
 type completionChunk struct {
 	Error   *streamError    `json:"error"`
 	Usage   json.RawMessage `json:"usage"`
@@ -103,33 +247,43 @@ type completionChunk struct {
 		Index  int    `json:"index"`
 		Finish string `json:"finish_reason"`
 		Delta  struct {
-			Content  string            `json:"content"`
-			Tools    []json.RawMessage `json:"tool_calls"`
-			Function *json.RawMessage  `json:"function_call"`
+			Content  string                `json:"content"`
+			Tools    []completionToolDelta `json:"tool_calls"`
+			Function *json.RawMessage      `json:"function_call"`
 		} `json:"delta"`
 	} `json:"choices"`
 }
 
 func (p *Provider) readCompletions(stream *responses.SSEStream) (agent.Usage, error) {
 	var usage agent.Usage
-	var stopped bool
+	var calls streamedCalls
+	var stopped, toolStop bool
 	for {
 		data, err := stream.Next()
 		if err != nil {
-			return agent.Usage{}, err
+			return agent.Usage{}, calls.result(err)
 		}
 		if string(data) == "[DONE]" {
-			if !stopped || !stream.HasText() {
+			if !stopped {
+				return agent.Usage{}, calls.result(errIncomplete)
+			}
+			if calls.hasAny() {
+				if !toolStop {
+					return agent.Usage{}, calls.result(errIncomplete)
+				}
+				return usage, calls.result(nil)
+			}
+			if toolStop || !stream.HasText() {
 				return agent.Usage{}, errIncomplete
 			}
 			return usage, nil
 		}
 		var chunk completionChunk
 		if json.Unmarshal(data, &chunk) != nil {
-			return agent.Usage{}, errInvalidEvent
+			return agent.Usage{}, calls.result(errInvalidEvent)
 		}
 		if chunk.Error != nil {
-			return agent.Usage{}, chunk.Error.failure()
+			return agent.Usage{}, calls.result(chunk.Error.failure())
 		}
 		// Le bloc de mesures peut arriver après finish_reason, sans choix.
 		if len(chunk.Usage) != 0 && string(chunk.Usage) != "null" {
@@ -137,26 +291,42 @@ func (p *Provider) readCompletions(stream *responses.SSEStream) (agent.Usage, er
 		}
 		if len(chunk.Choices) == 0 {
 			if chunk.Choices == nil && len(chunk.Usage) == 0 {
-				return agent.Usage{}, errInvalidEvent
+				return agent.Usage{}, calls.result(errInvalidEvent)
 			}
 			continue
 		}
 		choice := chunk.Choices[0]
 		if stopped || len(chunk.Choices) != 1 || choice.Index != 0 {
-			return agent.Usage{}, errInvalidEvent
+			return agent.Usage{}, calls.result(errInvalidEvent)
 		}
-		if len(choice.Delta.Tools) != 0 || choice.Delta.Function != nil {
-			return agent.Usage{}, errTool
+		if choice.Delta.Function != nil {
+			calls.missingKey = true
+		}
+		for _, tc := range choice.Delta.Tools {
+			if pending := calls.find(tc.Index); pending != nil {
+				if tc.Type != "" && tc.Type != "function" {
+					pending.broken = true
+				}
+				pending.merge(&pending.id, tc.ID)
+				pending.merge(&pending.name, tc.Function.Name)
+				pending.append(tc.Function.Arguments)
+			}
 		}
 		if err := p.writeDelta(stream, choice.Delta.Content); err != nil {
+			if err == responses.ErrAnswerTooLarge {
+				return agent.Usage{}, calls.result(err)
+			}
 			return agent.Usage{}, err
 		}
 		switch choice.Finish {
 		case "stop":
 			stopped = true
+		case "tool_calls":
+			stopped, toolStop = true, true
+			calls.closeAll()
 		case "":
 		default:
-			return agent.Usage{}, errIncomplete
+			return agent.Usage{}, calls.result(errIncomplete)
 		}
 	}
 }

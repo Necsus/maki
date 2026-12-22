@@ -23,7 +23,7 @@ func (out *terminalText) answer(ctx context.Context, a *agent.Agent, question st
 		defer cancel()
 		reply.stop = startSpinner(ctx, out, cancel)
 	}
-	next, err := a.AskWithTools(ctx, out.conversation, question, dst, out.session.Tools, nil)
+	next, err := a.Ask(ctx, out.conversation, question, dst)
 	var requests *agent.ToolRequests
 	if out.conversation != nil && errors.As(err, &requests) {
 		err = nil // Un statut local, pas une erreur à afficher comme réponse du modèle.

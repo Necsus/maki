@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -13,13 +16,17 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider"
+	"github.com/necsus/maki/internal/provider/responses"
 )
 
-func syntheticTool(run func(context.Context, map[string]any, func(agent.ReadRequest) bool) (string, error)) agent.Tool {
+func syntheticTool(run func(context.Context, map[string]any) (string, error)) agent.Tool {
 	return agent.Tool{
-		Name: "echo_test", Description: "Répète un mot synthétique.",
-		Parameters: map[string]agent.ToolParameter{"word": {Type: "string"}},
-		Run:        run,
+		ToolDefinition: agent.ToolDefinition{
+			Name: "echo_test", Description: "Répète un mot synthétique.",
+			Parameters: map[string]agent.ToolParameter{"word": {Type: "string"}},
+		},
+		Run: run,
 	}
 }
 
@@ -33,53 +40,143 @@ func selectTestTools(t *testing.T, option *string, others ...agent.Tool) *agent.
 }
 
 func toolCallStream(name, args string) string {
-	return fmt.Sprintf(`data: {"type":"response.completed","response":{"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":%q,"status":"completed","arguments":%q}]}}`, name, args) + "\n\n"
+	return fmt.Sprintf(`data: {"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":3},"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":%q,"status":"completed","arguments":%q}]}}`, name, args) + "\n\n"
+}
+
+type simulatedResponsesProvider struct{ transport *localTransport }
+
+func (p simulatedResponsesProvider) CheckModel(context.Context, string) (agent.ModelCapabilities, error) {
+	p.transport.checks++
+	return agent.ModelCapabilities{Tools: agent.ToolsSupported, StaticWindow: 65536}, nil
+}
+
+func (p simulatedResponsesProvider) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	body, err := json.Marshal(responses.NewRequest(model, prompt))
+	if err != nil {
+		return agent.Usage{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://responses.example/v1/responses", bytes.NewReader(body))
+	if err != nil {
+		return agent.Usage{}, err
+	}
+	resp, err := p.transport.RoundTrip(req)
+	if err != nil {
+		return agent.Usage{}, err
+	}
+	defer resp.Body.Close()
+	return responses.ReadStream(ctx, resp.Body, out, nil)
 }
 
 func TestToolCatalogInspectionAndDispatch(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("read indisponible sur cette plateforme")
 	}
+	for _, name := range []string{"ollama", "omlx", "simulé"} {
+		t.Run(name, func(t *testing.T) {
+			checkToolCatalogTurn(t, name)
+		})
+	}
+}
+
+func checkToolCatalogTurn(t *testing.T, name string) {
+	t.Helper()
+	t.Setenv("OMLX_API_KEY", "")
 	called := 0
-	fake := syntheticTool(func(_ context.Context, args map[string]any, _ func(agent.ReadRequest) bool) (string, error) {
+	fake := syntheticTool(func(_ context.Context, args map[string]any) (string, error) {
 		called++
 		return "Résultat synthétique : " + args["word"].(string), nil
 	})
-	tr := &localTransport{show: `{"capabilities":["tools"]}`, streams: []string{
-		toolCallStream("echo_test", `{"word":"abricot"}`), plainStream, toolCallStream("echo_test", `{"word":"résumé"}`),
+	tr := &localTransport{show: `{"capabilities":["tools"]}`, window: 32768, streams: []string{
+		plainStream, toolCallStream("echo_test", `{"word":"abricot"}`), measuredAnswer(22), toolCallStream("echo_test", `{"word":"résumé"}`),
 	}}
-	a := readAgent(t, "ollama", tr)
+	var p agent.Provider = simulatedResponsesProvider{tr}
+	window, lookups := 65536, []int(nil)
+	if name == "ollama" || name == "omlx" {
+		var err error
+		p, err = provider.New(name, "", &http.Client{Transport: tr}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		window, lookups = 32768, []int{1, 3}
+	}
+	a := agent.NewFromCatalog(p, "test")
 	option := "echo_test, read, echo_test"
-	selection := selectTestTools(t, &option, fake)
-	m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "test", Tools: selection}, false)
+	m := newTUI(t.Context(), a, SessionInfo{Provider: name, Model: "test", Tools: selectTestTools(t, &option, fake)}, false)
+	submitModelTest(m, "/context")
+	if tr.checks != 0 || !strings.Contains(m.inspection, "au prochain envoi") || strings.Contains(m.inspection, "proposé au prochain envoi") || strings.Contains(m.inspection, "proposés au prochain envoi") {
+		t.Fatal(m.inspection)
+	}
+	finishModelTurn(t, m, "Bonjour")
 	submitModelTest(m, "/context")
 	_, rendered, found := strings.Cut(m.inspection, "Outils proposés au prochain envoi :\n")
-	inspected := strings.Split(strings.TrimSuffix(rendered, "\n\nAucun échange en mémoire."), "\n\n")
-	if !found || len(inspected) != 2 || !strings.Contains(inspected[0], `"name": "read"`) || !strings.Contains(inspected[1], `"name": "echo_test"`) ||
-		!slices.Equal(inspected, selectTestTools(t, nil, fake).Definitions(a)) || len(tr.requests) != 0 {
+	rendered, _, _ = strings.Cut(rendered, "\n\nÉchanges avant la prochaine question :")
+	inspected := strings.Split(rendered, "\n\n")
+	if !found || (name != "omlx" && tr.checks != 1) || len(tr.requests) != 1 || len(inspected) != 2 ||
+		!strings.HasPrefix(inspected[0], "read :") || !strings.HasPrefix(inspected[1], "echo_test :") {
 		t.Fatal(m.inspection)
 	}
 	finishModelTurn(t, m, "Répète abricot")
-	if called != 1 || len(tr.requests) != 2 || len(tr.requests[1].Input) != 3 || tr.requests[1].Input[2].Output != "Résultat synthétique : abricot" {
-		t.Fatalf("traitement ou relance incorrecte : %d, %+v", called, tr.requests)
+	if called != 1 || (name != "omlx" && tr.checks != 1) || len(tr.requests) != 3 || !slices.Equal(tr.lookups, lookups) {
+		t.Fatalf("traitement, relance ou vérification : %d, %+v", called, tr)
 	}
-	for _, request := range tr.requests {
-		if len(request.Tools) != len(inspected) {
-			t.Fatalf("définitions envoyées : %s", request.Tools)
-		}
-		for i, definition := range inspected {
-			var compact bytes.Buffer
-			if json.Compact(&compact, []byte(definition)) != nil || compact.String() != string(request.Tools[i]) {
-				t.Fatalf("définition différente de /context : %s", request.Tools[i])
-			}
-		}
+	if !strings.Contains(m.current().beforeTool, `echo_test(word="abricot") · exécuté`) || strings.Contains(m.current().beforeTool, "Résultat synthétique") {
+		t.Fatalf("trace d’outil : %q", m.current().beforeTool)
 	}
+	checkCatalogRoundTrip(t, m, tr.requests[1:3], inspected, window)
 	previous := m.conversation
 	submitModelTest(m, "/compact")
 	key(m, tea.KeyCtrlY)
 	finishCompact(t, m)
-	if called != 1 || len(tr.requests) != 3 || m.conversation != previous || !strings.Contains(m.current().notice, "non exécuté") {
+	if called != 1 || len(tr.requests) != 4 || m.conversation != previous || !strings.Contains(m.current().notice, "non exécuté") {
 		t.Fatalf("outil exécuté ou résultat adopté pendant le compactage : %s", m.current().notice)
+	}
+}
+
+func checkCatalogRoundTrip(t *testing.T, m *tui, requests []responses.Request, inspected []string, window int) {
+	t.Helper()
+	first, next := requests[0], requests[1]
+	if !reflect.DeepEqual(first.Tools, next.Tools) || len(next.Input) != 5 || !slices.Equal(first.Input, next.Input[:3]) {
+		t.Fatalf("préfixe modifié à la relance : %+v", next)
+	}
+	call, result := next.Input[3], next.Input[4]
+	if call.Type != "function_call" || call.Name != "echo_test" || call.CallID != "call_1" || call.Arguments != `{"word":"abricot"}` ||
+		result.Type != "function_call_output" || result.CallID != call.CallID || result.Output == nil || *result.Output != "Résultat synthétique : abricot" {
+		t.Fatalf("relance incorrecte : %+v", next.Input)
+	}
+	if m.conversation.Estimate.Window == nil || *m.conversation.Estimate.Window != window {
+		t.Fatalf("fenêtre : %+v", m.conversation.Estimate)
+	}
+	submitModelTest(m, "/context")
+	for _, want := range []string{"Inférence 1 (demande de echo_test)\nEntrée : 10   Sortie : 3", "Inférence 2 (après echo_test)\nEntrée : 20",
+		`Appel "echo_test" ("call_1")`, `Résultat ("call_1")`, *result.Output, strings.Join(inspected, "\n\n")} {
+		if !strings.Contains(m.inspection, want) {
+			t.Fatalf("%q absent de /context : %s", want, m.inspection)
+		}
+	}
+	checkInspectedDefinitions(t, first, inspected)
+}
+
+func checkInspectedDefinitions(t *testing.T, request responses.Request, inspected []string) {
+	t.Helper()
+	if len(request.Tools) != len(inspected) {
+		t.Fatalf("définitions envoyées : %+v", request.Tools)
+	}
+	for i, wire := range request.Tools {
+		params := make(map[string]agent.ToolParameter)
+		var required []string
+		for name, p := range wire.Parameters.Properties {
+			params[name] = agent.ToolParameter(p)
+			if p.DefaultInt == nil {
+				required = append(required, name)
+			}
+		}
+		slices.Sort(required)
+		if !slices.Equal(wire.Parameters.Required, required) || wire.Parameters.AdditionalProperties {
+			t.Fatalf("contrat Responses incorrect : %+v", wire)
+		}
+		if toolDefinitionText(agent.ToolDefinition{Name: wire.Name, Description: wire.Description, Parameters: params}) != inspected[i] {
+			t.Fatalf("définition différente de /context : %+v", wire)
+		}
 	}
 }
 
@@ -91,12 +188,15 @@ func TestToolCatalogRejectsUnannouncedOrInvalidCalls(t *testing.T) {
 		{"modèle sans outils", "echo_test", `{"word":"abricot"}`, "incompatible", "non proposé"},
 		{"doublon", "echo_test", `{"word":"abricot","word":"poire"}`, "", "arguments invalides"},
 		{"paramètre supplémentaire", "echo_test", `{"word":"abricot","extra":0}`, "", "arguments invalides"},
+		{"JSON mal formé", "echo_test", `{"word":`, "", "arguments invalides"},
+		{"incomplet", "echo_test", `{"word":"abricot"}`, "incomplet", "demande incomplète"},
+		{"multiple", "echo_test", `{"word":"abricot"}`, "multiple", "Appels multiples"},
 		{"mauvais type", "echo_test", `{"word":0}`, "", "arguments invalides"},
 		{"manquant", "echo_test", `{}`, "", "arguments invalides"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			calls := 0
-			fake := syntheticTool(func(context.Context, map[string]any, func(agent.ReadRequest) bool) (string, error) {
+			fake := syntheticTool(func(context.Context, map[string]any) (string, error) {
 				calls++
 				return "sortie inattendue", nil
 			})
@@ -107,7 +207,15 @@ func TestToolCatalogRejectsUnannouncedOrInvalidCalls(t *testing.T) {
 			case "incompatible":
 				show = `{"capabilities":["completion"]}`
 			}
-			tr := &localTransport{show: show, streams: []string{toolCallStream(tc.name, tc.args)}}
+			stream := toolCallStream(tc.name, tc.args)
+			switch tc.setup {
+			case "incomplet":
+				stream = strings.Replace(stream, `"status":"completed"`, `"status":"in_progress"`, 1)
+			case "multiple":
+				const second = `data: {"type":"response.output_item.done","item":{"type":"function_call","id":"fc_2","call_id":"call_2","name":"echo_test","arguments":"{\"word\":\"deux\"}"}}` + "\n\n"
+				stream = second + stream
+			}
+			tr := &localTransport{show: show, streams: []string{stream}}
 			m := newTUI(t.Context(), readAgent(t, "ollama", tr), SessionInfo{Provider: "ollama", Model: "test", Tools: selectTestTools(t, &option, fake)}, false)
 			if tc.setup == "désactivé" {
 				submitModelTest(m, "/tools disable echo_test")
@@ -121,51 +229,18 @@ func TestToolCatalogRejectsUnannouncedOrInvalidCalls(t *testing.T) {
 	}
 }
 
-func TestToolsKeepReadHistoryAndSelection(t *testing.T) {
-	m, tr := newReadLoop(t, readOneLine(), answeredRead, plainStream)
-	showReadConsent(t, m)
-	key(m, tea.KeyCtrlY)
-	drainReadTurn(m)
-	submitModelTest(m, "/tools disable read")
-	if !strings.Contains(m.inspection, "read : désactivé") {
-		t.Fatal(m.inspection)
-	}
-	submitModelTest(m, "/context")
-	if strings.Contains(m.inspection, "Outil proposé") || !strings.Contains(m.inspection, "extrait autorisé") {
-		t.Fatal(m.inspection)
-	}
-	finishModelTurn(t, m, "Encore ?")
-	if len(tr.requests) != 3 || len(tr.requests[2].Tools) != 0 || !strings.Contains(tr.requests[2].Input[2].Content, "extrait autorisé") {
-		t.Fatalf("historique et catalogue après désactivation : %+v", tr.requests)
-	}
-	submitModelTest(m, "/clear")
-	remote := &modelBackend{models: []string{"remote"}}
-	m.actions.WithoutLogin = func(context.Context, string) (Catalog, error) { return remote.catalog(), nil }
-	submitModelTest(m, "/provider")
-	selectCopilot(t, m)
-	finishSelection(t, m, key(m, tea.KeyEnter))
-	pickModel(t, m)
-	submitModelTest(m, "/tools")
-	if !strings.Contains(m.inspection, "read : désactivé · indisponible") {
-		t.Fatal(m.inspection)
-	}
-	submitModelTest(m, "/tools enable read")
-	finishModelTurn(t, m, "Question ordinaire")
-	submitModelTest(m, "/tools")
-	if !strings.Contains(m.inspection, "read : indisponible (fournisseur ou modèle sans outils)") || len(remote.requests) != 1 || len(m.conversation.Messages) != 2 {
-		t.Fatalf("changement de destinataire ou /clear : %q, %+v", m.inspection, m.conversation)
-	}
-}
-
 func TestToolsInitiallyDisabledCanBeEnabled(t *testing.T) {
-	hasEcho := func(tools []json.RawMessage) bool {
-		return slices.ContainsFunc(tools, func(tool json.RawMessage) bool {
-			return bytes.Contains(tool, []byte(`"name":"echo_test"`))
-		})
+	hasEcho := func(request responses.Request) bool {
+		for _, tool := range request.Tools {
+			if tool.Name == "echo_test" {
+				return true
+			}
+		}
+		return false
 	}
 	for _, option := range []string{"", "read"} {
 		t.Run("-tools="+option, func(t *testing.T) {
-			fake := syntheticTool(func(context.Context, map[string]any, func(agent.ReadRequest) bool) (string, error) {
+			fake := syntheticTool(func(context.Context, map[string]any) (string, error) {
 				return "résultat fictif", nil
 			})
 			tr := &localTransport{show: `{"capabilities":["tools"]}`, streams: []string{plainStream, plainStream}}
@@ -176,7 +251,7 @@ func TestToolsInitiallyDisabledCanBeEnabled(t *testing.T) {
 				t.Fatal(m.inspection)
 			}
 			submitModelTest(m, "/context")
-			if strings.Contains(m.inspection, `"name": "echo_test"`) || len(tr.requests) != 0 {
+			if strings.Contains(m.inspection, "echo_test : Répète") || len(tr.requests) != 0 {
 				t.Fatal(m.inspection)
 			}
 			finishModelTurn(t, m, "Avant activation")
@@ -184,7 +259,7 @@ func TestToolsInitiallyDisabledCanBeEnabled(t *testing.T) {
 			if option != "" {
 				want = len(selectNativeTools(t).Definitions(a))
 			}
-			if len(tr.requests) != 1 || len(tr.requests[0].Tools) != want || hasEcho(tr.requests[0].Tools) {
+			if len(tr.requests) != 1 || len(tr.requests[0].Tools) != want || hasEcho(tr.requests[0]) {
 				t.Fatalf("catalogue initial inattendu : %+v", tr.requests)
 			}
 			submitModelTest(m, "/tools enable echo_test")
@@ -192,11 +267,11 @@ func TestToolsInitiallyDisabledCanBeEnabled(t *testing.T) {
 				t.Fatal(m.inspection)
 			}
 			submitModelTest(m, "/context")
-			if strings.Count(m.inspection, `"name": "echo_test"`) != 1 || len(tr.requests) != 1 {
+			if strings.Count(m.inspection, "echo_test : Répète") != 1 || len(tr.requests) != 1 {
 				t.Fatal(m.inspection)
 			}
 			finishModelTurn(t, m, "Après activation")
-			if len(tr.requests) != 2 || len(tr.requests[1].Tools) != want+1 || !hasEcho(tr.requests[1].Tools) {
+			if len(tr.requests) != 2 || len(tr.requests[1].Tools) != want+1 || !hasEcho(tr.requests[1]) {
 				t.Fatalf("catalogue après activation inattendu : %+v", tr.requests)
 			}
 		})

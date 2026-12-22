@@ -14,7 +14,9 @@ import (
 
 type chatFunc func(context.Context, io.Writer) error
 
-func (chatFunc) CheckModel(context.Context, string) error { return nil }
+func (chatFunc) CheckModel(context.Context, string) (agent.ModelCapabilities, error) {
+	return agent.ModelCapabilities{}, nil
+}
 
 func (f chatFunc) Chat(ctx context.Context, _ string, _ agent.Prompt, out io.Writer) (agent.Usage, error) {
 	return agent.Usage{}, f(ctx, out)

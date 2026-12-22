@@ -4,32 +4,37 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
 )
 
-// Tool décrit un outil natif. Tous ses paramètres sont requis ; Run ne reçoit
-// que des arguments conformes au schéma et reste responsable des permissions.
+// Run reçoit les arguments validés, valeurs par défaut comprises.
+// Les restrictions d’accès restent propres à l’outil.
 type Tool struct {
+	ToolDefinition
+	Unavailable string // Restriction locale, jamais envoyée au modèle.
+	Run         func(context.Context, map[string]any) (string, error)
+}
+
+// ToolDefinition ne contient que le contrat visible par le modèle.
+// Un paramètre sans valeur par défaut est obligatoire. Aucune autre clé n’est admise.
+type ToolDefinition struct {
 	Name, Description string
 	Parameters        map[string]ToolParameter
-	Unavailable       string // Restriction locale, jamais envoyée au modèle.
-	Run               func(context.Context, map[string]any, func(ReadRequest) bool) (string, error)
 }
 
 type ToolParameter struct {
-	Type        string `json:"type"`
-	Minimum     *int   `json:"minimum,omitempty"`
-	Maximum     *int   `json:"maximum,omitempty"`
-	Description string `json:"description,omitempty"`
+	Type        string
+	Minimum     *int
+	Maximum     *int
+	DefaultInt  *int
+	Description string
 }
 
 type catalogTool struct {
 	Tool
-	definition string
-	enabled    bool
+	enabled bool
 }
 
 // ToolSelection appartient à la session, pas au destinataire. Une bascule
@@ -78,11 +83,18 @@ func compileTool(tool Tool) (catalogTool, error) {
 	if !toolName.MatchString(tool.Name) || strings.TrimSpace(tool.Description) == "" || tool.Run == nil || tool.Parameters == nil {
 		return catalogTool{}, fmt.Errorf("catalogue : définition incomplète ou invalide pour %q", tool.Name)
 	}
-	params := make(map[string]ToolParameter, len(tool.Parameters))
 	for name, p := range tool.Parameters {
 		if !toolName.MatchString(name) || !p.valid() {
 			return catalogTool{}, fmt.Errorf("catalogue : paramètre %q invalide pour %q", name, tool.Name)
 		}
+	}
+	tool.ToolDefinition = tool.ToolDefinition.clone()
+	return catalogTool{Tool: tool}, nil
+}
+
+func (def ToolDefinition) clone() ToolDefinition {
+	params := make(map[string]ToolParameter, len(def.Parameters))
+	for name, p := range def.Parameters {
 		if p.Minimum != nil {
 			v := *p.Minimum
 			p.Minimum = &v
@@ -91,36 +103,24 @@ func compileTool(tool Tool) (catalogTool, error) {
 			v := *p.Maximum
 			p.Maximum = &v
 		}
+		if p.DefaultInt != nil {
+			v := *p.DefaultInt
+			p.DefaultInt = &v
+		}
 		params[name] = p
 	}
-	tool.Parameters = params
-	wire := struct {
-		Type        string `json:"type"`
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Parameters  struct {
-			Type                 string                   `json:"type"`
-			Properties           map[string]ToolParameter `json:"properties"`
-			Required             []string                 `json:"required"`
-			AdditionalProperties bool                     `json:"additionalProperties"`
-		} `json:"parameters"`
-	}{Type: "function", Name: tool.Name, Description: tool.Description}
-	wire.Parameters.Type = "object"
-	wire.Parameters.Properties = params
-	wire.Parameters.Required = slices.AppendSeq([]string{}, maps.Keys(params))
-	slices.Sort(wire.Parameters.Required)
-	definition, err := json.MarshalIndent(wire, "", "  ")
-	if err != nil {
-		return catalogTool{}, fmt.Errorf("catalogue : encoder %q : %w", tool.Name, err)
-	}
-	return catalogTool{Tool: tool, definition: string(definition)}, nil
+	def.Parameters = params
+	return def
 }
 
 func (p ToolParameter) valid() bool {
 	switch p.Type {
 	case "string":
-		return p.Minimum == nil && p.Maximum == nil
+		return p.Minimum == nil && p.Maximum == nil && p.DefaultInt == nil
 	case "integer":
+		if p.DefaultInt != nil {
+			return p.inRange(*p.DefaultInt)
+		}
 		return p.Minimum == nil || p.Maximum == nil || *p.Minimum <= *p.Maximum
 	default:
 		return false
@@ -152,10 +152,20 @@ func (tool Tool) parseArguments(raw string) map[string]any {
 		}
 		args[name] = value
 	}
-	if len(args) != len(tool.Parameters) {
-		return nil
+	for name, p := range tool.Parameters {
+		if _, present := args[name]; present {
+			continue
+		}
+		if p.DefaultInt == nil {
+			return nil
+		}
+		args[name] = *p.DefaultInt
 	}
 	return args
+}
+
+func (p ToolParameter) inRange(value int) bool {
+	return (p.Minimum == nil || value >= *p.Minimum) && (p.Maximum == nil || value <= *p.Maximum)
 }
 
 func (p ToolParameter) decode(d *json.Decoder) any {
@@ -167,8 +177,7 @@ func (p ToolParameter) decode(d *json.Decoder) any {
 		}
 	case "integer":
 		var value *int
-		if d.Decode(&value) == nil && value != nil &&
-			(p.Minimum == nil || *value >= *p.Minimum) && (p.Maximum == nil || *value <= *p.Maximum) {
+		if d.Decode(&value) == nil && value != nil && p.inRange(*value) {
 			return *value
 		}
 	}
@@ -193,20 +202,25 @@ func (s *ToolSelection) SetEnabled(name string, enabled bool) (*ToolSelection, e
 	return s, fmt.Errorf("outil %q inconnu", name)
 }
 
-func (tool catalogTool) unavailable(a *Agent) string {
-	if tool.Unavailable != "" {
-		return tool.Unavailable
+func (a *Agent) toolRestriction() string {
+	var capabilities *ModelCapabilities
+	if a != nil {
+		capabilities = a.capabilities.Load()
 	}
-	if a == nil || a.NeedsModelCheck() {
+	switch {
+	case capabilities == nil:
 		return "capacités du modèle à vérifier au prochain envoi"
-	}
-	if !a.capabilities.Load().tools {
+	case capabilities.Tools == ToolsSupported:
+		return ""
+	case capabilities.Tools == ToolsUnsupported:
 		return "fournisseur ou modèle sans outils"
+	default:
+		return "prise en charge des outils inconnue"
 	}
-	return ""
 }
 
 func (s *ToolSelection) Status(a *Agent, modeRestriction string) []string {
+	modelRestriction := a.toolRestriction()
 	var lines []string
 	for _, tool := range s.all() {
 		state := "activé"
@@ -215,7 +229,10 @@ func (s *ToolSelection) Status(a *Agent, modeRestriction string) []string {
 		}
 		reason := modeRestriction
 		if reason == "" {
-			reason = tool.unavailable(a)
+			reason = tool.Unavailable
+		}
+		if reason == "" {
+			reason = modelRestriction
 		}
 		if reason != "" {
 			unavailable := "indisponible (" + reason + ")"
@@ -231,21 +248,24 @@ func (s *ToolSelection) Status(a *Agent, modeRestriction string) []string {
 }
 
 func (s *ToolSelection) offered(a *Agent) []catalogTool {
+	if a.toolRestriction() != "" {
+		return nil
+	}
 	var offered []catalogTool
 	for _, tool := range s.all() {
-		if tool.enabled && tool.unavailable(a) == "" {
+		if tool.enabled && tool.Unavailable == "" {
 			offered = append(offered, tool)
 		}
 	}
 	return offered
 }
 
-func (s *ToolSelection) Definitions(a *Agent) []string { return definitions(s.offered(a)) }
+func (s *ToolSelection) Definitions(a *Agent) []ToolDefinition { return definitions(s.offered(a)) }
 
-func definitions(tools []catalogTool) []string {
-	var result []string
+func definitions(tools []catalogTool) []ToolDefinition {
+	var result []ToolDefinition
 	for _, tool := range tools {
-		result = append(result, tool.definition)
+		result = append(result, tool.ToolDefinition.clone())
 	}
 	return result
 }

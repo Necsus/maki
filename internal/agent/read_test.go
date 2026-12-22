@@ -13,6 +13,15 @@ func TestReadArguments(t *testing.T) {
 	if parseReadArguments(good) != (ReadRequest{Path: "docs/fichier fictif.txt", Start: 1, End: 200}) {
 		t.Fatal("arguments valides refusés")
 	}
+	for raw, want := range map[string]ReadRequest{
+		`{"path":"test.md"}`:                  {Path: "test.md", Start: 1, End: 200},
+		`{"path":"a/b/c.txt","start_line":2}`: {Path: "a/b/c.txt", Start: 2, End: 201},
+		`{"path":"test.md","line_count":3}`:   {Path: "test.md", Start: 1, End: 3},
+	} {
+		if got := parseReadArguments(raw); got != want {
+			t.Errorf("%s : plage %+v, attendu %+v", raw, got, want)
+		}
+	}
 	for _, path := range []string{"", "/tmp/fichier", `C:\fichier`, "C:fichier", `docs\x`, "../x", "docs/../x", "./x", "docs//x", "docs/", "docs/\x1b"} {
 		raw, err := json.Marshal(map[string]any{"path": path, "start_line": 1, "line_count": 1})
 		if err != nil || parseReadArguments(string(raw)) != (ReadRequest{}) {
@@ -20,7 +29,7 @@ func TestReadArguments(t *testing.T) {
 		}
 	}
 	for _, args := range []string{
-		`null`, `[]`, `{"path":"x"}`, `{"Path":"x","start_line":1,"line_count":1}`,
+		`null`, `[]`, `{}`, `{"start_line":1}`, `{"path":"x"}`, `{"path":"x.md","line_count":null}`, `{"path":"x.md","start_line":9223372036854775807}`, `{"Path":"x","start_line":1,"line_count":1}`,
 		good + ` {}`, strings.Replace(good, `:200`, `:201`, 1), strings.Replace(good, `:200`, `:0`, 1),
 		strings.Replace(good, `:1`, `:0`, 1), strings.Replace(good, `:1`, `:1.5`, 1),
 		strings.Replace(good, `:1`, `:null`, 1), strings.Replace(good, `:1`, `:"1"`, 1),

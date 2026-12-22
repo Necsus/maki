@@ -14,6 +14,8 @@ func TestToolCatalogRejectsAmbiguousDefinitions(t *testing.T) {
 		{"description absente", func(tool *Tool) { tool.Description = " " }},
 		{"contrat absent", func(tool *Tool) { tool.Parameters = nil }},
 		{"type inconnu", func(tool *Tool) { tool.Parameters["path"] = ToolParameter{Type: "objet"} }},
+		{"défaut hors limites", func(tool *Tool) { *tool.Parameters["line_count"].DefaultInt = 0 }},
+		{"défaut de mauvais type", func(tool *Tool) { tool.Parameters["path"] = ToolParameter{Type: "string", DefaultInt: new(int)} }},
 		{"traitement absent", func(tool *Tool) { tool.Run = nil }},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
@@ -39,15 +41,16 @@ func TestToolSelectionKeepsCompiledContractAndSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &Agent{}
-	a.capabilities.Store(&modelCapabilities{tools: true})
+	a.capabilities.Store(&ModelCapabilities{Tools: ToolsSupported})
 	disabled, err := s.SetEnabled(readName, false)
 	if err != nil || len(disabled.Definitions(a)) != 0 || len(s.Definitions(a)) != 1 {
 		t.Fatalf("bascule non isolée : %v", err)
 	}
 	*tools[0].Parameters["line_count"].Maximum = 1
+	*s.Definitions(a)[0].Parameters["line_count"].Maximum = 1
 	tool := s.offered(a)[0]
 	if tool.parseArguments(`{"path":"maki-read/fictif.txt","start_line":1,"line_count":2}`) == nil ||
-		!strings.Contains(tool.definition, `"maximum": 200`) {
-		t.Fatal("le contrat compilé ne doit pas suivre les modifications de la déclaration")
+		*s.Definitions(a)[0].Parameters["line_count"].Maximum != 200 {
+		t.Fatal("le contrat validé ne doit pas suivre les modifications de la déclaration ou de sa copie")
 	}
 }

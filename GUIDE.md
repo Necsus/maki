@@ -88,7 +88,7 @@ Il faut un compte Copilot sur GitHub.com, un trousseau système accessible et un
 
 1. En plein écran, choisis GitHub Copilot dans le menu des fournisseurs ou lance `go run ./cmd/maki -provider copilot`. Si Maki affiche un code, saisis-le sur `https://github.com/login/device` et vérifie l’application et le compte avant d’autoriser `read:user`. Ne partage pas le code. `Échap` annule l’attente dans Maki. Le code n’est ni tracé ni mémorisé.
 2. Si GitHub accepte l’échange, Maki conserve le jeton GitHub dans le trousseau et renouvelle le jeton Copilot temporaire en mémoire. Choisis un identifiant dans les modèles de conversation accessibles. Pour les lister hors plein écran, utilise `-provider copilot -model '?'` : l’erreur liste les identifiants sans générer de réponse. Pour ouvrir un modèle directement, utilise `-provider copilot -model IDENTIFIANT` avec l’identifiant exact.
-3. Avant d’envoyer une question, consulte `/context` et tape `/clear` si tu ne veux pas transmettre les échanges précédents. Maki envoie le contexte actif à Copilot, sans outil. L’usage peut consommer le forfait et entraîner des frais selon le budget du compte. Maki n’envoie pas la requête une seconde fois en cas d’échec.
+3. Avant d’envoyer une question, consulte `/context` et tape `/clear` si tu ne veux pas transmettre les échanges précédents. Maki envoie le contexte actif à Copilot et propose les outils activés si le catalogue du modèle annonce `tool_calls`. L’usage peut consommer le forfait et entraîner des frais selon le budget du compte. Maki n’envoie pas la requête une seconde fois en cas d’échec.
 
 Maki ne propose de code que si tu choisis explicitement Copilot dans le menu des fournisseurs ou avec `-provider copilot`, et seulement si l’entrée et `stderr` sont des terminaux. `/model` et la reprise sans argument utilisent l’accès existant. Si la reprise échoue, sélectionne GitHub Copilot dans le menu pour réessayer. Si GitHub refuse le jeton mémorisé, déconnecte-toi localement avant de réessayer.
 
@@ -108,7 +108,7 @@ go run ./cmd/maki -provider opencode -model IDENTIFIANT
 
 En plein écran, la première commande ouvre le même catalogue que la ligne **OpenCode (à l’usage)** dans `/provider`. `-model '?'` liste sans génération les identifiants de conversation texte dont le [catalogue](https://opencode.ai/docs/console/api/models/#inference-model-lists) établit le caractère payant. Les modèles gratuits réservés au client OpenCode et les entrées ambiguës sont exclus. Avec `-model IDENTIFIANT`, utilise l’identifiant exact. Maki ne remplace pas un modèle indisponible et n’essaie pas la route Go.
 
-Chaque génération, y compris un compactage autorisé, peut débiter les crédits de l’espace. Maki envoie au [point d’accès Responses](https://opencode.ai/docs/console/harnesses/#base-urls) le modèle, la question et, en mode interactif, l’instruction de Maki et le contexte actif. Inspecte `/context` et tape `/clear` si tu ne veux pas transmettre les échanges précédents. Maki ne propose pas `read` à ce fournisseur. La clé n’est envoyée qu’en `Authorization: Bearer` à `https://opencode.ai`, sans suivre les redirections. Un identifiant aléatoire de conversation sert au routage et au cache : il change après `/clear`, au relancement et pour chaque ligne d’une entrée redirigée. Il reste en mémoire uniquement.
+Chaque génération, y compris un compactage autorisé, peut débiter les crédits de l’espace. Maki envoie au [point d’accès Responses](https://opencode.ai/docs/console/harnesses/#base-urls) le modèle, la question et, en mode interactif, l’instruction de Maki et le contexte actif. Inspecte `/context` et tape `/clear` si tu ne veux pas transmettre les échanges précédents. Si le modèle annonce `capabilities.tools.supported: true`, Maki propose les outils activés en plein écran hors `-debug`. La clé n’est envoyée qu’en `Authorization: Bearer` à `https://opencode.ai`, sans suivre les redirections. Un identifiant aléatoire de conversation sert au routage et au cache : il change après `/clear`, au relancement et pour chaque ligne d’une entrée redirigée. Il reste en mémoire uniquement.
 
 `-debug` montre le JSON des requêtes et les fragments reçus, pas la clé, les en-têtes ni les erreurs brutes. Les [compteurs de contexte](#lire-les-compteurs) ne mesurent pas la facturation. Pour vérifier le débit, consulte l’historique d’utilisation de la Console.
 
@@ -220,19 +220,29 @@ Maki annonce le compactage après la réponse et ne tente pas de compacter le r�
 
 Tape `/tools` pour voir les états. `/tools disable read` désactive `read` pour le prochain envoi et `/tools enable read` l’active, même après un lancement avec `-tools=`. Les choix survivent à `/clear` et au changement de fournisseur ou de modèle, mais pas à une relance. La commande fonctionne aussi en mode texte interactif et avec `-debug`, où les outils restent indisponibles.
 
-`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Un outil proposé reste soumis à ses autorisations d’exécution.
+`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Avec `read` actif, la lecture et l’envoi de l’extrait au modèle sont automatiques.
 
 Pour ajouter un outil natif depuis les sources, suis la [procédure de développement](DEVELOPPEMENT.md#ajouter-un-outil-natif).
 
-### Autoriser une lecture d’essai
+<a id="autoriser-une-lecture-dessai"></a>
 
-`read` est disponible en plein écran sur macOS et Linux, hors `-debug`. Choisis Ollama et un modèle que le serveur déclare compatible avec `tools` et ne signale pas comme distant. Avec oMLX, OpenAI, GitHub Copilot, OpenCode, Windows ou en mode texte, Maki ne propose pas l’outil. Ollama doit aussi prendre en charge les [appels de fonction dans Responses](https://docs.ollama.com/api/openai-responses). La capacité `tools` ne garantit pas que le modèle choisira de s’en servir. Maki se fie aux métadonnées du serveur ; pour garder l’inférence sur ta machine, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
+### Observer une lecture
 
-1. Dans le répertoire de lancement, crée `maki-read/fictif.txt` avec trois lignes de texte non sensible et distinctes. Dans Maki, demande la ligne 2 de `maki-read/fictif.txt` via `read`.
-2. Si le modèle appelle l’outil, vérifie le fichier, la plage et le destinataire affichés. `Échap` refuse. `Ctrl+Y` autorise la lecture et l’envoi au destinataire affiché. L’extrait rejoint le contexte et suit les prochains envois, même après un changement de modèle ou de fournisseur. Pour ne pas transmettre cet historique, utilise `/clear`.
-3. Après la réponse finale, ouvre `/context`. Tu y verras l’appel, l’extrait et la réponse dans cet ordre, ainsi que les mesures de la demande de lecture et celles de la relance.
+**Le modèle peut demander une lecture sans que tu aies nommé le fichier.** Dès que `read` est proposé, Maki exécute les appels valides et transmet l’extrait sans confirmation. Le dossier de lancement et ses sous-dossiers sont accessibles, y compris si le modèle est distant. Si tu ne veux pas partager ces fichiers, démarre avec `-tools=` ou tape `/tools disable read` avant ta question. `/clear` retire les extraits du contexte mais ne désactive pas l’outil.
 
-Place uniquement des données d’essai dans `maki-read/`. Maki accepte des fichiers ordinaires UTF-8 `.txt` ou `.md`, sans sous-dossier, ni fichier caché, ni lien symbolique ou fichier à plusieurs liens physiques. Les noms doivent utiliser des lettres ASCII, des chiffres, des espaces ou `._-`. Les noms usuels de secrets et d’identifiants sont refusés ; cela ne détecte pas les secrets dans le texte. Une lecture est limitée à 200 lignes, 32 Kio de résultat et 1 Mio parcouru. Une troncature par ces limites est signalée. Si la première ligne demandée n’est pas atteinte, Maki n’envoie pas d’extrait.
+`read` est disponible en plein écran sur macOS et Linux, hors `-debug`, sur tous les fournisseurs pris en charge :
+- **Ollama** : modèles déclarés compatibles avec `tools` dans `/api/show`, locaux ou distants.
+- **OpenCode / OpenCode Go** : modèles déclarés `capabilities.tools.supported: true` dans `/v1/models`.
+- **GitHub Copilot** : modèles déclarés `capabilities.supports.tool_calls: true` dans `/models`, sur les trois protocoles (Responses, Chat Completions et Messages).
+- **oMLX** et **OpenAI (forfait ChatGPT)** : proposés par défaut sur leur route Responses faute de champ de capacité dans le catalogue ; utilise `-tools=` ou `/tools disable read` si un modèle les refuse.
+
+Le modèle choisit s’il appelle l’outil. Pour garder l’inférence sur ta machine avec Ollama, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
+
+1. Lance Maki dans un dossier d’essai ne contenant que des données fictives, dont `docs/fictif.txt` avec trois lignes distinctes. Demande « Utilise read pour lire docs/fictif.txt ». Seul `path` est obligatoire. Sans autre argument, Maki lit jusqu’à 200 lignes à partir de la première.
+2. Demande ensuite « Lis uniquement la deuxième ligne de docs/fictif.txt avec read ». Si le modèle appelle l’outil avec cette plage, le fil affiche `Outil · read(line_count=1, path="docs/fictif.txt", start_line=2) · exécuté`. Le statut décrit l’exécution locale, même si la relance échoue. La trace ne recopie pas l’extrait ; la réponse du modèle peut le citer.
+3. Après la réponse finale, ouvre `/context` pour voir l’appel original, le résultat et les mesures des deux inférences. Au changement de fournisseur, le contexte suit le prochain envoi, extraits et résumés compris.
+
+Maki accepte les fichiers ordinaires UTF-8 `.txt` ou `.md` par chemin relatif. Les noms peuvent contenir des lettres ASCII, des chiffres, des espaces ou `._-`. Maki refuse les composants cachés, `..`, les liens symboliques, les fichiers à plusieurs liens physiques et les changements de périphérique. Le filtrage des noms sensibles ne détecte pas les secrets dans le texte. Une lecture est limitée à 200 lignes, 32 Kio de résultat et 1 Mio parcouru. Une troncature par ces limites est signalée. Si la première ligne demandée n’est pas atteinte, Maki n’envoie pas d’extrait.
 
 Maki n’autorise qu’une lecture et une relance par question. Un refus, une erreur, une interruption ou une seconde demande d’outil laisse le contexte précédent intact. Interrompre la relance ou taper `/clear` n’annule pas un envoi déjà effectué.
 
@@ -263,9 +273,9 @@ Sur macOS ou Linux, depuis la racine du dépôt, lance ce test. Il utilise un fi
 go test ./internal/ui -run '^TestReadLoopSuccess$' -v
 ```
 
-1. Dans les deux requêtes affichées, vérifie que `model`, `instructions` et `tools` sont identiques. Les premiers éléments de `input` sont inchangés. La relance ajoute `function_call`, puis `function_call_output` avec la seule ligne autorisée, `extrait autorisé`.
+1. Dans les deux requêtes affichées, vérifie que `model`, `instructions` et `tools` sont identiques. Les premiers éléments de `input` sont inchangés. La relance ajoute `function_call`, puis `function_call_output` avec la seule ligne demandée, `extrait autorisé`.
 2. Dans le premier `/context` affiché, compare la demande de lecture et la relance : la simulation indique respectivement 0 token de cache et une mesure absente (`—`). L’occupation vaut 22 tokens (20 en entrée et 2 en sortie à la relance). Le `/context` suivant, après une réponse sans outil, n’affiche plus qu’une inférence.
-3. Pour observer les compteurs d’un fournisseur réel, suis la [lecture d’essai](#autoriser-une-lecture-dessai) sans `-debug`. Garde le même modèle et utilise uniquement des données fictives. Un préfixe préservé dans la requête ne prouve pas sa réutilisation par le serveur. Seuls ses compteurs la déclarent ; zéro ou `—` sont des résultats valables.
+3. Pour observer les compteurs d’un fournisseur réel, suis la [lecture d’essai](#observer-une-lecture) sans `-debug`. Garde le même modèle et utilise uniquement des données fictives. Un préfixe préservé dans la requête ne prouve pas sa réutilisation par le serveur. Seuls ses compteurs la déclarent ; zéro ou `—` sont des résultats valables.
 
 ## Mode texte et scripts
 

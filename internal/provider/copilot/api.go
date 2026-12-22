@@ -129,6 +129,7 @@ const (
 type modelRoute struct {
 	id, path  string
 	maxTokens int
+	tools     agent.ToolSupport
 }
 
 // Ne jamais utiliser un chemin arbitraire du catalogue comme destination.
@@ -158,6 +159,7 @@ func (p *Provider) catalog(ctx context.Context) ([]modelRoute, error) {
 				} `json:"limits"`
 				Supports struct {
 					Streaming *bool `json:"streaming"`
+					ToolCalls *bool `json:"tool_calls"`
 				} `json:"supports"`
 			} `json:"capabilities"`
 			Policy struct {
@@ -184,7 +186,15 @@ func (p *Provider) catalog(ctx context.Context) ([]modelRoute, error) {
 		if streaming := m.Capabilities.Supports.Streaming; streaming != nil && !*streaming {
 			continue
 		}
-		route := modelRoute{id: m.ID, path: path, maxTokens: m.Capabilities.Limits.MaxOutput}
+		tools := agent.ToolsUnknown
+		if supported := m.Capabilities.Supports.ToolCalls; supported != nil {
+			if *supported {
+				tools = agent.ToolsSupported
+			} else {
+				tools = agent.ToolsUnsupported
+			}
+		}
+		route := modelRoute{id: m.ID, path: path, maxTokens: m.Capabilities.Limits.MaxOutput, tools: tools}
 		if m.Policy.State == "enabled" {
 			enabled = append(enabled, route)
 		} else if m.Policy.State != "" {
@@ -217,13 +227,13 @@ func (p *Provider) ListModels(ctx context.Context) ([]string, error) {
 	return modelIDs(routes), nil
 }
 
-func (p *Provider) CheckModel(ctx context.Context, model string) error {
+func (p *Provider) CheckModel(ctx context.Context, model string) (agent.ModelCapabilities, error) {
 	routes, err := p.catalog(ctx)
 	if err != nil {
-		return err
+		return agent.ModelCapabilities{}, err
 	}
 	if len(routes) == 0 {
-		return fmt.Errorf("%w : aucun modèle de conversation GitHub Copilot compatible et accessible pour ce compte", agent.ErrModelUnavailable)
+		return agent.ModelCapabilities{}, fmt.Errorf("%w : aucun modèle de conversation GitHub Copilot compatible et accessible pour ce compte", agent.ErrModelUnavailable)
 	}
 	for _, route := range routes {
 		if route.id == model {
@@ -234,15 +244,15 @@ func (p *Provider) CheckModel(ctx context.Context, model string) error {
 				p.routes = make(map[string]modelRoute)
 			}
 			p.routes[model] = route
-			return nil
+			return agent.ModelCapabilities{Tools: route.tools}, nil
 		}
 	}
-	return fmt.Errorf("%w sur GitHub Copilot : %q ; modèles accessibles : %s", agent.ErrModelUnavailable, model, strings.Join(modelIDs(routes), ", "))
+	return agent.ModelCapabilities{}, fmt.Errorf("%w sur GitHub Copilot : %q ; modèles accessibles : %s", agent.ErrModelUnavailable, model, strings.Join(modelIDs(routes), ", "))
 }
 
 func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
-	if len(prompt.Tools) != 0 || prompt.HasReadResult() {
-		return agent.Usage{}, errors.New("GitHub Copilot : outils non pris en charge")
+	if p.trace != nil && (prompt.HasToolData() || len(prompt.Tools) != 0) {
+		return agent.Usage{}, errors.New("GitHub Copilot : outils indisponibles en mode debug")
 	}
 	p.mu.Lock()
 	route, ok := p.routes[model]
@@ -281,7 +291,14 @@ func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, 
 		return p.readMessages(responses.NewSSEStream(ctx, resp.Body, out))
 	}
 	usage, err := responses.ReadStream(ctx, resp.Body, out, p.trace)
+	var requests *agent.ToolRequests
 	var problem *responses.Failure
+	if errors.As(err, &requests) {
+		if errors.As(requests.Cause, &problem) {
+			requests.Cause = failure(0, problem.Code)
+		}
+		return usage, err
+	}
 	if errors.As(err, &problem) {
 		err = failure(0, problem.Code)
 	}

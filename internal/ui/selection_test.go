@@ -30,13 +30,13 @@ type modelRequest struct {
 	readData     bool
 }
 
-func (b *modelBackend) CheckModel(_ context.Context, model string) error {
+func (b *modelBackend) CheckModel(_ context.Context, model string) (agent.ModelCapabilities, error) {
 	b.checked = append(b.checked, model)
-	return b.checkErr
+	return agent.ModelCapabilities{Tools: agent.ToolsUnsupported}, b.checkErr
 }
 
 func (b *modelBackend) Chat(_ context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
-	b.requests = append(b.requests, modelRequest{model, prompt.Instructions, slices.Clone(prompt.Messages), prompt.HasReadData()})
+	b.requests = append(b.requests, modelRequest{model, prompt.Instructions, slices.Clone(prompt.Messages), prompt.HasToolData()})
 	_, err := io.WriteString(out, "R1")
 	inputCount, outputCount := 42, 8
 	return agent.Usage{Input: &inputCount, Output: &outputCount}, err

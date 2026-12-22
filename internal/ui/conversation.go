@@ -9,10 +9,11 @@ import (
 // Les échanges ne servent qu’à l’affichage. Le texte non replié permet
 // de recalculer les lignes après un changement de largeur.
 type exchange struct {
-	question string
-	local    bool
-	answer   strings.Builder
-	notice   string
+	question   string
+	local      bool
+	beforeTool string // Texte initial et trace locale, hors réponse finale.
+	answer     strings.Builder
+	notice     string
 }
 
 func (m *tui) addLocalNotice(text string) {
@@ -97,6 +98,12 @@ func (m *tui) layoutViewport(follow bool) {
 
 func (m *tui) response(x *exchange) string {
 	text := x.answer.String()
+	if x.beforeTool != "" {
+		if text != "" {
+			text = "\n\n" + text
+		}
+		text = x.beforeTool + text
+	}
 	if x.notice != "" {
 		if text != "" {
 			text += "\n"

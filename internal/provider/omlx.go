@@ -75,24 +75,28 @@ func (o omlx) ContextWindow(ctx context.Context, model string) *int {
 	return window
 }
 
-func (o omlx) CheckModel(ctx context.Context, model string) error {
+func (o omlx) CheckModel(ctx context.Context, model string) (agent.ModelCapabilities, error) {
+	caps := agent.ModelCapabilities{Tools: agent.ToolsSupported}
 	ids, err := o.ListModels(ctx)
 	if err != nil {
-		return fmt.Errorf("impossible de vérifier le modèle %q : %w", model, err)
+		return agent.ModelCapabilities{}, fmt.Errorf("impossible de vérifier le modèle %q : %w", model, err)
 	}
 	if slices.Contains(ids, model) {
-		return nil
+		return caps, nil
 	}
-	return fmt.Errorf("modèle %q introuvable dans oMLX ; vérifier les identifiants dans %s/v1/models", model, o.api.baseURL)
+	return agent.ModelCapabilities{}, fmt.Errorf("modèle %q introuvable dans oMLX ; vérifier les identifiants dans %s/v1/models", model, o.api.baseURL)
 }
 
 func (o omlx) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	if prompt.HasToolData() || len(prompt.Tools) != 0 {
+		if o.api.trace != nil {
+			return agent.Usage{}, errors.New("oMLX : outils indisponibles en mode debug")
+		}
+		o.api = o.api.withoutRedirect()
+	}
 	request := responses.NewRequest(model, prompt)
 	store := false
 	request.Store = &store
-	if prompt.HasReadData() {
-		o.api = o.api.withoutRedirect()
-	}
 	response, err := o.request(ctx, http.MethodPost, "/v1/responses", request)
 	if err != nil {
 		return agent.Usage{}, err
@@ -100,7 +104,7 @@ func (o omlx) Chat(ctx context.Context, model string, prompt agent.Prompt, out i
 	defer response.Body.Close()
 	usage, err := responses.ReadStream(ctx, response.Body, out, o.api.trace)
 	if err != nil {
-		return agent.Usage{}, fmt.Errorf("oMLX : %w", err)
+		return usage, fmt.Errorf("oMLX : %w", err)
 	}
 	return usage, nil
 }

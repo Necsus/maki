@@ -26,7 +26,8 @@ type openCodeModel struct {
 		Input  []string `json:"input"`
 		Output []string `json:"output"`
 	} `json:"modalities"`
-	Limit json.RawMessage `json:"limit"`
+	Limit        json.RawMessage `json:"limit"`
+	Capabilities json.RawMessage `json:"capabilities"`
 }
 
 func (m openCodeModel) textChat() bool {
@@ -63,8 +64,24 @@ func (m openCodeModel) window() int {
 	return limit.Context
 }
 
-// Les valeurs sont les fenêtres déclarées, ou zéro si elles sont inconnues.
-func (p openCode) models(ctx context.Context) (map[string]int, error) {
+func (m openCodeModel) capabilities() agent.ModelCapabilities {
+	caps := agent.ModelCapabilities{StaticWindow: m.window()}
+	var raw struct {
+		Tools struct {
+			Supported *bool `json:"supported"`
+		} `json:"tools"`
+	}
+	if len(m.Capabilities) != 0 && json.Unmarshal(m.Capabilities, &raw) == nil && raw.Tools.Supported != nil {
+		if *raw.Tools.Supported {
+			caps.Tools = agent.ToolsSupported
+		} else {
+			caps.Tools = agent.ToolsUnsupported
+		}
+	}
+	return caps
+}
+
+func (p openCode) models(ctx context.Context) (map[string]agent.ModelCapabilities, error) {
 	response, err := p.request(ctx, http.MethodGet, openCodeModels, nil, "")
 	if err != nil {
 		return nil, err
@@ -83,19 +100,20 @@ func (p openCode) models(ctx context.Context) (map[string]int, error) {
 	if err := json.Unmarshal(data, &catalog); err != nil || catalog.Data == nil {
 		return nil, fmt.Errorf("%s : catalogue invalide", p.label())
 	}
-	models := make(map[string]int)
+	models := make(map[string]agent.ModelCapabilities)
+	ambiguous := make(map[string]bool)
 	for _, raw := range catalog.Data {
 		entry, valid := p.decodeModel(raw)
 		if !openCodeModelID.MatchString(entry.ID) || strings.Contains(entry.ID, p.key) {
 			continue
 		}
-		if _, duplicate := models[entry.ID]; duplicate || !valid || !entry.textChat() {
-			models[entry.ID] = -1 // Entrée ambiguë, même si une autre du même ID est valide.
+		if _, duplicate := models[entry.ID]; duplicate || ambiguous[entry.ID] || !valid || !entry.textChat() {
+			delete(models, entry.ID)
+			ambiguous[entry.ID] = true // Entrée ambiguë, même si une autre du même ID est valide.
 			continue
 		}
-		models[entry.ID] = entry.window()
+		models[entry.ID] = entry.capabilities()
 	}
-	maps.DeleteFunc(models, func(_ string, window int) bool { return window < 0 })
 	if len(models) == 0 {
 		if p.goPlan {
 			return nil, fmt.Errorf("OpenCode Go : catalogue inexploitable, aucun modèle de conversation texte vérifiable")
@@ -113,25 +131,20 @@ func (p openCode) ListModels(ctx context.Context) ([]string, error) {
 	return slices.Sorted(maps.Keys(models)), nil
 }
 
-func (p openCode) CheckModel(ctx context.Context, model string) error {
-	_, err := p.CheckModelWithWindow(ctx, model)
-	return err
-}
-
-func (p openCode) CheckModelWithWindow(ctx context.Context, model string) (int, error) {
+func (p openCode) CheckModel(ctx context.Context, model string) (agent.ModelCapabilities, error) {
 	if strings.Contains(model, p.key) {
-		return 0, fmt.Errorf("%s : ne passez pas la clé de la Console dans -model", p.label())
+		return agent.ModelCapabilities{}, fmt.Errorf("%s : ne passez pas la clé de la Console dans -model", p.label())
 	}
 	models, err := p.models(ctx)
 	if err != nil {
-		return 0, err
+		return agent.ModelCapabilities{}, err
 	}
-	if window, ok := models[model]; ok {
-		return window, nil
+	if caps, ok := models[model]; ok {
+		return caps, nil
 	}
 	name := "opencode"
 	if p.goPlan {
 		name = "opencode-go"
 	}
-	return 0, fmt.Errorf("%s : %w : %q ; utilisez -provider %s -model '?'", p.label(), agent.ErrModelUnavailable, model, name)
+	return agent.ModelCapabilities{}, fmt.Errorf("%s : %w : %q ; utilisez -provider %s -model '?'", p.label(), agent.ErrModelUnavailable, model, name)
 }

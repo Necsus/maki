@@ -2,6 +2,8 @@ package ui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,7 +18,7 @@ func initialContext(interactive bool) *agent.Conversation {
 }
 
 // Une chaîne vide laisse la saisie suivre le chemin normal d’inférence.
-func contextCommand(c *agent.Conversation, text string, tools []string) string {
+func contextCommand(c *agent.Conversation, text string, tools []agent.ToolDefinition) string {
 	if c == nil {
 		return ""
 	}
@@ -25,27 +27,37 @@ func contextCommand(c *agent.Conversation, text string, tools []string) string {
 		*c = *agent.NewConversation()
 		return "Contexte réinitialisé."
 	case "/context":
-		instructions := "Instructions de Maki :\n" + agent.SystemInstructions
+		var b strings.Builder
+		if len(c.Messages) > 0 {
+			writeContextUsage(&b, c)
+			b.WriteString("\n\n")
+		}
+		b.WriteString("Instructions de Maki :\n" + agent.SystemInstructions)
 		if len(tools) == 1 {
-			instructions += "\n\nOutil proposé au prochain envoi :\n" + tools[0]
+			b.WriteString("\n\nOutil proposé au prochain envoi :")
 		} else if len(tools) > 1 {
-			instructions += "\n\nOutils proposés au prochain envoi :\n" + strings.Join(tools, "\n\n")
+			b.WriteString("\n\nOutils proposés au prochain envoi :")
+		}
+		for i, tool := range tools {
+			if i > 0 {
+				b.WriteByte('\n')
+			}
+			b.WriteByte('\n')
+			b.WriteString(toolDefinitionText(tool))
 		}
 		if len(c.Messages) == 0 {
-			return instructions + "\n\nAucun échange en mémoire."
+			b.WriteString("\n\nAucun échange en mémoire.")
+			return b.String()
 		}
-		var b strings.Builder
-		writeContextUsage(&b, c)
-		b.WriteString("\n\n")
-		b.WriteString(instructions)
 		b.WriteString("\n\nÉchanges avant la prochaine question :")
 		for _, msg := range c.Messages {
-			switch msg.Type {
-			case "function_call":
-				fmt.Fprintf(&b, "\n\nAppel %s (%s) :\n%s", strconv.QuoteToASCII(msg.Name), strconv.QuoteToASCII(msg.CallID), strconv.QuoteToASCII(msg.Arguments))
-			case "function_call_output":
-				fmt.Fprintf(&b, "\n\nRésultat (%s) :", strconv.QuoteToASCII(msg.CallID))
-				for line := range strings.SplitSeq(terminalSafe(msg.Output), "\n") {
+			switch {
+			case msg.Call != nil:
+				call := msg.Call
+				fmt.Fprintf(&b, "\n\nAppel %s (%s) :\n%s", strconv.QuoteToASCII(call.Name), strconv.QuoteToASCII(call.CallID), strconv.QuoteToASCII(call.Arguments))
+			case msg.Result != nil:
+				fmt.Fprintf(&b, "\n\nRésultat (%s) :", strconv.QuoteToASCII(msg.Result.CallID))
+				for line := range strings.SplitSeq(terminalSafe(msg.Result.Output), "\n") {
 					b.WriteString("\n│ ")
 					b.WriteString(line)
 				}
@@ -57,6 +69,35 @@ func contextCommand(c *agent.Conversation, text string, tools []string) string {
 	default:
 		return ""
 	}
+}
+
+func toolDefinitionText(tool agent.ToolDefinition) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s : %s", tool.Name, terminalSafe(tool.Description))
+	if len(tool.Parameters) == 0 {
+		return b.String() + "\nAucun paramètre."
+	}
+	b.WriteString("\nParamètres (aucune autre clé acceptée) :")
+	for _, name := range slices.Sorted(maps.Keys(tool.Parameters)) {
+		p := tool.Parameters[name]
+		fmt.Fprintf(&b, "\n  %s : %s", name, p.Type)
+		if p.DefaultInt != nil {
+			fmt.Fprintf(&b, ", facultatif (défaut : %d)", *p.DefaultInt)
+		} else {
+			b.WriteString(", obligatoire")
+		}
+		if p.Minimum != nil {
+			fmt.Fprintf(&b, ", min. %d", *p.Minimum)
+		}
+		if p.Maximum != nil {
+			fmt.Fprintf(&b, ", max. %d", *p.Maximum)
+		}
+		if p.Description != "" {
+			b.WriteString(". ")
+			b.WriteString(terminalSafe(p.Description))
+		}
+	}
+	return b.String()
 }
 
 func writeContextUsage(b *strings.Builder, c *agent.Conversation) {

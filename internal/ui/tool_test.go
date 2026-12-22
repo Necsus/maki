@@ -1,8 +1,7 @@
 package ui
 
 import (
-	"bytes"
-	"encoding/json"
+	"context"
 	"io"
 	"net/http"
 	"runtime"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider"
+	"github.com/necsus/maki/internal/provider/responses"
 )
 
 const (
@@ -52,13 +52,13 @@ func TestReadToolTUI(t *testing.T) {
 		t.Skip("read indisponible sur cette plateforme")
 	}
 	const lead = `data: {"type":"response.output_text.delta","delta":"Je propose une lecture."}` + "\n\n"
-	tr := &localTransport{show: `{"capabilities":["completion","tools"]}`, streams: []string{plainStream, lead + readStream, plainStream, plainStream}}
+	tr := &localTransport{show: `{"capabilities":["completion","tools"]}`, streams: []string{plainStream, lead + strings.ReplaceAll(readStream, "fictif.txt", "../fictif.txt"), plainStream, plainStream}}
 	a := readAgent(t, "ollama", tr)
 	tools := selectNativeTools(t)
 	m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "test", Tools: tools}, false)
 	submitModelTest(m, "/context")
 	defs := tools.Definitions(a)
-	if len(defs) != 1 || !strings.Contains(m.inspection, agent.SystemInstructions+"\n\nOutil proposé au prochain envoi :\n"+defs[0]+"\n\nAucun échange en mémoire.") || len(tr.requests) != 0 {
+	if len(defs) != 1 || !strings.Contains(m.inspection, agent.SystemInstructions+"\n\nOutil proposé au prochain envoi :\n"+toolDefinitionText(defs[0])+"\n\nAucun échange en mémoire.") || len(tr.requests) != 0 {
 		t.Fatal(m.inspection)
 	}
 	submitModelTest(m, "Bonjour ?")
@@ -74,27 +74,27 @@ func TestReadToolTUI(t *testing.T) {
 	if m.conversation != previous || len(tr.requests) != 2 || !slices.Equal(tr.lookups, []int{1}) {
 		t.Fatalf("tour réutilisé ou relancé : %d requêtes d’inférence, sondes après %v", len(tr.requests), tr.lookups)
 	}
-	if x := m.current(); x.answer.String() != "Je propose une lecture." || !strings.Contains(x.notice, "fichier hors périmètre") {
-		t.Fatalf("demande non affichée à part : %q, %q", x.answer.String(), x.notice)
+	if x := m.current(); !strings.HasPrefix(x.beforeTool, "Je propose une lecture.\n\n") || !strings.Contains(x.beforeTool, " · échec") || !strings.Contains(x.notice, "hors périmètre") {
+		t.Fatalf("demande non affichée à part : %q, %q", x.beforeTool, x.notice)
 	}
 	submitModelTest(m, "/context")
 	if strings.Contains(m.inspection, "fictif") || !strings.Contains(m.inspection, "assistant :\nBonjour") {
 		t.Fatal(m.inspection)
 	}
 	finishModelTurn(t, m, "Suite ?")
-	want := []agent.Message{{Role: "user", Content: "Bonjour ?"}, {Role: "assistant", Content: "Bonjour"}, {Role: "user", Content: "Suite ?"}}
+	want := []responses.InputItem{{Role: "user", Content: "Bonjour ?"}, {Role: "assistant", Content: "Bonjour"}, {Role: "user", Content: "Suite ?"}}
 	if len(tr.requests) != 3 || !slices.Equal(tr.requests[2].Input, want) || tr.checks != 1 {
 		t.Fatalf("tour suivant : %+v, /api/show : %d", tr.requests, tr.checks)
 	}
-	checkReadSchema(t, defs[0], tr.requests[1].Tools)
+	checkReadSchema(t, tr.requests[1])
 	submitModelTest(m, "/tools disable read")
 	submitModelTest(m, "/context")
-	if strings.Contains(m.inspection, defs[0]) {
+	if strings.Contains(m.inspection, toolDefinitionText(defs[0])) {
 		t.Fatal(m.inspection)
 	}
 	submitModelTest(m, "/tools enable read")
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, defs[0]) || len(tr.requests) != 3 {
+	if !strings.Contains(m.inspection, toolDefinitionText(defs[0])) || len(tr.requests) != 3 {
 		t.Fatal(m.inspection)
 	}
 	if _, err := a.Ask(t.Context(), nil, "mode indépendant", io.Discard); err != nil || len(tr.requests) != 4 || len(tr.requests[3].Tools) != 0 {
@@ -102,40 +102,53 @@ func TestReadToolTUI(t *testing.T) {
 	}
 }
 
-func checkReadSchema(t *testing.T, inspected string, tools []json.RawMessage) {
+func checkReadSchema(t *testing.T, request responses.Request) {
 	t.Helper()
-	var compact bytes.Buffer
-	if len(tools) != 1 || json.Compact(&compact, []byte(inspected)) != nil || compact.String() != string(tools[0]) {
-		t.Fatalf("schéma envoyé différent de l’inspection : %s", tools)
+	if len(request.Tools) != 1 {
+		t.Fatalf("définitions envoyées : %+v", request.Tools)
 	}
-	for _, part := range []string{`"type":"function","name":"read"`, `"path":{"type":"string"`, `"start_line":{"type":"integer","minimum":1`,
-		`"line_count":{"type":"integer","minimum":1,"maximum":200}`, `"required":["line_count","path","start_line"]`, `"additionalProperties":false`} {
-		if !strings.Contains(compact.String(), part) {
-			t.Errorf("champ absent : %s", part)
-		}
+	tool := request.Tools[0]
+	params := tool.Parameters
+	path, start, count := params.Properties["path"], params.Properties["start_line"], params.Properties["line_count"]
+	if tool.Type != "function" || tool.Name != "read" || params.Type != "object" || params.AdditionalProperties || len(params.Properties) != 3 ||
+		!slices.Equal(params.Required, []string{"path"}) || path.Type != "string" ||
+		start.DefaultInt == nil || *start.DefaultInt != 1 || count.DefaultInt == nil || *count.DefaultInt != 200 ||
+		start.Type != "integer" || start.Minimum == nil || *start.Minimum != 1 || count.Type != "integer" ||
+		count.Minimum == nil || *count.Minimum != 1 || count.Maximum == nil || *count.Maximum != 200 {
+		t.Errorf("contrat read incorrect : %+v", tool)
 	}
 }
 
 func TestReadToolNotAdvertised(t *testing.T) {
 	t.Setenv("OMLX_API_KEY", "")
-	for _, tc := range []struct{ provider, show string }{
-		{"ollama", `{"capabilities":["completion"]}`},
-		{"ollama", `{"capabilities":"tools"}`},
-		{"ollama", `{}`},
-		{"ollama", `{"capabilities":["tools"],"remote_host":"https://ollama.example"}`},
-		{"ollama", `{"capabilities":["tools"],"remote_model":"test"}`},
-
-		{"omlx", `{"capabilities":["tools"]}`},
+	const unknown = "prise en charge des outils inconnue"
+	const unsupported = "fournisseur ou modèle sans outils"
+	for _, tc := range []struct{ provider, show, reason string }{
+		{"ollama", `{"capabilities":["completion"]}`, unsupported},
+		{"ollama", `{"capabilities":"tools"}`, unknown},
+		{"ollama", `{}`, unknown},
 	} {
 		tr := &localTransport{show: tc.show, streams: []string{plainStream}}
 		a := readAgent(t, tc.provider, tr)
-		tools := selectNativeTools(t)
-		if _, err := a.AskWithTools(t.Context(), initialContext(true), "bonjour", io.Discard, tools, func(agent.ReadRequest) bool {
-			t.Fatal("confirmation inattendue")
-			return false
-		}); err != nil || len(tools.Definitions(a)) != 0 || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
+		fake := syntheticTool(func(context.Context, map[string]any) (string, error) {
+			t.Fatal("exécution inattendue")
+			return "", nil
+		})
+		tools := selectTestTools(t, nil, fake)
+		session := SessionInfo{Tools: tools}
+		if status := session.toolsCommand(a, "/tools", true); !strings.Contains(status, "echo_test : indisponible ("+tc.reason+")") {
+			t.Errorf("%s %s : %s", tc.provider, tc.show, status)
+		}
+		if _, err := a.AskWithTools(t.Context(), initialContext(true), "bonjour", io.Discard, tools, nil); err != nil || len(tools.Definitions(a)) != 0 || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
 			t.Errorf("%s %s : outil proposé ou réponse texte impossible (%v)", tc.provider, tc.show, err)
 		}
+	}
+}
+
+func TestToolTraceQuotesUntrustedValues(t *testing.T) {
+	got := toolTrace(agent.ToolExecution{Name: "read", Arguments: map[string]any{"path": "essai\n\x1b[2J\u202e.md"}})
+	if got != `Outil · read(path="essai\n\x1b[2J\u202e.md") · échec` {
+		t.Fatalf("trace mal échappée : %q", got)
 	}
 }
 

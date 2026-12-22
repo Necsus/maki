@@ -229,8 +229,8 @@ func TestProtocolInterruption(t *testing.T) {
 				stream := io.MultiReader(strings.NewReader(tc.first), readFunc(func([]byte) (int, error) { cancel(); return 0, io.EOF }))
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(stream)}, nil
 			})
-			if err := p.CheckModel(ctx, tc.model); err != nil {
-				t.Fatal(err)
+			if caps, err := p.CheckModel(ctx, tc.model); err != nil || caps.Tools != agent.ToolsUnknown {
+				t.Fatalf("capacités de %s : %+v (%v)", tc.model, caps, err)
 			}
 			r, w := io.Pipe()
 			r.Close()
