@@ -114,8 +114,8 @@ func checkContextTUI(t *testing.T, session SessionInfo) {
 		t.Fatalf("reprise : %#v, %q", p.inputs[5], m.footer())
 	}
 	send("/clear")
-	if len(m.conversation.Messages) != 0 || m.turn != nil || !strings.Contains(m.View(), "Contexte réinitialisé.") ||
-		!strings.Contains(transcript(m), "Q1") || m.conversation.Estimate != nil || !strings.HasSuffix(m.footer(), emptyStats) {
+	if len(m.conversation.Messages) != 0 || m.turn != nil || len(m.exchanges) != 0 || strings.Contains(transcript(m), "Q1") ||
+		m.conversation.Estimate != nil || !strings.HasSuffix(m.footer(), emptyStats) {
 		t.Fatal("réinitialisation incorrecte")
 	}
 	send("Q4")
@@ -224,8 +224,8 @@ func TestCommandColors(t *testing.T) {
 	m.editor.SetValue("/clear")
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m.resize(60, 16)
-	if !strings.Contains(m.View(), lavender+"  Contexte réinitialisé.") {
-		t.Fatalf("confirmation : %q", m.View())
+	if got := transcript(m); !strings.Contains(got, lavender+" /clear") || m.inspection != "" {
+		t.Fatalf("retour à l’accueil : %q", got)
 	}
 }
 

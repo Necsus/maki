@@ -43,7 +43,7 @@ En plein écran, compare ce que tu vois dans le terminal avec ce que Maki enverr
 
 1. Envoie `Retiens le mot coquelicot.` et attends la réponse.
 2. Tape `/context` pour voir l’instruction de Maki et les échanges prêts à être renvoyés. Reviens avec `Échap`.
-3. Tape `/clear`, puis rouvre `/context`. L’instruction reste. Les échanges sont toujours visibles dans le terminal, mais ne seront plus envoyés.
+3. Tape `/clear` : les échanges disparaissent et Maki revient à l’accueil. Rouvre `/context` : l’instruction reste, mais il n’y a plus d’échanges à envoyer.
 
 Changer de modèle ou de fournisseur conserve le contexte, même après une lecture d’essai. Avant d’envoyer une question à OpenAI ou à GitHub Copilot après une conversation locale, utilise `/clear` si tu ne veux pas transmettre les échanges précédents. Le [guide du dépôt](GUIDE.md) décrit les commandes et les comportements de cette branche ; la [documentation en ligne](https://maki.necsus.dev/documentation.html) accompagne la version publiée.
 

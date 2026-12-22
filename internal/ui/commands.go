@@ -14,7 +14,7 @@ var localCommands = [...]localCommand{
 	{"/provider", "Choose a provider"},
 	{"/model", "Choose a model"},
 	{"/context", "Inspect conversation context"},
-	{"/clear", "Reset conversation context"},
+	{"/clear", "Clear the conversation"},
 	{"/compact", "Summarize conversation context"},
 	{"/autocompact", "Toggle automatic context compaction"},
 	{"/update", "Check for updates"},

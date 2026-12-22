@@ -105,7 +105,7 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
 | `/model` | Changer de modèle chez le fournisseur actif. |
 | `/context` | Inspecter l’instruction de Maki, l’outil éventuellement proposé, les échanges du prochain envoi et les mesures du dernier tour réussi. |
-| `/clear` | Vider l’historique et effacer ses mesures, sans retirer l’instruction de Maki ni effacer l’affichage. |
+| `/clear` | Vider le contexte et ses mesures, puis revenir à l’accueil en plein écran. |
 | `/compact` | Demander au modèle de remplacer les échanges en mémoire par un résumé, après confirmation. |
 | `/autocompact` | Activer le compactage automatique après confirmation, ou le désactiver. |
 | `/update` | Vérifier les mises à jour et proposer l’installation. |
@@ -161,7 +161,7 @@ Dans iTerm2, tu peux aussi associer `Maj+Espace` à `Send Hex Code` avec la vale
 
 Quand tu saisis une question au clavier, Maki envoie son instruction fixe dans `instructions`. Dans `input`, il envoie le résumé s’il y en a un, les échanges réussis qui ne sont pas résumés, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
 
-`/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, fais défiler le détail de `/context` et reviens avec `Échap`. Après `/clear`, la mention `Contexte réinitialisé.` sépare les échanges. Cette commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
+`/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, fais défiler le détail de `/context` et reviens avec `Échap`. En plein écran, `/clear` retire aussi les échanges affichés et revient à l’accueil sans changer de fournisseur ni de modèle. En mode texte, il affiche `Contexte réinitialisé.` sans effacer ce qui a déjà été imprimé. Cette commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
 
 ### Résumer les échanges à la demande
 

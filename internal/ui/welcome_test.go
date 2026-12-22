@@ -69,7 +69,8 @@ func TestWelcomeProviders(t *testing.T) {
 		session := SessionInfo{Provider: tc.provider, Model: "modele:42", Profile: tc.profile}
 		m := newTUI(t.Context(), nil, session, false)
 		got := transcript(m)
-		for _, want := range []string{welcomeLogo, "Provider    " + tc.label, "Model       modele:42", "/provider", "/model", "/context", "/clear", "/quit       Exit Maki"} {
+		for _, want := range []string{welcomeLogo, "Provider      " + tc.label, "Model         modele:42",
+			"/provider     Choose a provider", "/model", "/context", "/clear", "/autocompact  Toggle automatic context compaction", "/quit         Exit Maki"} {
 			if !strings.Contains(got, want) || strings.Contains(got, "\x1b") {
 				t.Fatalf("accueil sans couleur, attendu %q : %q", want, got)
 			}
@@ -92,12 +93,12 @@ func TestWelcomeVersionPlacement(t *testing.T) {
 		t.Fatalf("version attendue à droite du logo : %q", got)
 	}
 	m.resize(width-1, 24)
-	if got := m.welcome(); !strings.Contains(got, welcomeLogo+"\n\n Version     v0.9.0*") ||
-		!strings.Contains(got, "\n Provider    Ollama") || !strings.Contains(got, "\n Model       test") {
+	if got := m.welcome(); !strings.Contains(got, welcomeLogo+"\n\n Version       v0.9.0*") ||
+		!strings.Contains(got, "\n Provider      Ollama") || !strings.Contains(got, "\n Model         test") {
 		t.Fatalf("version attendue dans la colonne du fournisseur et du modèle : %q", got)
 	}
 	m.styles = palette{gray: "90", green: "32", salmon: "91"}
-	want := m.styles.gray.paint(" Version     ") + m.styles.green.paint("v0.9.0") + m.styles.salmon.paint("*")
+	want := m.styles.gray.paint(" Version       ") + m.styles.green.paint("v0.9.0") + m.styles.salmon.paint("*")
 	if got := m.welcome(); !strings.Contains(got, want) {
 		t.Fatalf("couleurs de la version sous le logo : %q", got)
 	}
@@ -166,10 +167,6 @@ func TestWelcomeConversation(t *testing.T) {
 		t.Fatalf("accueil dans le contexte : %q", transcript(m))
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	send("/clear")
-	if strings.Contains(m.View(), "Provider") || len(p.inputs) != 2 {
-		t.Fatal("accueil fixe ou appel supplémentaire")
-	}
 	m.resize(64, 18)
 	for range 2 {
 		m.Update(tea.KeyMsg{Type: tea.KeyPgUp})
@@ -182,5 +179,13 @@ func TestWelcomeConversation(t *testing.T) {
 	if !m.viewport.AtTop() || !strings.HasPrefix(log, "\n"+welcomeLogo) ||
 		strings.Count(log, welcomeLogo) != 1 || strings.Count(log, "Provider") != 1 {
 		t.Fatalf("accueil absent ou dupliqué après défilement : %q", log)
+	}
+	m.viewport.GotoBottom()
+	send("/clear")
+	fresh := newTUI(t.Context(), a, m.session, false)
+	fresh.resize(m.width, m.height)
+	if got := transcript(m); got != transcript(fresh) || !m.viewport.AtTop() || !m.editor.Focused() ||
+		m.editor.Value() != "" || m.history != "" || len(p.inputs) != 2 {
+		t.Fatalf("/clear ne revient pas à l’accueil sans requête : %q", got)
 	}
 }

@@ -364,16 +364,18 @@ func (m *tui) submit() tea.Cmd {
 	}
 	m.layout(false)
 	if strings.TrimSpace(question) == "/clear" {
-		m.addLocalNotice(text)
-	} else {
-		m.inspection = "Contexte · Échap pour revenir\n\n"
-		if m.agent.NeedsModelCheck() {
-			m.inspection += "Le modèle et ses capacités seront vérifiés au prochain envoi.\n\n"
-		}
-		m.inspection += text
+		m.exchanges = nil
+		m.history, m.inspection = "", ""
 		m.reflow()
-		m.viewport.GotoTop()
+		return nil
 	}
+	m.inspection = "Contexte · Échap pour revenir\n\n"
+	if m.agent.NeedsModelCheck() {
+		m.inspection += "Le modèle et ses capacités seront vérifiés au prochain envoi.\n\n"
+	}
+	m.inspection += text
+	m.reflow()
+	m.viewport.GotoTop()
 	return nil
 }
 
