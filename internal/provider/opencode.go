@@ -19,25 +19,26 @@ import (
 
 const (
 	openCodeOrigin    = "https://opencode.ai"
-	openCodeModels    = "/inference/v1/models"
-	openCodeResponses = "/inference/openai/v1/responses"
+	openCodeModels    = "/v1/models"
+	openCodeResponses = "/openai/v1/responses"
 )
 
 type openCode struct {
 	client *http.Client
 	key    string
 	trace  func(string, ...any)
+	goPlan bool
 }
 
 var openCodeBearerToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
-func newOpenCode(client *http.Client, trace func(string, ...any)) (Catalog, error) {
-	key := strings.TrimSpace(os.Getenv("OPENCODE_API_KEY"))
-	if key == "" {
-		return nil, errors.New("OpenCode : définissez OPENCODE_API_KEY avec une clé de la Console")
+func newOpenCode(goPlan bool, client *http.Client, trace func(string, ...any)) (Catalog, error) {
+	p := openCode{key: strings.TrimSpace(os.Getenv("OPENCODE_API_KEY")), trace: trace, goPlan: goPlan}
+	if p.key == "" {
+		return nil, fmt.Errorf("%s : définissez OPENCODE_API_KEY avec une clé de la Console", p.label())
 	}
-	if !openCodeBearerToken.MatchString(key) {
-		return nil, errors.New("OpenCode : format de OPENCODE_API_KEY invalide")
+	if !openCodeBearerToken.MatchString(p.key) {
+		return nil, fmt.Errorf("%s : format de OPENCODE_API_KEY invalide", p.label())
 	}
 	if client == nil {
 		client = http.DefaultClient
@@ -45,13 +46,25 @@ func newOpenCode(client *http.Client, trace func(string, ...any)) (Catalog, erro
 	isolated := *client
 	isolated.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	isolated.Jar = nil
-	return openCode{client: &isolated, key: key, trace: trace}, nil
+	p.client = &isolated
+	return p, nil
+}
+
+func (p openCode) label() string {
+	if p.goPlan {
+		return "OpenCode Go"
+	}
+	return "OpenCode"
 }
 
 func (p openCode) request(ctx context.Context, method, path string, body []byte, session string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, openCodeOrigin+path, bytes.NewReader(body))
+	base := openCodeOrigin + "/inference"
+	if p.goPlan {
+		base += "/go"
+	}
+	req, err := http.NewRequestWithContext(ctx, method, base+path, bytes.NewReader(body))
 	if err != nil {
-		return nil, errors.New("OpenCode : impossible de préparer la requête")
+		return nil, fmt.Errorf("%s : impossible de préparer la requête", p.label())
 	}
 	req.Header.Set("Authorization", "Bearer "+p.key)
 	req.Header.Set("User-Agent", "Maki/"+version.Tag)
@@ -77,10 +90,10 @@ func (p openCode) request(ctx context.Context, method, path string, body []byte,
 			return nil, ctx.Err()
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("OpenCode : délai dépassé : %w", context.DeadlineExceeded)
+			return nil, fmt.Errorf("%s : délai dépassé : %w", p.label(), context.DeadlineExceeded)
 		}
 		// Une erreur de transport peut contenir des données d’authentification.
-		return nil, errors.New("OpenCode : impossible de joindre la passerelle")
+		return nil, fmt.Errorf("%s : impossible de joindre la passerelle", p.label())
 	}
 	if p.trace != nil {
 		p.trace("<<< HTTP %d %s\n", response.StatusCode, http.StatusText(response.StatusCode))
@@ -88,7 +101,14 @@ func (p openCode) request(ctx context.Context, method, path string, body []byte,
 	if response.StatusCode == http.StatusOK {
 		return response, nil
 	}
-	response.Body.Close()
+	defer response.Body.Close()
+	if p.goPlan {
+		err := p.goHTTPError(response, session)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, err
+	}
 	return nil, openCodeHTTPError(response.StatusCode)
 }
 
@@ -112,17 +132,17 @@ func openCodeHTTPError(status int) error {
 
 func (p openCode) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
 	if prompt.SessionID == "" {
-		return agent.Usage{}, errors.New("OpenCode : identifiant de conversation manquant")
+		return agent.Usage{}, fmt.Errorf("%s : identifiant de conversation manquant", p.label())
 	}
 	request := responses.NewRequest(model, prompt)
 	store := false
 	request.Store = &store
 	body, err := json.Marshal(request)
 	if err != nil {
-		return agent.Usage{}, errors.New("OpenCode : impossible d’encoder la requête")
+		return agent.Usage{}, fmt.Errorf("%s : impossible d’encoder la requête", p.label())
 	}
 	if bytes.Contains(body, []byte(p.key)) {
-		return agent.Usage{}, errors.New("OpenCode : la requête contient la clé de la Console ; envoi refusé")
+		return agent.Usage{}, fmt.Errorf("%s : la requête contient la clé de la Console ; envoi refusé", p.label())
 	}
 	response, err := p.request(ctx, http.MethodPost, openCodeResponses, body, prompt.SessionID)
 	if err != nil {
@@ -146,16 +166,21 @@ func (p openCode) streamError(err error, session string) error {
 	if errors.As(err, &tools) {
 		// Aucun outil n’est proposé. Ne pas transmettre ses arguments bruts à la vue.
 		if tools.Cause == nil {
-			return errors.New("OpenCode : demande d’outil inattendue, non exécutée")
+			return fmt.Errorf("%s : demande d’outil inattendue, non exécutée", p.label())
 		}
 		err = tools.Cause
 	}
 	var failure *responses.Failure
 	if errors.As(err, &failure) {
-		err = errors.New("échec de la génération") // Le code distant n’est pas utilisé.
+		if p.goPlan {
+			if reason := p.goReason(failure.Message, session); reason != "" {
+				return fmt.Errorf("OpenCode Go : erreur de flux : %s", reason)
+			}
+		}
+		err = errors.New("échec de la génération")
 	}
 	if strings.Contains(err.Error(), p.key) || strings.Contains(err.Error(), session) {
-		return errors.New("OpenCode : erreur de flux")
+		return fmt.Errorf("%s : erreur de flux", p.label())
 	}
-	return fmt.Errorf("OpenCode : erreur de flux : %w", err)
+	return fmt.Errorf("%s : erreur de flux : %w", p.label(), err)
 }

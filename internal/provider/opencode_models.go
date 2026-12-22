@@ -3,7 +3,6 @@ package provider
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -27,19 +26,31 @@ type openCodeModel struct {
 		Input  []string `json:"input"`
 		Output []string `json:"output"`
 	} `json:"modalities"`
-	Cost struct {
-		Text struct {
-			Input  openCodePrice `json:"input"`
-			Output openCodePrice `json:"output"`
-		} `json:"text"`
-	} `json:"cost"`
 	Limit json.RawMessage `json:"limit"`
 }
 
-func (m openCodeModel) paidTextChat() bool {
-	in, out := m.Cost.Text.Input.Price, m.Cost.Text.Output.Price
-	return m.Type == "chat" && slices.Contains(m.Modalities.Input, "text") && slices.Contains(m.Modalities.Output, "text") &&
-		in != nil && out != nil && *in >= 0 && *out >= 0 && (*in > 0 || *out > 0)
+func (m openCodeModel) textChat() bool {
+	return m.Type == "chat" && slices.Contains(m.Modalities.Input, "text") && slices.Contains(m.Modalities.Output, "text")
+}
+
+func (p openCode) decodeModel(raw json.RawMessage) (openCodeModel, bool) {
+	if p.goPlan {
+		var entry openCodeModel
+		err := json.Unmarshal(raw, &entry)
+		return entry, err == nil
+	}
+	var entry struct {
+		openCodeModel
+		Cost struct {
+			Text struct {
+				Input  openCodePrice `json:"input"`
+				Output openCodePrice `json:"output"`
+			} `json:"text"`
+		} `json:"cost"`
+	}
+	err := json.Unmarshal(raw, &entry)
+	in, out := entry.Cost.Text.Input.Price, entry.Cost.Text.Output.Price
+	return entry.openCodeModel, err == nil && in != nil && out != nil && *in >= 0 && *out >= 0 && (*in > 0 || *out > 0)
 }
 
 func (m openCodeModel) window() int {
@@ -64,22 +75,21 @@ func (p openCode) models(ctx context.Context) (map[string]int, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errors.New("OpenCode : impossible de lire le catalogue dans la limite de 1 Mio")
+		return nil, fmt.Errorf("%s : impossible de lire le catalogue dans la limite de 1 Mio", p.label())
 	}
 	var catalog struct {
 		Data []json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(data, &catalog); err != nil || catalog.Data == nil {
-		return nil, errors.New("OpenCode : catalogue invalide")
+		return nil, fmt.Errorf("%s : catalogue invalide", p.label())
 	}
 	models := make(map[string]int)
 	for _, raw := range catalog.Data {
-		var entry openCodeModel
-		err := json.Unmarshal(raw, &entry)
+		entry, valid := p.decodeModel(raw)
 		if !openCodeModelID.MatchString(entry.ID) || strings.Contains(entry.ID, p.key) {
 			continue
 		}
-		if _, duplicate := models[entry.ID]; duplicate || err != nil || !entry.paidTextChat() {
+		if _, duplicate := models[entry.ID]; duplicate || !valid || !entry.textChat() {
 			models[entry.ID] = -1 // Entrée ambiguë, même si une autre du même ID est valide.
 			continue
 		}
@@ -87,7 +97,10 @@ func (p openCode) models(ctx context.Context) (map[string]int, error) {
 	}
 	maps.DeleteFunc(models, func(_ string, window int) bool { return window < 0 })
 	if len(models) == 0 {
-		return nil, errors.New("OpenCode : catalogue inexploitable, aucun modèle de conversation texte payant vérifiable")
+		if p.goPlan {
+			return nil, fmt.Errorf("OpenCode Go : catalogue inexploitable, aucun modèle de conversation texte vérifiable")
+		}
+		return nil, fmt.Errorf("OpenCode : catalogue inexploitable, aucun modèle de conversation texte payant vérifiable")
 	}
 	return models, nil
 }
@@ -107,7 +120,7 @@ func (p openCode) CheckModel(ctx context.Context, model string) error {
 
 func (p openCode) CheckModelWithWindow(ctx context.Context, model string) (int, error) {
 	if strings.Contains(model, p.key) {
-		return 0, errors.New("OpenCode : ne passez pas la clé de la Console dans -model")
+		return 0, fmt.Errorf("%s : ne passez pas la clé de la Console dans -model", p.label())
 	}
 	models, err := p.models(ctx)
 	if err != nil {
@@ -116,5 +129,9 @@ func (p openCode) CheckModelWithWindow(ctx context.Context, model string) (int, 
 	if window, ok := models[model]; ok {
 		return window, nil
 	}
-	return 0, fmt.Errorf("OpenCode : %w : %q ; utilisez -provider opencode -model '?'", agent.ErrModelUnavailable, model)
+	name := "opencode"
+	if p.goPlan {
+		name = "opencode-go"
+	}
+	return 0, fmt.Errorf("%s : %w : %q ; utilisez -provider %s -model '?'", p.label(), agent.ErrModelUnavailable, model, name)
 }

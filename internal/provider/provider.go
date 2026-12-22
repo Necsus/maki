@@ -30,9 +30,9 @@ func New(name, account string, client *http.Client, trace func(string, ...any)) 
 		return openai.New(client, account, trace)
 	case "copilot":
 		return copilot.New(client, trace)
-	case "opencode":
-		return newOpenCode(client, trace)
+	case "opencode", "opencode-go":
+		return newOpenCode(name == "opencode-go", client, trace)
 	default:
-		return nil, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx, openai, copilot ou opencode avec -provider", name)
+		return nil, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx, openai, copilot, opencode ou opencode-go avec -provider", name)
 	}
 }

@@ -29,6 +29,8 @@ func (s SessionInfo) providerLabel() string {
 		return "GitHub Copilot"
 	case "opencode":
 		return "OpenCode (à l’usage)"
+	case "opencode-go":
+		return "OpenCode Go"
 	case "ollama":
 		return "Ollama"
 	case "omlx":
@@ -40,7 +42,7 @@ func (s SessionInfo) providerLabel() string {
 
 func (s SessionInfo) modelLabel() string {
 	name := s.Provider
-	if name == "copilot" || name == "opencode" {
+	if name == "copilot" || name == "opencode" || name == "opencode-go" {
 		name = s.providerLabel()
 	}
 	return statusText(name + " · " + s.Model)
@@ -120,6 +122,11 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 	}
 	if fullscreen {
 		return runTUI(ctx, a, session, output.color != "", actions)
+	}
+	if !debug && session.Provider == "opencode-go" {
+		if _, err := fmt.Fprintln(os.Stderr, session.modelLabel()); err != nil {
+			return fmt.Errorf("afficher le fournisseur et le modèle : %w", err)
+		}
 	}
 	output.conversation = initialContext(interactive)
 	output.session = session

@@ -45,12 +45,16 @@ func parseOptions(args []string) (options, error) {
 	}
 	var explicitProvider bool
 	flags.Visit(func(f *flag.Flag) { explicitProvider = explicitProvider || f.Name == "provider" })
-	if explicitProvider && s.Provider != "ollama" && s.Provider != "omlx" && s.Provider != "openai" && s.Provider != "copilot" && s.Provider != "opencode" {
-		return opt, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx, openai, copilot ou opencode avec -provider", s.Provider)
+	if explicitProvider {
+		switch s.Provider {
+		case "ollama", "omlx", "openai", "copilot", "opencode", "opencode-go":
+		default:
+			return opt, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx, openai, copilot, opencode ou opencode-go avec -provider", s.Provider)
+		}
 	}
 	s.Model = strings.TrimSpace(s.Model)
-	if s.Provider == "opencode" && s.Model == "" {
-		return opt, errors.New("-provider opencode nécessite -model IDENTIFIANT ou -model '?'")
+	if (s.Provider == "opencode" || s.Provider == "opencode-go") && s.Model == "" {
+		return opt, fmt.Errorf("-provider %s nécessite -model IDENTIFIANT ou -model '?'", s.Provider)
 	}
 	if s.Provider == "" && s.Model != "" {
 		s.Provider = "ollama"
@@ -71,11 +75,11 @@ func parseOptions(args []string) (options, error) {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai|copilot|opencode] [-model NOM] [-account PROFIL] [-debug]")
+	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai|copilot|opencode|opencode-go] [-model NOM] [-account PROFIL] [-debug]")
 	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFIL]")
 	fmt.Fprintln(w, "        maki -provider copilot -logout")
-	fmt.Fprintln(w, "        -model est obligatoire hors plein écran et avec OpenCode (à l’usage).")
-	fmt.Fprintln(w, "        Avec OpenCode ou Copilot, -model '?' liste les modèles sans génération.")
+	fmt.Fprintln(w, "        -model est obligatoire hors plein écran et avec opencode (à l’usage) ou opencode-go (forfait).")
+	fmt.Fprintln(w, "        Avec les deux offres OpenCode ou Copilot, -model '?' liste les modèles sans génération.")
 	fmt.Fprintln(w, "        maki --version")
 	fmt.Fprintln(w, "        maki update [--check|--rollback]")
 }
@@ -142,14 +146,14 @@ func run(opt options) error {
 		return nil
 	}
 	actions := providerActions(client, opt.session.Profile, trace)
-	if opt.session.Provider == "opencode" && opt.session.Model == "?" {
-		return listOpenCodeModels(ctx, actions, os.Stdout)
+	if (opt.session.Provider == "opencode" || opt.session.Provider == "opencode-go") && opt.session.Model == "?" {
+		return listOpenCodeModels(ctx, actions, opt.session.Provider, os.Stdout)
 	}
 	return ui.Run(ctx, opt.session, opt.debug, actions)
 }
 
-func listOpenCodeModels(ctx context.Context, actions ui.ProviderActions, out io.Writer) error {
-	catalog, err := actions.WithoutLogin(ctx, "opencode")
+func listOpenCodeModels(ctx context.Context, actions ui.ProviderActions, name string, out io.Writer) error {
+	catalog, err := actions.WithoutLogin(ctx, name)
 	if err != nil {
 		return err
 	}

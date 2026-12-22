@@ -29,9 +29,11 @@ func NewRequest(model string, prompt agent.Prompt) Request {
 	return r
 }
 
-// Failure permet au fournisseur de traduire un code sans exposer l’erreur brute.
+// Failure laisse au fournisseur le choix d’interpréter les champs distants.
+// Error ne les expose pas.
 type Failure struct {
-	Code string `json:"code"`
+	Code    string          `json:"code"`
+	Message json.RawMessage `json:"message"`
 }
 
 func (*Failure) Error() string { return "échec de la génération" }
@@ -40,6 +42,7 @@ type event struct {
 	Type      string          `json:"type"`
 	Delta     string          `json:"delta"`
 	Code      string          `json:"code"`
+	Message   json.RawMessage `json:"message"`
 	Error     *Failure        `json:"error"`
 	Item      outputItem      `json:"item"`
 	ItemID    string          `json:"item_id"`
@@ -140,7 +143,7 @@ func (e event) failure() error {
 	}
 	switch e.Type {
 	case "response.failed", "error":
-		return &Failure{Code: e.Code}
+		return &Failure{Code: e.Code, Message: e.Message}
 	case "response.incomplete":
 		return errors.New("réponse incomplète")
 	case "response.completed":

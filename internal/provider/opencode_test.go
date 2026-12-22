@@ -22,12 +22,17 @@ const (
 
 func openCodeForTest(t *testing.T, roundTrip transportFunc, trace io.Writer) Catalog {
 	t.Helper()
+	return openCodeOfferForTest(t, "opencode", roundTrip, trace)
+}
+
+func openCodeOfferForTest(t *testing.T, name string, roundTrip transportFunc, trace io.Writer) Catalog {
+	t.Helper()
 	t.Setenv("OPENCODE_API_KEY", fakeOpenCodeKey)
 	var log func(string, ...any)
 	if trace != nil {
 		log = func(format string, args ...any) { fmt.Fprintf(trace, format, args...) }
 	}
-	p, err := New("opencode", "", &http.Client{Transport: roundTrip}, log)
+	p, err := New(name, "", &http.Client{Transport: roundTrip}, log)
 	if err != nil {
 		t.Fatal(err)
 	}

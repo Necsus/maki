@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,7 +13,10 @@ import (
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider"
 	"github.com/necsus/maki/internal/provider/responses"
+	"github.com/necsus/maki/internal/version"
 )
+
+const openCodeConversationKey = "oc_sk_fictive-pour-conversation"
 
 type openCodeTurnRequest struct {
 	responses.Request
@@ -20,17 +24,29 @@ type openCodeTurnRequest struct {
 }
 
 type openCodeTransport struct {
-	requests []openCodeTurnRequest
-	checks   int
+	requests   []openCodeTurnRequest
+	checks     int
+	goPlan     bool
+	unexpected []string
 }
 
 func (tr *openCodeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	catalog, responsesURL := "https://opencode.ai/inference/v1/models", "https://opencode.ai/inference/openai/v1/responses"
+	const exact = `{"id":"exact","type":"chat","modalities":{"input":["text"],"output":["text"]},"cost":{"text":{"input":{"price":1},"output":{"price":2}}},"limit":{"context":65536},"api":{"messages":{"base_url":"https://ignore.example/"}}}`
+	list := `{"data":[` + exact + `]}`
+	if tr.goPlan {
+		catalog, responsesURL = "https://opencode.ai/inference/go/v1/models", "https://opencode.ai/inference/go/openai/v1/responses"
+		list = `{"data":[` + exact + `,{"id":"forfait","type":"chat","modalities":{"input":["text"],"output":["text"]}}]}`
+	}
+	if r.Header.Get("User-Agent") != "Maki/"+version.Tag || r.Header.Get("Authorization") != "Bearer "+openCodeConversationKey {
+		return nil, fmt.Errorf("en-têtes Maki manquants")
+	}
 	var body string
 	switch r.Method + " " + r.URL.String() {
-	case "GET https://opencode.ai/inference/v1/models":
+	case "GET " + catalog:
 		tr.checks++
-		body = `{"data":[{"id":"exact","type":"chat","modalities":{"input":["text"],"output":["text"]},"cost":{"text":{"input":{"price":1},"output":{"price":2}}},"limit":{"context":65536},"api":{"messages":{"base_url":"https://ignore.example/"}}}]}`
-	case "POST https://opencode.ai/inference/openai/v1/responses":
+		body = list
+	case "POST " + responsesURL:
 		defer r.Body.Close()
 		req := openCodeTurnRequest{session: r.Header.Get("x-opencode-session")}
 		d := json.NewDecoder(r.Body)
@@ -51,13 +67,14 @@ func (tr *openCodeTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 			body += `data: {"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":2}}}` + "\n\n"
 		}
 	default:
+		tr.unexpected = append(tr.unexpected, r.Method+" "+r.URL.String())
 		return nil, fmt.Errorf("destination inattendue : %s %s", r.Method, r.URL)
 	}
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 }
 
 func TestOpenCodeConversationRouting(t *testing.T) {
-	t.Setenv("OPENCODE_API_KEY", "oc_sk_fictive-pour-conversation")
+	t.Setenv("OPENCODE_API_KEY", openCodeConversationKey)
 	tr := &openCodeTransport{}
 	p, err := provider.New("opencode", "", &http.Client{Transport: tr}, nil)
 	if err != nil {
@@ -98,6 +115,92 @@ func TestOpenCodeConversationRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkOpenCodeConversations(t, tr)
+}
+
+func TestOpenCodeGoConversationRouting(t *testing.T) {
+	t.Setenv("OPENCODE_API_KEY", openCodeConversationKey)
+	tr := &openCodeTransport{goPlan: true}
+	var trace strings.Builder
+	p, err := provider.New("opencode-go", "", &http.Client{Transport: tr}, func(format string, args ...any) {
+		fmt.Fprintf(&trace, format, args...)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := agent.New(t.Context(), p, "exact")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newTUI(t.Context(), a, SessionInfo{Provider: "opencode-go", Model: "exact"}, false)
+	m.actions.Connect = func(_ context.Context, name string) (Catalog, error) {
+		if name != "opencode-go" {
+			t.Fatalf("catalogue inattendu : %s", name)
+		}
+		return Catalog{List: p.ListModels, Pick: func(model string) *agent.Agent { return agent.NewFromCatalog(p, model) }}, nil
+	}
+	m.saveChoice = func(modelChoice) error { t.Fatal("ce choix n’est pas mémorisé"); return nil }
+	if !strings.Contains(m.header(), "OpenCode Go · exact") {
+		t.Fatal(m.header())
+	}
+	finishModelTurn(t, m, "Q1")
+	finishModelTurn(t, m, "Q2")
+	finishSelection(t, m, submitModelTest(m, "/model"))
+	typeKeys(m, "forfait")
+	pickModel(t, m)
+	if !strings.Contains(m.header(), "OpenCode Go · forfait") {
+		t.Fatal(m.header())
+	}
+	finishModelTurn(t, m, "coupure")
+	if !strings.Contains(m.current().notice, "Réponse partielle") {
+		t.Fatal(m.current().notice)
+	}
+	finishModelTurn(t, m, "Q3")
+	submitModelTest(m, "/clear")
+	finishModelTurn(t, m, "après clear")
+	out := &terminalText{file: io.Discard, conversation: initialContext(false)}
+	if err := out.runText(t.Context(), m.agent, strings.NewReader("ligne 1\nligne 2\n"), false); err != nil {
+		t.Fatal(err)
+	}
+	checkOpenCodeGoConversations(t, tr, trace.String())
+}
+
+func checkOpenCodeGoConversations(t *testing.T, tr *openCodeTransport, trace string) {
+	t.Helper()
+	models := []string{"exact", "exact", "forfait", "forfait", "forfait", "forfait", "forfait"}
+	if tr.checks != 3 || len(tr.requests) != len(models) || len(tr.unexpected) != 0 {
+		t.Fatalf("%d vérifications de catalogue, %d générations, requêtes inattendues : %v", tr.checks, len(tr.requests), tr.unexpected)
+	}
+	seen := map[string]bool{}
+	for i, req := range tr.requests {
+		if req.Model != models[i] || req.session == "" || (i < 4 && req.session != tr.requests[0].session) || (i >= 4 && seen[req.session]) {
+			t.Fatalf("modèle ou identifiant de session incorrect à la requête %d", i)
+		}
+		if strings.Contains(trace, req.session) {
+			t.Fatalf("identifiant de session tracé à la requête %d", i)
+		}
+		seen[req.session] = true
+	}
+	var context []string
+	for _, msg := range tr.requests[3].Input {
+		context = append(context, msg.Content)
+	}
+	if !slices.Equal(context, []string{"Q1", "Réponse", "Q2", "Réponse", "Q3"}) {
+		t.Fatalf("contexte après changement de modèle et coupure : %v", context)
+	}
+	for i, question := range []string{"après clear", "ligne 1", "ligne 2"} {
+		if !slices.Equal(tr.requests[i+4].Input, []agent.Message{{Role: "user", Content: question}}) {
+			t.Fatalf("contexte non indépendant pour %q", question)
+		}
+	}
+	if strings.Count(trace, ">>> GET https://opencode.ai/inference/go/v1/models") != tr.checks ||
+		strings.Count(trace, ">>> POST https://opencode.ai/inference/go/openai/v1/responses") != len(models) {
+		t.Fatal("les routes Go doivent apparaître dans les traces")
+	}
+	for _, hidden := range []string{openCodeConversationKey, "x-opencode-session", "Authorization", "User-Agent", "https://opencode.ai/inference/openai/"} {
+		if strings.Contains(trace, hidden) {
+			t.Fatal("en-tête ou route à l’usage dans la trace")
+		}
+	}
 }
 
 func checkOpenCodeConversations(t *testing.T, tr *openCodeTransport) {

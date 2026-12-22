@@ -18,7 +18,7 @@ Sans argument, Maki vérifie ton dernier choix avant d’ouvrir l’éditeur. Ap
 
 - Sans choix mémorisé ou si le fournisseur est inaccessible, Maki affiche le menu des fournisseurs.
 - Si le catalogue est accessible mais que le modèle a disparu, Maki propose les modèles de ce fournisseur sans choisir de remplaçant. Si la vérification du modèle échoue, Maki garde ce catalogue, sauf pour Copilot si l’accès lui-même a échoué.
-- Avec `-provider` seul, Maki ouvre le catalogue demandé en plein écran. Il surligne le modèle mémorisé si le fournisseur et l’identifiant exact correspondent. `-model` est obligatoire hors plein écran et avec OpenCode.
+- Avec `-provider` seul, Maki ouvre le catalogue demandé en plein écran. Il surligne le modèle mémorisé si le fournisseur et l’identifiant exact correspondent. `-model` est obligatoire hors plein écran et avec les deux offres OpenCode.
 - Avec `-model`, Maki utilise le fournisseur indiqué ou Ollama par défaut. Si le modèle demandé est indisponible, Maki quitte avec une erreur.
 
 Le chargement du catalogue et la vérification du modèle ont chacun un délai de cinq secondes, hors connexion OAuth. La reprise et le lancement avec `-model` vérifient le modèle au démarrage. Après une validation dans un menu, la vérification est reportée au premier envoi. Maki ne démarre pas de serveur d’inférence et ne télécharge pas de modèle.
@@ -111,6 +111,23 @@ Chaque génération, y compris un compactage autorisé, peut débiter les crédi
 
 `-debug` montre le JSON des requêtes et les fragments reçus, pas la clé, les en-têtes ni les erreurs brutes. Les [compteurs de contexte](#lire-les-compteurs) ne mesurent pas la facturation. Pour vérifier le débit, consulte l’historique d’utilisation de la Console.
 
+### OpenCode Go (forfait)
+
+Choisis `opencode-go` pour la route du [forfait OpenCode Go](https://opencode.ai/docs/console/go/) ou `opencode` pour [payer à l’usage](#opencode-à-lusage), même si un modèle figure dans les deux catalogues. Pour Go, `OPENCODE_API_KEY` doit donner accès à un espace abonné. La présence d’une clé ou le succès du catalogue ne confirme pas l’abonnement.
+
+```sh
+go run ./cmd/maki -provider opencode-go -model '?'
+go run ./cmd/maki -provider opencode-go -model IDENTIFIANT
+```
+
+La première commande liste les modèles de conversation texte du catalogue Go sans génération. Utilise un identifiant exact, sans préfixe `opencode-go/`. Maki affiche **OpenCode Go** et n’essaie jamais l’autre route. En plein écran, `/model` change de modèle dans le catalogue Go. Le choix n’est pas mémorisé et Go n’est pas proposé dans `/provider` : pour actualiser le catalogue ou revenir à Go après avoir changé de fournisseur, relance Maki avec `-model`.
+
+Réserve Go aux [requêtes typiques d’un agent de programmation](https://opencode.ai/docs/console/go/#where-can-i-use-it). Maki s’identifie avec son propre `User-Agent` et transmet un identifiant de conversation aléatoire dans `x-opencode-session`, jamais le chemin du projet. Cet identifiant reste stable lors d’un changement de modèle ; `/clear`, un nouveau lancement et chaque ligne redirigée démarrent une nouvelle conversation.
+
+Les modèles payants de Go partagent des [limites sur cinq heures, à la semaine et au mois](https://opencode.ai/docs/console/go/#usage-limits). Changer de modèle ne les réinitialise pas. Si Go refuse une requête, Maki ne la renvoie pas. Un HTTP 429 seul ne dit pas si le forfait est épuisé.
+
+**La route Go ne garantit pas une imputation au forfait.** Dans la [Console](https://opencode.ai/console), ouvre **Go subscription** et vérifie que **Use balance** est désactivée avant un essai que tu veux limiter au forfait. Si l’option est active, n’envoie pas la question pour cet essai : après dépassement, OpenCode peut débiter le solde de l’espace [même sur la route Go](https://opencode.ai/docs/console/go/#usage-beyond-limits). Maki ne modifie pas ce réglage. Après l’essai, consulte la consommation du forfait dans **Go subscription** et l’historique d’utilisation de l’espace pour vérifier l’imputation. Si elle reste indéterminée, ne la déduis pas de la trace `-debug`.
+
 ## Commandes
 
 En plein écran, tape `/` au début du brouillon pour afficher les commandes. Continue à taper pour filtrer, puis utilise `↑` et `↓` pour naviguer. `Tab` complète sans exécuter. `Entrée` exécute la commande surlignée, même si tu n’as pas fini de la taper. `Échap` ferme les suggestions sans effacer le brouillon. Un texte sans commande correspondante, comme `/tmp/maki`, reste une question ordinaire.
@@ -118,7 +135,7 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | Commande | Effet |
 | --- | --- |
 | `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
-| `/model` | Changer de modèle chez le fournisseur actif. Pour OpenCode, relancer Maki avec `-model`. |
+| `/model` | Changer de modèle chez le fournisseur actif. Pour OpenCode à l’usage, relancer Maki avec `-model`. |
 | `/context` | Inspecter l’instruction de Maki, l’outil éventuellement proposé, les échanges du prochain envoi et les mesures du dernier tour réussi. |
 | `/clear` | Vider le contexte et ses mesures, puis revenir à l’accueil en plein écran. |
 | `/compact` | Demander au modèle de remplacer les échanges en mémoire par un résumé, après confirmation. |
@@ -146,7 +163,7 @@ Une installation vérifie la signature du manifeste, l’archive et le démarrag
 
 **Changer de fournisseur ou de modèle conserve tout le contexte**, y compris les résultats de `read`, les réponses et les résumés qui en dérivent. Les compteurs restent, mais l’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. Le prochain envoi transmettra le contexte au modèle actif, sans autre confirmation pour une question. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas partager cet historique, notamment en passant d’un modèle local à un fournisseur distant. Sans `read`, les anciens appels et résultats sont transmis en texte, sans exécuter d’outil.
 
-Dans le catalogue, tape du texte pour filtrer les modèles sans nouvelle requête. Utilise les flèches et `Entrée` pour choisir, ou `Échap` pour annuler. **Valider un modèle affiché ne fait aucune requête** : le chargement du catalogue a lieu avant la validation, et Maki vérifie un nouveau modèle au premier envoi. Maki surligne le modèle actif s’il figure dans le catalogue du fournisseur actif, sinon le premier modèle. Pour actualiser la liste de `/model`, repasse par `/provider`. Choisir la ligne GitHub Copilot vérifie l’accès et charge le catalogue. Valider un modèle de ce catalogue, même le modèle actif, met fin à l’accord de compactage automatique.
+Dans le catalogue, tape du texte pour filtrer les modèles sans nouvelle requête. Utilise les flèches et `Entrée` pour choisir, ou `Échap` pour annuler. **Valider un modèle affiché ne fait aucune requête** : le chargement du catalogue a lieu avant la validation, et Maki vérifie un nouveau modèle au premier envoi. Maki surligne le modèle actif s’il figure dans le catalogue du fournisseur actif, sinon le premier modèle. Pour actualiser la liste de `/model`, repasse par `/provider` ou, pour OpenCode Go, relance Maki. Choisir la ligne GitHub Copilot vérifie l’accès et charge le catalogue. Valider un modèle de ce catalogue, même le modèle actif, met fin à l’accord de compactage automatique.
 
 Dans le menu `/provider` :
 
