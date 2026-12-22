@@ -16,12 +16,7 @@ import (
 
 func selectCopilot(t *testing.T, m *tui) {
 	t.Helper()
-	for range providerChoices {
-		key(m, tea.KeyDown)
-	}
-	if m.selection == nil || providerChoices[m.selection.cursor] != "copilot" {
-		t.Fatal("ligne Copilot inaccessible")
-	}
+	focusProvider(t, m, "copilot")
 }
 
 func TestCopilotDeviceNoticeAndCancellation(t *testing.T) {

@@ -53,9 +53,6 @@ func parseOptions(args []string) (options, error) {
 		}
 	}
 	s.Model = strings.TrimSpace(s.Model)
-	if (s.Provider == "opencode" || s.Provider == "opencode-go") && s.Model == "" {
-		return opt, fmt.Errorf("-provider %s nécessite -model IDENTIFIANT ou -model '?'", s.Provider)
-	}
 	if s.Provider == "" && s.Model != "" {
 		s.Provider = "ollama"
 	}
@@ -78,7 +75,8 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai|copilot|opencode|opencode-go] [-model NOM] [-account PROFIL] [-debug]")
 	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFIL]")
 	fmt.Fprintln(w, "        maki -provider copilot -logout")
-	fmt.Fprintln(w, "        -model est obligatoire hors plein écran et avec opencode (à l’usage) ou opencode-go (forfait).")
+	fmt.Fprintln(w, "        En plein écran, -provider seul ouvre son catalogue, y compris opencode (à l’usage) et opencode-go (forfait).")
+	fmt.Fprintln(w, "        -model est obligatoire hors plein écran.")
 	fmt.Fprintln(w, "        Avec les deux offres OpenCode ou Copilot, -model '?' liste les modèles sans génération.")
 	fmt.Fprintln(w, "        maki --version")
 	fmt.Fprintln(w, "        maki update [--check|--rollback]")

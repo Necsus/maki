@@ -33,7 +33,7 @@ type openCodeTransport struct {
 func (tr *openCodeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	catalog, responsesURL := "https://opencode.ai/inference/v1/models", "https://opencode.ai/inference/openai/v1/responses"
 	const exact = `{"id":"exact","type":"chat","modalities":{"input":["text"],"output":["text"]},"cost":{"text":{"input":{"price":1},"output":{"price":2}}},"limit":{"context":65536},"api":{"messages":{"base_url":"https://ignore.example/"}}}`
-	list := `{"data":[` + exact + `]}`
+	list := `{"data":[` + exact + `,` + strings.Replace(exact, `"id":"exact"`, `"id":"credits"`, 1) + `]}`
 	if tr.goPlan {
 		catalog, responsesURL = "https://opencode.ai/inference/go/v1/models", "https://opencode.ai/inference/go/openai/v1/responses"
 		list = `{"data":[` + exact + `,{"id":"forfait","type":"chat","modalities":{"input":["text"],"output":["text"]}}]}`
@@ -118,6 +118,7 @@ func TestOpenCodeConversationRouting(t *testing.T) {
 }
 
 func TestOpenCodeGoConversationRouting(t *testing.T) {
+	path := temporaryChoicePath(t)
 	t.Setenv("OPENCODE_API_KEY", openCodeConversationKey)
 	tr := &openCodeTransport{goPlan: true}
 	var trace strings.Builder
@@ -132,13 +133,13 @@ func TestOpenCodeGoConversationRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newTUI(t.Context(), a, SessionInfo{Provider: "opencode-go", Model: "exact"}, false)
+	m.useChoiceFile()
 	m.actions.Connect = func(_ context.Context, name string) (Catalog, error) {
 		if name != "opencode-go" {
 			t.Fatalf("catalogue inattendu : %s", name)
 		}
 		return Catalog{List: p.ListModels, Pick: func(model string) *agent.Agent { return agent.NewFromCatalog(p, model) }}, nil
 	}
-	m.saveChoice = func(modelChoice) error { t.Fatal("ce choix n’est pas mémorisé"); return nil }
 	if !strings.Contains(m.header(), "OpenCode Go · exact") {
 		t.Fatal(m.header())
 	}
@@ -147,6 +148,7 @@ func TestOpenCodeGoConversationRouting(t *testing.T) {
 	finishSelection(t, m, submitModelTest(m, "/model"))
 	typeKeys(m, "forfait")
 	pickModel(t, m)
+	assertChoice(t, path, "opencode-go", "forfait")
 	if !strings.Contains(m.header(), "OpenCode Go · forfait") {
 		t.Fatal(m.header())
 	}

@@ -347,10 +347,6 @@ func (m *tui) submit() tea.Cmd {
 	case "/model":
 		m.editor.Reset()
 		m.layout(false)
-		if m.session.Provider == "opencode" {
-			m.addLocalNotice("Pour changer de modèle OpenCode, relancez Maki avec -provider opencode -model IDENTIFIANT.")
-			return nil
-		}
 		if m.requiresLogin() {
 			m.showLoginNotice()
 			return nil

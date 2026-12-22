@@ -36,7 +36,7 @@ const (
 	providerActionError
 )
 
-var providerChoices = []string{"openai", "ollama", "omlx", "copilot"}
+var providerChoices = []string{"openai", "ollama", "omlx", "copilot", "opencode", "opencode-go"}
 
 type selection struct {
 	step          selectionStep
@@ -229,7 +229,8 @@ func (m *tui) selectionFailed(err error) tea.Cmd {
 	problem := statusText(err.Error())
 	if s.step == restoreModel {
 		missing := errors.Is(err, agent.ErrModelUnavailable)
-		if s.catalog == nil || s.provider == "copilot" && !missing {
+		accessFailed := !missing && (s.provider == "copilot" || s.provider == "opencode" || s.provider == "opencode-go")
+		if s.catalog == nil || accessFailed {
 			cmd := m.chooseProvider()
 			if s.provider == "openai" {
 				problem = "Accès OpenAI indisponible. Sélectionne OpenAI pour réessayer."

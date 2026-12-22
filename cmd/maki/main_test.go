@@ -25,8 +25,10 @@ func TestParseOptions(t *testing.T) {
 		{"Copilot picker", []string{"-provider", "copilot"}, options{session: ui.SessionInfo{Provider: "copilot", Profile: "default"}}},
 		{"Copilot", []string{"-provider", "copilot", "-model", "?"}, options{session: ui.SessionInfo{Provider: "copilot", Model: "?", Profile: "default"}}},
 		{"Copilot logout", []string{"-provider", "copilot", "-logout"}, options{session: ui.SessionInfo{Provider: "copilot", Profile: "default"}, logout: true}},
+		{"OpenCode picker", []string{"-provider", "opencode"}, options{session: ui.SessionInfo{Provider: "opencode", Profile: "default"}}},
 		{"OpenCode catalogue", []string{"-provider", "opencode", "-model", "?", "-debug"}, options{session: ui.SessionInfo{Provider: "opencode", Model: "?", Profile: "default"}, debug: true}},
 		{"OpenCode direct", []string{"-provider", "opencode", "-model", "exact"}, options{session: ui.SessionInfo{Provider: "opencode", Model: "exact", Profile: "default"}}},
+		{"OpenCode Go picker", []string{"-provider", "opencode-go", "-model", " "}, options{session: ui.SessionInfo{Provider: "opencode-go", Profile: "default"}}},
 		{"OpenCode Go catalogue", []string{"-provider", "opencode-go", "-model", "?"}, options{session: ui.SessionInfo{Provider: "opencode-go", Model: "?", Profile: "default"}}},
 		{"OpenCode Go direct", []string{"-provider", "opencode-go", "-model", "exact"}, options{session: ui.SessionInfo{Provider: "opencode-go", Model: "exact", Profile: "default"}}},
 		{"default Ollama", []string{"-model", "test"}, options{session: ui.SessionInfo{Provider: "ollama", Model: "test", Profile: "default"}}},
@@ -38,7 +40,7 @@ func TestParseOptions(t *testing.T) {
 			}
 		})
 	}
-	for _, args := range [][]string{{"-provider", "bad"}, {"-provider", "copilot", "-model", "m", "-account", "work"}, {"-provider", "copilot", "-logout", "-model", "m"}, {"-provider", "opencode"}, {"-provider", "opencode", "-model", " "}, {"-provider", "opencode-go"}, {"-provider", "opencode-go", "-model", " "}, {"-provider="}, {"-account", "work"}, {"-logout"}, {"-provider", "openai", "-logout", "-model", "test"}, {"positional"}, {"-unknown"}} {
+	for _, args := range [][]string{{"-provider", "bad"}, {"-provider", "copilot", "-model", "m", "-account", "work"}, {"-provider", "copilot", "-logout", "-model", "m"}, {"-provider="}, {"-account", "work"}, {"-logout"}, {"-provider", "openai", "-logout", "-model", "test"}, {"positional"}, {"-unknown"}} {
 		if _, err := parseOptions(args); err == nil {
 			t.Errorf("unexpectedly accepted %q", args)
 		}
@@ -47,7 +49,7 @@ func TestParseOptions(t *testing.T) {
 
 func TestMissingModelOutsideTUI(t *testing.T) {
 	t.Setenv("TERM", "dumb")
-	for _, name := range []string{"omlx", "copilot"} {
+	for _, name := range []string{"omlx", "copilot", "opencode", "opencode-go"} {
 		for _, debug := range []bool{false, true} {
 			err := ui.Run(t.Context(), ui.SessionInfo{Provider: name}, debug, ui.ProviderActions{})
 			if !errors.Is(err, ui.ErrModelRequired) {

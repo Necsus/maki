@@ -60,6 +60,24 @@ func key(m *tui, typ tea.KeyType) tea.Cmd {
 	return cmd
 }
 
+func focusProvider(t *testing.T, m *tui, name string) {
+	t.Helper()
+	target := slices.Index(providerChoices, name)
+	if m.selection == nil || m.selection.step != selectProvider || target < 0 {
+		t.Fatalf("ligne %s inaccessible", name)
+	}
+	for i := 0; i < len(providerChoices) && m.selection.cursor != target; i++ {
+		if m.selection.cursor < target {
+			key(m, tea.KeyDown)
+		} else {
+			key(m, tea.KeyUp)
+		}
+	}
+	if m.selection.cursor != target {
+		t.Fatalf("ligne %s inaccessible", name)
+	}
+}
+
 func typeKeys(m *tui, s string) tea.Cmd {
 	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)})
 	return cmd
