@@ -36,8 +36,8 @@ func TestInterleavedFunctionCalls(t *testing.T) {
 	if !errors.As(err, &r) || r.Cause != nil || len(r.Calls) != 2 || text.Len() != 0 {
 		t.Fatalf("demandes %+v, texte %q, erreur %v", r, text.String(), err)
 	}
-	if first, second := r.Calls[0], r.Calls[1]; first.Name != "read" || first.Arguments != readArgs || first.Problem() != "" ||
-		second.Name != "other" || second.Arguments != `[]` || second.Problem() != "outil inconnu" {
+	if first, second := r.Calls[0], r.Calls[1]; first.Name != "read" || first.Arguments != readArgs || first.Incomplete ||
+		second.Name != "other" || second.Arguments != `[]` || second.Incomplete {
 		t.Fatalf("fragments mélangés : %+v", r.Calls)
 	}
 }
@@ -48,21 +48,21 @@ func TestFunctionCallCompletion(t *testing.T) {
 	confirmed := callArguments("fc_1", "done", "arguments", readArgs)
 	invalidArgs := callArguments("fc_1", "done", "arguments", `{"path":42}`)
 	for _, tc := range []struct {
-		name, stream, problem string
-		cause                 bool
+		name, stream      string
+		incomplete, cause bool
 	}{
-		{"coupure", added + fragment + confirmed, "demande incomplète", true},
-		{"confirmation manquante", added + fragment + completed, "demande incomplète", false},
-		{"sans identifiant", callAdded("", "read") + completed, "demande incomplète", false},
-		{"deltas incohérents", added + fragment + invalidArgs + completed, "demande incomplète", false},
-		{"arguments invalides", added + invalidArgs + completed, "arguments invalides", false},
-		{"arguments trop longs", added + callArguments("fc_1", "delta", "delta", strings.Repeat("a", maxArguments+1)) + confirmed + completed, "demande incomplète", false},
-		{"instantané final", callEvent("response.completed", fmt.Sprintf(`"response":{"output":[{"type":"function_call","id":"fc_1","call_id":"call_fc_1","name":"read","status":"completed","arguments":%q}]}`, readArgs)), "", false},
+		{"coupure", added + fragment + confirmed, true, true},
+		{"confirmation manquante", added + fragment + completed, true, false},
+		{"sans identifiant", callAdded("", "read") + completed, true, false},
+		{"deltas incohérents", added + fragment + invalidArgs + completed, true, false},
+		{"arguments à vérifier par l’agent", added + invalidArgs + completed, false, false},
+		{"arguments trop longs", added + callArguments("fc_1", "delta", "delta", strings.Repeat("a", maxArguments+1)) + confirmed + completed, true, false},
+		{"instantané final", callEvent("response.completed", fmt.Sprintf(`"response":{"output":[{"type":"function_call","id":"fc_1","call_id":"call_fc_1","name":"read","status":"completed","arguments":%q}]}`, readArgs)), false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := ReadStream(t.Context(), strings.NewReader(tc.stream), io.Discard, nil)
 			var r *agent.ToolRequests
-			if !errors.As(err, &r) || len(r.Calls) != 1 || r.Calls[0].Problem() != tc.problem || (r.Cause != nil) != tc.cause {
+			if !errors.As(err, &r) || len(r.Calls) != 1 || r.Calls[0].Incomplete != tc.incomplete || (r.Cause != nil) != tc.cause {
 				t.Fatalf("demandes %+v, erreur %v", r, err)
 			}
 		})

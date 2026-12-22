@@ -22,7 +22,7 @@ func TestOllamaReadDisabledWithTrace(t *testing.T) {
 	p := ollama{localAPI{baseURL: "http://test", client: client, trace: func(format string, args ...any) {
 		fmt.Fprintf(&trace, format, args...)
 	}}}
-	if enabled, err := p.CheckModelWithRead(t.Context(), "test"); err != nil || enabled {
+	if enabled, err := p.CheckModelWithTools(t.Context(), "test"); err != nil || enabled {
 		t.Fatalf("read en mode debug : %v (%v)", enabled, err)
 	}
 	prompt := agent.Prompt{Messages: []agent.Message{{Type: "function_call_output", CallID: "call_1", Output: "marqueur fictif"}}}

@@ -111,7 +111,7 @@ func (out *terminalText) confirmCompact(input *bufio.Scanner, consent compactCon
 }
 
 func (out *terminalText) compact(ctx context.Context, a *agent.Agent) error {
-	next, err := a.Compact(ctx, out.conversation, false)
+	next, err := a.Compact(ctx, out.conversation, nil)
 	if err != nil {
 		return err
 	}

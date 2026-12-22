@@ -32,7 +32,7 @@ type Prompt struct {
 	SessionID    string `json:"-"` // Métadonnée de transport, hors instructions et messages.
 	Instructions string
 	Messages     []Message
-	ReadTool     string
+	Tools        []string
 	hasReadData  bool
 }
 
@@ -48,6 +48,12 @@ type Usage struct {
 	Input, Output, Cached *int
 }
 
+// ToolUsage associe la première inférence d’un tour réussi à l’outil demandé.
+type ToolUsage struct {
+	Name string
+	Usage
+}
+
 // L’estimation ne vaut que pour le modèle actif, contrairement aux compteurs.
 type Estimate struct {
 	Occupied, Window *int
@@ -56,8 +62,8 @@ type Estimate struct {
 // Conversation ne contient que les tours terminés, dans l’ordre d’envoi.
 type Conversation struct {
 	Messages        []Message
-	Usage           Usage  // Dernière inférence du dernier tour réussi.
-	UsageBeforeRead *Usage // Première inférence si le tour a été relancé après lecture.
+	Usage           Usage // Dernière inférence du dernier tour réussi.
+	UsageBeforeTool *ToolUsage
 	Estimate        *Estimate
 	hasReadResult   bool // Inclut un résumé dérivé d’un extrait.
 	hasSummary      bool // Le premier message est le résumé généré.
@@ -90,8 +96,8 @@ type Provider interface {
 	Chat(ctx context.Context, model string, prompt Prompt, out io.Writer) (Usage, error)
 }
 
-type readModelProvider interface {
-	CheckModelWithRead(ctx context.Context, model string) (bool, error)
+type toolModelProvider interface {
+	CheckModelWithTools(ctx context.Context, model string) (bool, error)
 }
 
 // Une fenêtre statique peut être obtenue lors de la vérification, sans nouvel appel après le tour.
@@ -100,7 +106,7 @@ type modelWindowProvider interface {
 }
 
 type modelCapabilities struct {
-	read   bool
+	tools  bool
 	window int
 }
 
@@ -133,8 +139,8 @@ func (a *Agent) prepare(ctx context.Context) error {
 	var capabilities modelCapabilities
 	var err error
 	switch p := a.provider.(type) {
-	case readModelProvider:
-		capabilities.read, err = p.CheckModelWithRead(ctx, a.model)
+	case toolModelProvider:
+		capabilities.tools, err = p.CheckModelWithTools(ctx, a.model)
 	case modelWindowProvider:
 		capabilities.window, err = p.CheckModelWithWindow(ctx, a.model)
 	default:
@@ -152,47 +158,43 @@ func (a *Agent) prepare(ctx context.Context) error {
 
 func (a *Agent) NeedsModelCheck() bool { return a.capabilities.Load() == nil }
 
-// ReadTool renvoie le schéma disponible pour un tour interactif, ou rien.
-func (a *Agent) ReadTool() string {
-	if a != nil && readSupported {
-		if capabilities := a.capabilities.Load(); capabilities != nil && capabilities.read {
-			return readTool
-		}
-	}
-	return ""
-}
-
 // Ask propose un nouveau contexte que l’interface adopte après affichage.
 // Un contexte nil conserve le mode indépendant, sans copie de la réponse.
 func (a *Agent) Ask(ctx context.Context, current *Conversation, question string, out io.Writer) (*Conversation, error) {
-	return a.AskWithRead(ctx, current, question, out, nil)
+	return a.AskWithTools(ctx, current, question, out, nil, nil)
 }
 
-// AskWithRead n’active l’outil qu’avec une interface capable de confirmer la lecture.
-func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question string, out io.Writer, confirm func(ReadRequest) bool) (*Conversation, error) {
+// AskWithTools ne propose des outils que pour un tour interactif avec confirmation possible.
+func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, question string, out io.Writer, selection *ToolSelection, confirm func(ReadRequest) bool) (*Conversation, error) {
 	if err := a.prepare(ctx); err != nil {
 		return nil, err
 	}
 	var prompt Prompt
 	var answer strings.Builder
 	var hasReadResult bool
+	var offered []catalogTool
 	if current == nil {
 		prompt.SessionID = current.session()
 	} else {
-		prompt = a.historyPrompt(current, confirm != nil)
+		if confirm != nil {
+			offered = selection.offered(a)
+		}
+		prompt = historyPrompt(current, definitions(offered))
 		hasReadResult = current.hasReadResult
 		out = io.MultiWriter(out, &answer)
 	}
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
 	usage, err := a.provider.Chat(ctx, a.model, prompt.forTransport(), out)
-	var beforeRead *Usage
+	var beforeTool *ToolUsage
 	var requests *ToolRequests
-	if prompt.ReadTool != "" && errors.As(err, &requests) {
+	if errors.As(err, &requests) {
 		answer.Reset()
 		first := usage
-		beforeRead = &first
-		usage, err = a.completeRead(ctx, &prompt, requests, confirm, out)
-		hasReadResult = true
+		usage, err = a.completeTool(ctx, &prompt, requests, offered, selection.all(), confirm, out)
+		if err == nil {
+			beforeTool = &ToolUsage{Name: requests.Calls[0].Name, Usage: first}
+			hasReadResult = true
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -221,7 +223,7 @@ func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question
 	return &Conversation{
 		Messages:        append(prompt.Messages, Message{Role: "assistant", Content: answer.String()}),
 		Usage:           usage,
-		UsageBeforeRead: beforeRead,
+		UsageBeforeTool: beforeTool,
 		Estimate:        estimate,
 		hasReadResult:   hasReadResult,
 		hasSummary:      current.hasSummary,
@@ -229,20 +231,17 @@ func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question
 	}, nil
 }
 
-func (a *Agent) historyPrompt(current *Conversation, offerRead bool) Prompt {
-	prompt := Prompt{SessionID: current.session(), Instructions: SystemInstructions, hasReadData: current.hasReadResult}
-	if offerRead {
-		prompt.ReadTool = a.ReadTool()
-	}
+func historyPrompt(current *Conversation, tools []string) Prompt {
+	prompt := Prompt{SessionID: current.session(), Instructions: SystemInstructions, Tools: tools, hasReadData: current.hasReadResult}
 	prompt.Messages = make([]Message, len(current.Messages), len(current.Messages)+2)
 	copy(prompt.Messages, current.Messages)
 	return prompt
 }
 
-// Les fournisseurs sans read reçoivent le même contenu en texte ordinaire,
+// Sans outil annoncé, transporter les anciens résultats en texte ordinaire,
 // sans rejouer l’outil ni modifier l’historique gardé par Maki.
 func (p Prompt) forTransport() Prompt {
-	if p.ReadTool != "" || !p.HasReadResult() {
+	if len(p.Tools) != 0 || !p.HasReadResult() {
 		return p
 	}
 	messages := slices.Clone(p.Messages)

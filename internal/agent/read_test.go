@@ -8,6 +8,8 @@ import (
 
 func TestReadArguments(t *testing.T) {
 	const good = `{"path":"docs/fichier fictif.txt","start_line":1,"line_count":200}`
+	tool := readDefinition()
+	parseReadArguments := func(raw string) ReadRequest { return readRange(tool.parseArguments(raw)) }
 	if parseReadArguments(good) != (ReadRequest{Path: "docs/fichier fictif.txt", Start: 1, End: 200}) {
 		t.Fatal("arguments valides refusés")
 	}

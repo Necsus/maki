@@ -107,7 +107,7 @@ func TestAutoCompactThreshold(t *testing.T) {
 				if !strings.Contains(rest, autoCompactStarted) || !strings.Contains(rest, compactDone) {
 					t.Fatalf("annonce avant la fin du tour ou résultat manquant : %s", x)
 				}
-				inspection := contextCommand(m.conversation, "/context", "")
+				inspection := contextCommand(m.conversation, "/context", nil)
 				if len(m.conversation.Messages) != 1 || m.conversation.Estimate != nil ||
 					!strings.Contains(inspection, "Résumé généré par Maki") || strings.Contains(inspection, "Question synthétique") {
 					t.Fatalf("ancien contexte ou mesures du résumé conservés : %s", inspection)

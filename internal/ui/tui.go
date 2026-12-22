@@ -353,7 +353,13 @@ func (m *tui) submit() tea.Cmd {
 		}
 		return m.chooseModel(m.session.Provider, false)
 	}
-	text := contextCommand(m.conversation, question, m.agent.ReadTool())
+	if text := m.session.toolsCommand(m.agent, question, true); text != "" {
+		m.editor.Reset()
+		m.layout(false)
+		m.inspect("Outils · Échap pour revenir\n\n" + text)
+		return nil
+	}
+	text := contextCommand(m.conversation, question, m.session.offeredTools().Definitions(m.agent))
 	if text == "" && m.requiresLogin() {
 		m.showLoginNotice()
 		return nil
@@ -369,14 +375,18 @@ func (m *tui) submit() tea.Cmd {
 		m.reflow()
 		return nil
 	}
-	m.inspection = "Contexte · Échap pour revenir\n\n"
-	if m.agent.NeedsModelCheck() {
-		m.inspection += "Le modèle et ses capacités seront vérifiés au prochain envoi.\n\n"
+	heading := "Contexte · Échap pour revenir\n\n"
+	if m.agent == nil || m.agent.NeedsModelCheck() {
+		heading += "Le modèle et ses capacités seront vérifiés au prochain envoi.\n\n"
 	}
-	m.inspection += text
+	m.inspect(heading + text)
+	return nil
+}
+
+func (m *tui) inspect(text string) {
+	m.inspection = text
 	m.reflow()
 	m.viewport.GotoTop()
-	return nil
 }
 
 func (m *tui) startExchange(question string, compact bool) tea.Cmd {
@@ -390,7 +400,7 @@ func (m *tui) startExchange(question string, compact bool) tea.Cmd {
 	if compact || wasInspecting || len(m.exchanges) == 1 {
 		m.viewport.GotoBottom()
 	}
-	m.turn = startTurn(m.ctx, m.agent, m.conversation, question, compact)
+	m.turn = startTurn(m.ctx, m.agent, m.conversation, question, compact, m.session.offeredTools())
 	return tea.Batch(tick(m.turn), m.turn.next)
 }
 

@@ -40,11 +40,20 @@ func parseOptions(args []string) (options, error) {
 	flags.StringVar(&s.Profile, "account", "", "")
 	flags.BoolVar(&opt.logout, "logout", false, "")
 	flags.BoolVar(&opt.debug, "debug", false, "")
+	tools := flags.String("tools", "", "")
 	if err := flags.Parse(args); err != nil {
 		return opt, err
 	}
 	var explicitProvider bool
-	flags.Visit(func(f *flag.Flag) { explicitProvider = explicitProvider || f.Name == "provider" })
+	var selectedTools *string
+	flags.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "provider":
+			explicitProvider = true
+		case "tools":
+			selectedTools = tools
+		}
+	})
 	if explicitProvider {
 		switch s.Provider {
 		case "ollama", "omlx", "openai", "copilot", "opencode", "opencode-go":
@@ -68,15 +77,19 @@ func parseOptions(args []string) (options, error) {
 	if s.Profile == "" {
 		s.Profile = "default"
 	}
-	return opt, nil
+	var err error
+	s.Tools, err = agent.SelectTools(agent.NativeTools(), selectedTools)
+	return opt, err
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai|copilot|opencode|opencode-go] [-model NOM] [-account PROFIL] [-debug]")
+	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai|copilot|opencode|opencode-go] [-model NOM] [-account PROFIL] [-tools NOM,...] [-debug]")
 	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFIL]")
 	fmt.Fprintln(w, "        maki -provider copilot -logout")
 	fmt.Fprintln(w, "        En plein écran, -provider seul ouvre son catalogue, y compris opencode (à l’usage) et opencode-go (forfait).")
 	fmt.Fprintln(w, "        -model est obligatoire hors plein écran.")
+	fmt.Fprintln(w, "        Sans -tools, tous les outils natifs sont activés au démarrage ; -tools= les désactive tous.")
+	fmt.Fprintln(w, "        /tools peut changer ce choix pendant la session.")
 	fmt.Fprintln(w, "        Avec les deux offres OpenCode ou Copilot, -model '?' liste les modèles sans génération.")
 	fmt.Fprintln(w, "        maki --version")
 	fmt.Fprintln(w, "        maki update [--check|--rollback]")

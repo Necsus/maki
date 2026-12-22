@@ -35,7 +35,9 @@ func TestParseOptions(t *testing.T) {
 		{"logout", []string{"-provider", "openai", "-logout"}, options{session: ui.SessionInfo{Provider: "openai", Profile: "default"}, logout: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got, err := parseOptions(tc.args); err != nil || got != tc.want {
+			got, err := parseOptions(tc.args)
+			got.session.Tools = nil // La sélection est vérifiée séparément.
+			if err != nil || got != tc.want {
 				t.Fatalf("parseOptions(%q) = %+v, %v; want %+v", tc.args, got, err, tc.want)
 			}
 		})
@@ -43,6 +45,33 @@ func TestParseOptions(t *testing.T) {
 	for _, args := range [][]string{{"-provider", "bad"}, {"-provider", "copilot", "-model", "m", "-account", "work"}, {"-provider", "copilot", "-logout", "-model", "m"}, {"-provider="}, {"-account", "work"}, {"-logout"}, {"-provider", "openai", "-logout", "-model", "test"}, {"positional"}, {"-unknown"}} {
 		if _, err := parseOptions(args); err == nil {
 			t.Errorf("unexpectedly accepted %q", args)
+		}
+	}
+}
+
+func TestParseToolOptions(t *testing.T) {
+	for _, tc := range []struct {
+		args     []string
+		disabled bool
+	}{
+		{nil, false},
+		{[]string{"-tools=read"}, false},
+		{[]string{"-tools", "read,read"}, false},
+		{[]string{"-tools="}, true},
+	} {
+		opt, err := parseOptions(tc.args)
+		if err != nil {
+			t.Fatalf("%q : %v", tc.args, err)
+		}
+		status := opt.session.Tools.Status(nil, "")
+		if len(status) != 1 || strings.HasPrefix(status[0], "read : désactivé") != tc.disabled {
+			t.Fatalf("%q : état initial inattendu : %v", tc.args, status)
+		}
+	}
+	for _, arg := range []string{"-tools=inconnu", "-tools=read,inconnu", "-tools=read,"} {
+		// main ne lance run et ses requêtes que si parseOptions a réussi.
+		if _, err := parseOptions([]string{"-provider", "ollama", "-model", "test", arg}); err == nil || !strings.Contains(err.Error(), "-tools") {
+			t.Errorf("%q : erreur de démarrage attendue, obtenu %v", arg, err)
 		}
 	}
 }

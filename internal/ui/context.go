@@ -16,7 +16,7 @@ func initialContext(interactive bool) *agent.Conversation {
 }
 
 // Une chaîne vide laisse la saisie suivre le chemin normal d’inférence.
-func contextCommand(c *agent.Conversation, text, readTool string) string {
+func contextCommand(c *agent.Conversation, text string, tools []string) string {
 	if c == nil {
 		return ""
 	}
@@ -26,8 +26,10 @@ func contextCommand(c *agent.Conversation, text, readTool string) string {
 		return "Contexte réinitialisé."
 	case "/context":
 		instructions := "Instructions de Maki :\n" + agent.SystemInstructions
-		if readTool != "" {
-			instructions += "\n\nOutil proposé au prochain envoi :\n" + readTool
+		if len(tools) == 1 {
+			instructions += "\n\nOutil proposé au prochain envoi :\n" + tools[0]
+		} else if len(tools) > 1 {
+			instructions += "\n\nOutils proposés au prochain envoi :\n" + strings.Join(tools, "\n\n")
 		}
 		if len(c.Messages) == 0 {
 			return instructions + "\n\nAucun échange en mémoire."
@@ -63,10 +65,14 @@ func writeContextUsage(b *strings.Builder, c *agent.Conversation) {
 		return
 	}
 	b.WriteString("Dernier tour réussi (tokens)\n")
-	if c.UsageBeforeRead != nil {
-		b.WriteString("Inférence 1 (demande de lecture)\n")
-		writeUsage(b, *c.UsageBeforeRead)
-		b.WriteString("\nInférence 2 (après lecture)\n")
+	if before := c.UsageBeforeTool; before != nil {
+		label := before.Name
+		if label == "read" {
+			label = "lecture"
+		}
+		fmt.Fprintf(b, "Inférence 1 (demande de %s)\n", label)
+		writeUsage(b, before.Usage)
+		fmt.Fprintf(b, "\nInférence 2 (après %s)\n", label)
 	} else {
 		b.WriteString("Inférence 1\n")
 	}

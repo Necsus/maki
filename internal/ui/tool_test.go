@@ -38,6 +38,15 @@ func readAgent(t *testing.T, name string, tr *localTransport) *agent.Agent {
 	return a
 }
 
+func selectNativeTools(t *testing.T) *agent.ToolSelection {
+	t.Helper()
+	selection, err := agent.SelectTools(agent.NativeTools(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return selection
+}
+
 func TestReadToolTUI(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("read indisponible sur cette plateforme")
@@ -45,9 +54,11 @@ func TestReadToolTUI(t *testing.T) {
 	const lead = `data: {"type":"response.output_text.delta","delta":"Je propose une lecture."}` + "\n\n"
 	tr := &localTransport{show: `{"capabilities":["completion","tools"]}`, streams: []string{plainStream, lead + readStream, plainStream, plainStream}}
 	a := readAgent(t, "ollama", tr)
-	m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "test"}, false)
+	tools := selectNativeTools(t)
+	m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "test", Tools: tools}, false)
 	submitModelTest(m, "/context")
-	if a.ReadTool() == "" || !strings.Contains(m.inspection, agent.SystemInstructions+"\n\nOutil proposé au prochain envoi :\n"+a.ReadTool()+"\n\nAucun échange en mémoire.") || len(tr.requests) != 0 {
+	defs := tools.Definitions(a)
+	if len(defs) != 1 || !strings.Contains(m.inspection, agent.SystemInstructions+"\n\nOutil proposé au prochain envoi :\n"+defs[0]+"\n\nAucun échange en mémoire.") || len(tr.requests) != 0 {
 		t.Fatal(m.inspection)
 	}
 	submitModelTest(m, "Bonjour ?")
@@ -75,7 +86,17 @@ func TestReadToolTUI(t *testing.T) {
 	if len(tr.requests) != 3 || !slices.Equal(tr.requests[2].Input, want) || tr.checks != 1 {
 		t.Fatalf("tour suivant : %+v, /api/show : %d", tr.requests, tr.checks)
 	}
-	checkReadSchema(t, a.ReadTool(), tr.requests[1].Tools)
+	checkReadSchema(t, defs[0], tr.requests[1].Tools)
+	submitModelTest(m, "/tools disable read")
+	submitModelTest(m, "/context")
+	if strings.Contains(m.inspection, defs[0]) {
+		t.Fatal(m.inspection)
+	}
+	submitModelTest(m, "/tools enable read")
+	submitModelTest(m, "/context")
+	if !strings.Contains(m.inspection, defs[0]) || len(tr.requests) != 3 {
+		t.Fatal(m.inspection)
+	}
 	if _, err := a.Ask(t.Context(), nil, "mode indépendant", io.Discard); err != nil || len(tr.requests) != 4 || len(tr.requests[3].Tools) != 0 {
 		t.Fatalf("outil envoyé en mode indépendant : %+v (%v)", tr.requests, err)
 	}
@@ -88,7 +109,7 @@ func checkReadSchema(t *testing.T, inspected string, tools []json.RawMessage) {
 		t.Fatalf("schéma envoyé différent de l’inspection : %s", tools)
 	}
 	for _, part := range []string{`"type":"function","name":"read"`, `"path":{"type":"string"`, `"start_line":{"type":"integer","minimum":1`,
-		`"line_count":{"type":"integer","minimum":1,"maximum":200}`, `"required":["path","start_line","line_count"]`, `"additionalProperties":false`} {
+		`"line_count":{"type":"integer","minimum":1,"maximum":200}`, `"required":["line_count","path","start_line"]`, `"additionalProperties":false`} {
 		if !strings.Contains(compact.String(), part) {
 			t.Errorf("champ absent : %s", part)
 		}
@@ -108,10 +129,11 @@ func TestReadToolNotAdvertised(t *testing.T) {
 	} {
 		tr := &localTransport{show: tc.show, streams: []string{plainStream}}
 		a := readAgent(t, tc.provider, tr)
-		if _, err := a.AskWithRead(t.Context(), initialContext(true), "bonjour", io.Discard, func(agent.ReadRequest) bool {
+		tools := selectNativeTools(t)
+		if _, err := a.AskWithTools(t.Context(), initialContext(true), "bonjour", io.Discard, tools, func(agent.ReadRequest) bool {
 			t.Fatal("confirmation inattendue")
 			return false
-		}); err != nil || a.ReadTool() != "" || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
+		}); err != nil || len(tools.Definitions(a)) != 0 || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
 			t.Errorf("%s %s : outil proposé ou réponse texte impossible (%v)", tc.provider, tc.show, err)
 		}
 	}

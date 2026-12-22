@@ -48,11 +48,11 @@ func (o ollama) ListModels(ctx context.Context) ([]string, error) {
 }
 
 func (o ollama) CheckModel(ctx context.Context, model string) error {
-	_, err := o.CheckModelWithRead(ctx, model)
+	_, err := o.CheckModelWithTools(ctx, model)
 	return err
 }
 
-func (o ollama) CheckModelWithRead(ctx context.Context, model string) (bool, error) {
+func (o ollama) CheckModelWithTools(ctx context.Context, model string) (bool, error) {
 	response, err := o.api.request(ctx, http.MethodPost, "/api/show", map[string]string{"model": model})
 	if err != nil {
 		return false, fmt.Errorf("impossible de vérifier le modèle %q (Ollama est-il démarré ?) : %w", model, err)
@@ -67,9 +67,9 @@ func (o ollama) CheckModelWithRead(ctx context.Context, model string) (bool, err
 			RemoteHost   string   `json:"remote_host"`
 			RemoteModel  string   `json:"remote_model"`
 		}
-		read := o.api.trace == nil && err == nil && json.Unmarshal(body, &details) == nil &&
+		tools := o.api.trace == nil && err == nil && json.Unmarshal(body, &details) == nil &&
 			details.RemoteHost == "" && details.RemoteModel == "" && slices.Contains(details.Capabilities, "tools")
-		return read, ctx.Err()
+		return tools, ctx.Err()
 	case http.StatusNotFound:
 		return false, fmt.Errorf("modèle %q introuvable dans Ollama ; voir les modèles installés avec `ollama list`", model)
 	default:
@@ -123,7 +123,7 @@ func (o ollama) Chat(ctx context.Context, model string, prompt agent.Prompt, out
 	think := false
 	request.Think = &think
 	api := o.api
-	if prompt.HasReadData() || prompt.ReadTool != "" {
+	if prompt.HasReadData() || len(prompt.Tools) != 0 {
 		if api.trace != nil {
 			return agent.Usage{}, errors.New("Ollama : outil read indisponible en mode debug")
 		}

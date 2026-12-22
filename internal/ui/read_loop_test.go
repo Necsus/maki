@@ -33,7 +33,7 @@ func newReadLoop(t *testing.T, streams ...string) (*tui, *localTransport) {
 		t.Fatal(err)
 	}
 	tr := &localTransport{show: `{"capabilities":["tools"]}`, streams: streams}
-	return newTUI(t.Context(), readAgent(t, "ollama", tr), SessionInfo{Provider: "ollama", Model: "test"}, false), tr
+	return newTUI(t.Context(), readAgent(t, "ollama", tr), SessionInfo{Provider: "ollama", Model: "test", Tools: selectNativeTools(t)}, false), tr
 }
 
 func showReadConsent(t *testing.T, m *tui) {
@@ -119,7 +119,7 @@ func TestReadLoopSuccess(t *testing.T) {
 		t.Fatalf("historique rejoué : %+v, lectures de fenêtre après %v", tr.requests, tr.lookups)
 	}
 	checkReadInspection(t, m, "Inférence 1\nEntrée : —   Sortie : 1\nCache : 7   Taux de cache : —   Hors cache : —", "Contexte estimé : —")
-	if strings.Contains(m.inspection, "Inférence 2") || m.conversation.UsageBeforeRead != nil || len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{1, 3, 4}) {
+	if strings.Contains(m.inspection, "Inférence 2") || m.conversation.UsageBeforeTool != nil || len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{1, 3, 4}) {
 		t.Fatalf("mesures du tour précédent conservées ou requête supplémentaire : %s", m.inspection)
 	}
 }
@@ -161,7 +161,7 @@ func TestCompactKeepsReadHistory(t *testing.T) {
 		t.Fatalf("préfixe, paire appel/résultat ou consigne : %+v", request)
 	}
 	compact := m.conversation
-	if !compact.HasReadResult() || compact.UsageBeforeRead != nil || compact.Estimate != nil || !strings.HasSuffix(m.footer(), emptyStats) ||
+	if !compact.HasReadResult() || compact.UsageBeforeTool != nil || compact.Estimate != nil || !strings.HasSuffix(m.footer(), emptyStats) ||
 		!strings.Contains(transcript(m), "Lis la ligne 2.") || !strings.Contains(transcript(m), "La réponse finale.") {
 		t.Fatalf("contexte, compteurs ou affichage : %+v / %s / %s", compact, m.footer(), transcript(m))
 	}
@@ -271,13 +271,13 @@ func TestReadLoopClear(t *testing.T) {
 	showReadConsent(t, m)
 	key(m, tea.KeyCtrlY)
 	drainReadTurn(m)
-	if m.conversation.UsageBeforeRead == nil {
+	if m.conversation.UsageBeforeTool == nil {
 		t.Fatal("première inférence non mémorisée")
 	}
 	submitModelTest(m, "/clear")
 	submitModelTest(m, "/context")
 	if !strings.Contains(m.inspection, "Aucun échange en mémoire.") || strings.Contains(m.inspection, "Inférence") ||
-		!strings.HasSuffix(m.footer(), emptyStats) || m.conversation.UsageBeforeRead != nil || m.conversation.HasReadResult() ||
+		!strings.HasSuffix(m.footer(), emptyStats) || m.conversation.UsageBeforeTool != nil || m.conversation.HasReadResult() ||
 		len(tr.requests) != 2 || !slices.Equal(tr.lookups, []int{2}) {
 		t.Fatalf("/clear : %s / %s, %d inférences, mesures après %v", m.inspection, m.footer(), len(tr.requests), tr.lookups)
 	}
@@ -295,7 +295,7 @@ func TestReadLoopStopsWithoutSaving(t *testing.T) {
 			m, tr := newReadLoop(t, plainStream, readOneLine(), tc.response)
 			finishModelTurn(t, m, "Avant l’essai")
 			previous := m.conversation
-			inspection := contextCommand(previous, "/context", m.agent.ReadTool())
+			inspection := contextCommand(previous, "/context", m.session.Tools.Definitions(m.agent))
 			if tc.name == "ligne absente" {
 				if err := os.WriteFile(readFixture, []byte("une seule ligne\n"), 0600); err != nil {
 					t.Fatal(err)
@@ -316,7 +316,7 @@ func TestReadLoopStopsWithoutSaving(t *testing.T) {
 			}
 			drainReadTurn(m)
 			if len(tr.requests) != wantRequests || !slices.Equal(tr.lookups, []int{1}) || m.conversation != previous ||
-				contextCommand(m.conversation, "/context", m.agent.ReadTool()) != inspection ||
+				contextCommand(m.conversation, "/context", m.session.Tools.Definitions(m.agent)) != inspection ||
 				!strings.Contains(m.current().notice, tc.notice) || strings.Contains(m.current().notice, "extrait autorisé") {
 				t.Fatalf("inférences : %d, mesures : %v, avis : %q", len(tr.requests), tr.lookups, m.current().notice)
 			}

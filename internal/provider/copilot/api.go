@@ -241,7 +241,7 @@ func (p *Provider) CheckModel(ctx context.Context, model string) error {
 }
 
 func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
-	if prompt.ReadTool != "" || prompt.HasReadResult() {
+	if len(prompt.Tools) != 0 || prompt.HasReadResult() {
 		return agent.Usage{}, errors.New("GitHub Copilot : outils non pris en charge")
 	}
 	p.mu.Lock()

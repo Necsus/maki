@@ -138,7 +138,8 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | --- | --- |
 | `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
 | `/model` | Changer de modèle dans le catalogue du fournisseur actif. |
-| `/context` | Inspecter l’instruction de Maki, l’outil éventuellement proposé, les échanges du prochain envoi et les mesures du dernier tour réussi. |
+| `/context` | Inspecter l’instruction de Maki, les définitions d’outils proposées, les échanges du prochain envoi et les mesures du dernier tour réussi. |
+| `/tools` | Afficher ou [modifier la sélection d’outils](#choisir-les-outils-proposés) sans contacter le fournisseur. |
 | `/clear` | Vider le contexte et ses mesures, puis revenir à l’accueil en plein écran. |
 | `/compact` | Demander au modèle de remplacer les échanges en mémoire par un résumé, après confirmation. |
 | `/autocompact` | Activer le compactage automatique après confirmation, ou le désactiver. |
@@ -213,6 +214,16 @@ Après une réponse finale réussie, Maki tente le compactage si l’occupation 
 
 Maki annonce le compactage après la réponse et ne tente pas de compacter le résumé lui-même. Interromps-le avec `Échap` en plein écran ou `Ctrl+C` en mode texte. En cas d’interruption ou d’échec, le tour qui vient de réussir reste dans `/context`, sans relance automatique.
 
+### Choisir les outils proposés
+
+`-tools` fixe l’état initial : sans l’option, tous les outils natifs sont activés (`read` actuellement). `-tools read` active seulement `read` au démarrage ; pour plusieurs outils, sépare leurs noms par des virgules. `-tools=` les désactive tous au démarrage. Un nom inconnu arrête le lancement avant tout contact fournisseur.
+
+Tape `/tools` pour voir les états. `/tools disable read` désactive `read` pour le prochain envoi et `/tools enable read` l’active, même après un lancement avec `-tools=`. Les choix survivent à `/clear` et au changement de fournisseur ou de modèle, mais pas à une relance. La commande fonctionne aussi en mode texte interactif et avec `-debug`, où les outils restent indisponibles.
+
+`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Un outil proposé reste soumis à ses autorisations d’exécution.
+
+Pour ajouter un outil natif depuis les sources, suis la [procédure de développement](DEVELOPPEMENT.md#ajouter-un-outil-natif).
+
 ### Autoriser une lecture d’essai
 
 `read` est disponible en plein écran sur macOS et Linux, hors `-debug`. Choisis Ollama et un modèle que le serveur déclare compatible avec `tools` et ne signale pas comme distant. Avec oMLX, OpenAI, GitHub Copilot, OpenCode, Windows ou en mode texte, Maki ne propose pas l’outil. Ollama doit aussi prendre en charge les [appels de fonction dans Responses](https://docs.ollama.com/api/openai-responses). La capacité `tools` ne garantit pas que le modèle choisira de s’en servir. Maki se fie aux métadonnées du serveur ; pour garder l’inférence sur ta machine, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
@@ -266,7 +277,7 @@ Exemple avec PowerShell :
 "Combien font 2 + 2 ?", "Combien font 3 + 3 ?" | go run ./cmd/maki -model qwen3:4b
 ```
 
-Avec une entrée redirigée, chaque question est indépendante et part sans instruction de Maki. `/context`, `/clear`, `/compact` et `/autocompact` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
+Avec une entrée redirigée, chaque question est indépendante et part sans instruction de Maki. `/context`, `/clear`, `/tools`, `/compact` et `/autocompact` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
 
 En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute pas de couleurs aux sorties redirigées ni lorsque `NO_COLOR` est défini. En plein écran, sans couleur, les questions sont plus en retrait que les réponses.
 

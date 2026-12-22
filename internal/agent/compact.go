@@ -14,15 +14,16 @@ func (c *Conversation) CanCompact() bool {
 }
 
 // Compact propose un remplacement complet après une seule inférence. L’interface
-// confirme l’envoi avant l’appel. offerRead doit refléter le prochain tour normal.
-func (a *Agent) Compact(ctx context.Context, current *Conversation, offerRead bool) (*Conversation, error) {
+// confirme l’envoi avant l’appel. Les définitions préservent le préfixe du
+// prochain tour normal ; une éventuelle demande d’outil reste sans suite.
+func (a *Agent) Compact(ctx context.Context, current *Conversation, selection *ToolSelection) (*Conversation, error) {
 	if !current.CanCompact() {
 		return nil, errors.New("aucun nouvel échange à résumer")
 	}
 	if err := a.prepare(ctx); err != nil {
 		return nil, err
 	}
-	prompt := a.historyPrompt(current, offerRead)
+	prompt := historyPrompt(current, selection.Definitions(a))
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: compactInstruction})
 	var summary strings.Builder
 	if _, err := a.provider.Chat(ctx, a.model, prompt.forTransport(), &summary); err != nil {

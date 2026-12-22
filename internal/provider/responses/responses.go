@@ -23,8 +23,8 @@ type Request struct {
 
 func NewRequest(model string, prompt agent.Prompt) Request {
 	r := Request{Model: model, Instructions: prompt.Instructions, Input: prompt.Messages, Stream: true}
-	if prompt.ReadTool != "" {
-		r.Tools = []json.RawMessage{json.RawMessage(prompt.ReadTool)}
+	for _, definition := range prompt.Tools {
+		r.Tools = append(r.Tools, json.RawMessage(definition))
 	}
 	return r
 }

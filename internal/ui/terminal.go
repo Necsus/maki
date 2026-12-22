@@ -19,6 +19,8 @@ type SessionInfo struct {
 	Provider string
 	Model    string
 	Profile  string
+	Tools    *agent.ToolSelection
+	debug    bool
 }
 
 func (s SessionInfo) providerLabel() string {
@@ -76,6 +78,7 @@ var ErrModelRequired = errors.New("-model est obligatoire hors interface plein Ã
 func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderActions) error {
 	output := newTerminalText(os.Stdout, "\x1b[32m")
 	defer output.close()
+	session.debug = debug
 	buffered := debug && sameTerminal(os.Stdout, os.Stderr)
 	interactive := interactiveDevice(os.Stdin)
 	fullscreen := useTUI(interactive, output.interactive, buffered)
@@ -156,7 +159,10 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 		if text == "" {
 			continue
 		}
-		local := contextCommand(output.conversation, text, "")
+		local := contextCommand(output.conversation, text, nil)
+		if output.conversation != nil && local == "" {
+			local = output.session.toolsCommand(a, text, false)
+		}
 		if output.conversation != nil && text == "/update" {
 			local = "Utilisez maki update dans le terminal."
 		}

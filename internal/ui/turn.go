@@ -23,14 +23,14 @@ type turn struct {
 	err    error
 }
 
-func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string, compact bool) *turn {
+func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string, compact bool, tools *agent.ToolSelection) *turn {
 	ctx, cancel := context.WithCancel(ctx)
 	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan fragmentMsg), compact: compact}
 	go func() {
 		if compact {
-			t.result, t.err = a.Compact(ctx, current, true)
+			t.result, t.err = a.Compact(ctx, current, tools)
 		} else {
-			t.result, t.err = a.AskWithRead(ctx, current, question, t, t.confirmRead)
+			t.result, t.err = a.AskWithTools(ctx, current, question, t, tools, t.confirmRead)
 		}
 		close(t.fragments)
 	}()
