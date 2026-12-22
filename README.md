@@ -55,4 +55,4 @@ go test ./...
 
 Les tests utilisent des fournisseurs et des événements du terminal simulés. Ils ne nécessitent ni serveur d’inférence, ni clé réelle, ni terminal interactif.
 
-[Organisation du code et ajout d’un fournisseur](DEVELOPPEMENT.md) · [Licence MIT](LICENSE)
+[Organisation du code et ajout d’un fournisseur](DEVELOPPEMENT.md) · [Licence MIT + NO CLAUDE (MITNC-1.0)](LICENSE)
