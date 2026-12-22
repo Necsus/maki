@@ -13,6 +13,7 @@ import (
 
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider"
+	"github.com/necsus/maki/internal/provider/copilot"
 	"github.com/necsus/maki/internal/provider/openai"
 	"github.com/necsus/maki/internal/ui"
 )
@@ -45,15 +46,21 @@ func parseOptions(args []string) (options, error) {
 	}
 	var explicitProvider bool
 	flags.Visit(func(f *flag.Flag) { explicitProvider = explicitProvider || f.Name == "provider" })
-	if explicitProvider && s.Provider != "ollama" && s.Provider != "omlx" && s.Provider != "openai" {
-		return opt, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx ou openai avec -provider", s.Provider)
+	if explicitProvider && s.Provider != "ollama" && s.Provider != "omlx" && s.Provider != "openai" && s.Provider != "copilot" {
+		return opt, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx, openai ou copilot avec -provider", s.Provider)
 	}
 	s.Model = strings.TrimSpace(s.Model)
 	if s.Provider == "" && s.Model != "" {
 		s.Provider = "ollama"
 	}
-	if (opt.logout || s.Profile != "") && s.Provider != "openai" {
-		return opt, errors.New("-account et -logout nécessitent -provider openai")
+	if s.Profile != "" && s.Provider != "openai" {
+		return opt, errors.New("-account nécessite -provider openai")
+	}
+	if opt.logout && s.Provider != "openai" && s.Provider != "copilot" {
+		return opt, errors.New("-logout nécessite -provider openai ou copilot")
+	}
+	if s.Provider == "copilot" && !opt.logout && s.Model == "" {
+		return opt, errors.New("GitHub Copilot nécessite -model NOM ou -model '?' pour lister les modèles")
 	}
 	if opt.logout && s.Model != "" || flags.NArg() != 0 {
 		return opt, errors.New("arguments incompatibles ou inattendus")
@@ -67,6 +74,8 @@ func parseOptions(args []string) (options, error) {
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai] [-model NOM] [-account PROFIL] [-debug]")
 	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFIL]")
+	fmt.Fprintln(w, "        maki -provider copilot -model NOM [-debug] (ou -model '?' pour le catalogue)")
+	fmt.Fprintln(w, "        maki -provider copilot -logout")
 	fmt.Fprintln(w, "        maki --version")
 	fmt.Fprintln(w, "        maki update [--check|--rollback]")
 }
@@ -111,6 +120,17 @@ func run(opt options) error {
 		defer closeTrace()
 	}
 	ctx := context.Background()
+	if opt.logout && opt.session.Provider == "copilot" {
+		remote, err := copilot.New(client, nil)
+		if err != nil {
+			return err
+		}
+		if err := remote.Logout(); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "Session GitHub Copilot retirée du trousseau local.")
+		return nil
+	}
 	if opt.logout {
 		remote, err := openai.New(client, opt.session.Profile, trace)
 		if err != nil {

@@ -6,7 +6,7 @@ Lancer `maki -provider copilot -model IDENTIFIANT` et obtenir une réponse progr
 
 ## Périmètre
 
-Prérequis : WI-024 accepté et voie d’accès compatible explicitement retenue par l’auteur. Obtenir les accords nécessaires pour l’authentification et toute dépendance avant de les modifier. Si la voie retenue change le contrat de Maki, suspendre ce WI pour arbitrage.
+Voie retenue par l’auteur : [accès direct expérimental à GitHub Copilot](../../GUIDE.md#github-copilot-expérimental) par code d’appareil, sans Copilot CLI ni SDK. Le catalogue du compte détermine le protocole : Responses, Anthropic Messages ou Chat Completions. Obtenir les accords nécessaires pour l’authentification et toute dépendance avant de les modifier. Si la voie retenue change le contrat de Maki, suspendre ce WI pour arbitrage.
 
 - Raccorder `copilot` à `provider.New` et aux arguments de lancement. Afficher « GitHub Copilot » sans mention de profil ChatGPT. Réserver la sélection par menu au WI-026 ; jusque-là, indiquer que `-model` est requis pour Copilot.
 - Utiliser l’accès retenu, lister les modèles conversationnels compatibles et vérifier l’identifiant exact sans génération. Distinguer accès absent ou refusé, catalogue indisponible ou vide et modèle inconnu.

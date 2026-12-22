@@ -25,6 +25,8 @@ func (s SessionInfo) providerLabel() string {
 	switch s.Provider {
 	case "openai":
 		return "OpenAI"
+	case "copilot":
+		return "GitHub Copilot"
 	case "ollama":
 		return "Ollama"
 	case "omlx":
@@ -76,7 +78,12 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 			return err
 		}
 	}
-	catalog, err := actions.Connect(ctx, session.Provider)
+	connect := actions.Connect
+	if session.Provider == "copilot" && (!interactive || !interactiveDevice(os.Stderr)) {
+		// Ne jamais envoyer un code d’appareil dans une trace ou un script.
+		connect = actions.WithoutLogin
+	}
+	catalog, err := connect(ctx, session.Provider)
 	if err != nil {
 		return err
 	}

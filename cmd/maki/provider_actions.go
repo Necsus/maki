@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"os/exec"
 	"runtime"
 	"time"
 
 	"github.com/necsus/maki/internal/provider"
+	"github.com/necsus/maki/internal/provider/copilot"
 	"github.com/necsus/maki/internal/provider/openai"
 	"github.com/necsus/maki/internal/ui"
 )
@@ -20,10 +22,14 @@ func providerActions(client *http.Client, account string, trace func(string, ...
 			if err != nil {
 				return ui.Catalog{}, err
 			}
-			if remote, ok := p.(*openai.Provider); ok {
-				if err := remote.Connect(ctx); err != nil {
-					return ui.Catalog{}, err
-				}
+			switch remote := p.(type) {
+			case *openai.Provider:
+				err = remote.Connect(ctx)
+			case *copilot.Provider:
+				err = remote.Connect(ctx, os.Stderr)
+			}
+			if err != nil {
+				return ui.Catalog{}, err
 			}
 			return catalog(p), nil
 		},

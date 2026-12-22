@@ -1,16 +1,48 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/necsus/maki/internal/ui"
+	"github.com/zalando/go-keyring"
 )
 
 type probeTransport func(*http.Request) (*http.Response, error)
 
 func (fn probeTransport) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }
+
+func TestCopilotScriptNeverStartsLogin(t *testing.T) {
+	keyring.MockInit()
+	t.Setenv("MAKI_COPILOT_CLIENT_ID", "maki-test")
+	input, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	writer.Close()
+	previous := os.Stdin
+	os.Stdin = input
+	defer func() { os.Stdin = previous }()
+	client := &http.Client{Transport: probeTransport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("appel HTTP sans session")
+		return nil, nil
+	})}
+	actions := providerActions(client, "default", nil)
+	actions.Connect = func(context.Context, string) (ui.Catalog, error) {
+		t.Fatal("connexion interactive depuis un script")
+		return ui.Catalog{}, nil
+	}
+	err = ui.Run(t.Context(), ui.SessionInfo{Provider: "copilot", Model: "exact"}, false, actions)
+	if err == nil || !strings.Contains(err.Error(), "se connecter") {
+		t.Fatalf("accès absent : %v", err)
+	}
+}
 
 func TestLocalAvailabilityProbe(t *testing.T) {
 	t.Setenv("OMLX_API_KEY", "")

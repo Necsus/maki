@@ -89,7 +89,7 @@ func (m *tui) chooseProviderEntry(provider string) tea.Cmd {
 
 func (m *tui) loadCatalog() tea.Cmd {
 	connect, provider := m.actions.Connect, m.selection.provider
-	if m.selection.step == restoreModel {
+	if m.selection.step == restoreModel || provider == "copilot" {
 		connect = m.actions.WithoutLogin
 	}
 	return m.startSelectionTask(func(ctx context.Context) selectionResult {
@@ -217,7 +217,7 @@ func (m *tui) applySelection(a *agent.Agent) {
 	if resetAutoCompact {
 		m.addLocalNotice(autoCompactDeactivated + " Confirmez à nouveau avec /autocompact si nécessaire.")
 	}
-	if s.step != restoreModel && m.saveChoice != nil && m.saveChoice(modelChoice{s.provider, s.chosen}) != nil {
+	if s.step != restoreModel && slices.Contains(providerChoices, s.provider) && m.saveChoice != nil && m.saveChoice(modelChoice{s.provider, s.chosen}) != nil {
 		m.addLocalNotice("Le choix du fournisseur et du modèle n’a pas été mémorisé.")
 	}
 }

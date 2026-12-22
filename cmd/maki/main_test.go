@@ -20,6 +20,8 @@ func TestParseOptions(t *testing.T) {
 		{"choose both", nil, options{session: ui.SessionInfo{Profile: "default"}}},
 		{"choose model", []string{"-provider", "omlx"}, options{session: ui.SessionInfo{Provider: "omlx", Profile: "default"}}},
 		{"direct", []string{"-provider", "openai", "-model", "test", "-account", "work", "-debug"}, options{session: ui.SessionInfo{Provider: "openai", Model: "test", Profile: "work"}, debug: true}},
+		{"Copilot", []string{"-provider", "copilot", "-model", "?"}, options{session: ui.SessionInfo{Provider: "copilot", Model: "?", Profile: "default"}}},
+		{"Copilot logout", []string{"-provider", "copilot", "-logout"}, options{session: ui.SessionInfo{Provider: "copilot", Profile: "default"}, logout: true}},
 		{"default Ollama", []string{"-model", "test"}, options{session: ui.SessionInfo{Provider: "ollama", Model: "test", Profile: "default"}}},
 		{"logout", []string{"-provider", "openai", "-logout"}, options{session: ui.SessionInfo{Provider: "openai", Profile: "default"}, logout: true}},
 	} {
@@ -29,7 +31,7 @@ func TestParseOptions(t *testing.T) {
 			}
 		})
 	}
-	for _, args := range [][]string{{"-provider", "bad"}, {"-provider="}, {"-account", "work"}, {"-logout"}, {"-provider", "openai", "-logout", "-model", "test"}, {"positional"}, {"-unknown"}} {
+	for _, args := range [][]string{{"-provider", "bad"}, {"-provider", "copilot"}, {"-provider", "copilot", "-model", "m", "-account", "work"}, {"-provider", "copilot", "-logout", "-model", "m"}, {"-provider="}, {"-account", "work"}, {"-logout"}, {"-provider", "openai", "-logout", "-model", "test"}, {"positional"}, {"-unknown"}} {
 		if _, err := parseOptions(args); err == nil {
 			t.Errorf("unexpectedly accepted %q", args)
 		}

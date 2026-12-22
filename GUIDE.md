@@ -18,14 +18,14 @@ Sans argument, Maki vérifie ton dernier choix avant d’ouvrir l’éditeur. Ap
 
 - Sans choix mémorisé ou si le fournisseur est inaccessible, Maki affiche le menu des fournisseurs.
 - Si le catalogue est accessible mais que le modèle est absent ou que sa vérification échoue, Maki propose les modèles de ce fournisseur. Il ne choisit pas de remplaçant.
-- Avec `-provider` seul, Maki ouvre toujours le catalogue demandé. Il surligne le modèle mémorisé si le fournisseur et l’identifiant exact correspondent.
+- Avec `-provider` seul, Maki ouvre le catalogue demandé, sauf pour [GitHub Copilot](#github-copilot-expérimental) qui exige `-model`. Il surligne le modèle mémorisé si le fournisseur et l’identifiant exact correspondent.
 - Avec `-model`, Maki utilise le fournisseur indiqué ou Ollama par défaut. Si le modèle demandé est indisponible, Maki quitte avec une erreur.
 
 Le chargement du catalogue et la vérification du modèle ont chacun un délai de cinq secondes, hors connexion OAuth. Maki ne démarre pas de serveur d’inférence et ne télécharge pas de modèle.
 
 ### Choix mémorisé
 
-Dès que tu valides un modèle dans un menu, même sans poser de question, Maki enregistre uniquement `provider` et `model` dans `maki/state.json` sous le [répertoire de configuration utilisateur](https://pkg.go.dev/os#UserConfigDir). Ce choix est commun à tous les dossiers de lancement.
+Dès que tu valides un modèle dans un menu (hors Copilot), même sans poser de question, Maki enregistre uniquement `provider` et `model` dans `maki/state.json` sous le [répertoire de configuration utilisateur](https://pkg.go.dev/os#UserConfigDir). Ce choix est commun à tous les dossiers de lancement.
 
 | Système | Emplacement par défaut |
 | --- | --- |
@@ -79,6 +79,18 @@ Pour un autre profil, précise son nom avec `-account` à chaque lancement, y co
 Maki transmet ta question et le [contexte de la session](#contexte-et-cache) à OpenAI avec `store: false`. Il renouvelle automatiquement la session. Le fichier `maki/openai.enc` du répertoire de configuration utilisateur est chiffré avec une clé conservée dans le trousseau système.
 
 La déconnexion retire les jetons du profil et conserve son enregistrement. Si Maki ne peut pas confirmer la révocation distante, déconnecte l’application dans les réglages ChatGPT.
+
+### GitHub Copilot (expérimental)
+
+Maki utilise l’échange de jetons interne de Copilot, sans CLI ni SDK. La présence d’un modèle dans le catalogue ne garantit pas qu’il acceptera une question. GitHub peut refuser l’application même si tu as autorisé la connexion GitHub. Comme Pi 1.11.0, Maki déclare `Editor-Version: vscode/1.107.0` sur les requêtes Copilot. Le `User-Agent` identifie Maki. Maki ne modifie pas les politiques du compte.
+
+Il faut un compte Copilot sur GitHub.com, un trousseau système accessible et une [application OAuth de Maki avec le flux par code d’appareil activé](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow). Définis `MAKI_COPILOT_CLIENT_ID` avec son **identifiant public**, jamais un secret ni un jeton. Garde le même identifiant pour les commandes suivantes.
+
+1. Dans un terminal, lance `go run ./cmd/maki -provider copilot -model '?'`. Si un code apparaît, saisis-le sur `https://github.com/login/device` et vérifie l’application et le compte avant d’autoriser `read:user`. Ne partage pas le code.
+2. Si GitHub accepte l’échange, Maki conserve le jeton GitHub dans le trousseau et renouvelle le jeton Copilot temporaire en mémoire. L’erreur volontaire pour `?` liste sans génération les modèles de conversation accessibles qui annoncent un protocole compatible. Si le catalogue en annonce plusieurs pour un modèle, Maki privilégie Responses (`/responses`), puis Anthropic Messages (`/v1/messages`), puis Chat Completions (`/chat/completions`). Le choix dépend du catalogue de ton compte, pas du nom du modèle.
+3. Lance `go run ./cmd/maki -provider copilot -model IDENTIFIANT` avec un identifiant exact. Chaque question envoie le [contexte actif](#contexte-et-cache) à Copilot, sans outil. Seul Responses reçoit `store: false`. Messages exige un plafond de sortie : Maki utilise celui du modèle ou, à défaut, 8 192 tokens. L’usage peut consommer le forfait et entraîner des frais selon le budget du compte. `-debug` montre les messages et le flux, pas les jetons d’accès. Maki n’envoie pas la requête une seconde fois en cas d’échec.
+
+Le lancement passe par les arguments, pas par `/provider`. Si l’entrée ou `stderr` est redirigé, une session existante est obligatoire. Pour retirer l’accès local, utilise `go run ./cmd/maki -provider copilot -logout`. Ferme aussi les sessions déjà ouvertes. Pour révoquer l’autorisation côté GitHub, consulte les [applications OAuth autorisées](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps).
 
 ## Commandes
 
@@ -163,7 +175,7 @@ Maki annonce le compactage après la réponse et ne tente pas de compacter le r�
 
 ### Autoriser une lecture d’essai
 
-`read` est disponible en plein écran sur macOS et Linux, hors `-debug`. Choisis Ollama et un modèle que le serveur déclare compatible avec `tools` et ne signale pas comme distant. Avec oMLX, OpenAI, Windows ou en mode texte, Maki ne propose pas l’outil. Ollama doit aussi prendre en charge les [appels de fonction dans Responses](https://docs.ollama.com/api/openai-responses). La capacité `tools` ne garantit pas que le modèle choisira de s’en servir. Maki se fie aux métadonnées du serveur ; pour garder l’inférence sur ta machine, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
+`read` est disponible en plein écran sur macOS et Linux, hors `-debug`. Choisis Ollama et un modèle que le serveur déclare compatible avec `tools` et ne signale pas comme distant. Avec oMLX, OpenAI, GitHub Copilot, Windows ou en mode texte, Maki ne propose pas l’outil. Ollama doit aussi prendre en charge les [appels de fonction dans Responses](https://docs.ollama.com/api/openai-responses). La capacité `tools` ne garantit pas que le modèle choisira de s’en servir. Maki se fie aux métadonnées du serveur ; pour garder l’inférence sur ta machine, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
 
 1. Dans le répertoire de lancement, crée `maki-read/fictif.txt` avec trois lignes de texte non sensible et distinctes. Dans Maki, demande la ligne 2 de `maki-read/fictif.txt` via `read`.
 2. Si le modèle appelle l’outil, vérifie le fichier, la plage et le destinataire affichés. `Échap` refuse. `Ctrl+Y` autorise la lecture, l’envoi et les renvois dans l’historique au même destinataire.
@@ -176,6 +188,8 @@ Maki n’autorise qu’une lecture et une relance par question. Un refus, une er
 ### Lire les compteurs
 
 Exemple en bas à droite de l’écran : `↑ 12.0k  ↓ 2.0k  ◈ 10.0k  Cache 83.3%  Contexte ≈14.0k 42.7%`.
+
+Avec Copilot, le total d’entrée de Chat Completions inclut déjà le cache. Pour Messages, Maki additionne les tokens d’entrée hors cache, ceux écrits dans le cache et ceux relus. Seuls ces derniers comptent comme réutilisés.
 
 `/context` donne les valeurs entières de chaque inférence du dernier tour réussi, y compris en mode texte interactif. Les compteurs en bas de l’écran et l’occupation estimée ne portent que sur la dernière inférence :
 
@@ -224,6 +238,6 @@ En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute
 go run ./cmd/maki -model qwen3:4b -debug
 ```
 
-`-debug` affiche sur `stderr` la méthode, l’URL, le JSON envoyé et le statut HTTP. Pour Responses, tu vois ensuite le type de chaque événement SSE et les fragments `response.output_text.delta` dès leur réception. Un statut HTTP 200 ne suffit pas : Maki attend `response.completed` pour confirmer la fin du texte. Les en-têtes, le contenu des catalogues, les échanges OAuth et les erreurs brutes du serveur ne sont pas affichés.
+`-debug` affiche sur `stderr` la méthode, l’URL, le JSON envoyé et le statut HTTP. Pour Responses, tu vois ensuite le type de chaque événement SSE et les fragments `response.output_text.delta` dès leur réception. Un statut HTTP 200 ne suffit pas : Maki attend `response.completed` pour confirmer la fin du texte. Pour Copilot, Chat Completions exige une fin `stop` suivie de `[DONE]` ; Messages exige `end_turn` ou `stop_sequence` puis `message_stop`. Une coupure, même après affichage de texte, laisse le contexte inchangé. Les en-têtes, le contenu des catalogues, les échanges OAuth et les erreurs brutes du serveur ne sont pas affichés.
 
 Si les traces et les réponses partagent le terminal, Maki désactive l’animation et affiche la réponse en un bloc après validation du flux. Pour garder le plein écran et le rendu progressif, redirige uniquement `stderr`. Par exemple, `go run ./cmd/maki -model qwen3:4b -debug 2>traces.log` écrit les traces et les erreurs dans un fichier.

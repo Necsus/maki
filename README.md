@@ -15,7 +15,7 @@
 
 ## À propos
 
-Maki est un client de conversation écrit en Go. Il fonctionne avec **Ollama** et **oMLX** pour les modèles locaux, et avec **OpenAI** via un forfait ChatGPT éligible. Tu peux inspecter le contexte du prochain envoi, voir combien de tokens le fournisseur déclare avoir réutilisés et consulter les [traces HTTP](GUIDE.md#traces-http).
+Maki est un client de conversation écrit en Go. Il fonctionne avec **Ollama** et **oMLX** pour les modèles locaux, et avec **OpenAI** via un forfait ChatGPT éligible. Un accès direct à [GitHub Copilot](GUIDE.md#github-copilot-expérimental) est expérimental et nécessite une application GitHub propre à Maki. Tu peux inspecter le contexte du prochain envoi, voir combien de tokens le fournisseur déclare avoir réutilisés et consulter les [traces HTTP](GUIDE.md#traces-http).
 
 Maki est aussi un [projet d’apprentissage](CADRAGE.md) : comprendre ce qu’un agent de programmation transmet au modèle et ce qu’il fait des réponses. Depuis les sources, une [lecture d’essai avec Ollama](GUIDE.md#autoriser-une-lecture-dessai) permet de suivre une demande d’outil, de l’appel proposé par le modèle à l’extrait que tu l’autorises à recevoir.
 

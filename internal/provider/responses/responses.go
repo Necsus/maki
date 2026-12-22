@@ -2,13 +2,10 @@
 package responses
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"strings"
 
 	"github.com/necsus/maki/internal/agent"
 )
@@ -55,46 +52,6 @@ type event struct {
 	} `json:"response"`
 }
 
-const (
-	maxAnswer = 1 << 20
-	maxEvent  = 4 << 20
-	maxStream = 32 << 20
-)
-
-// Un événement SSE se termine sur une ligne vide et peut contenir plusieurs
-// lignes data:. Les commentaires et les autres champs ne font pas partie du JSON.
-func readEvent(ctx context.Context, scanner *bufio.Scanner) (event, error) {
-	var data bytes.Buffer
-	for ctx.Err() == nil && scanner.Scan() {
-		if err := ctx.Err(); err != nil {
-			return event{}, err
-		}
-		line := scanner.Text()
-		if value, ok := strings.CutPrefix(line, "data:"); ok {
-			if data.Len()+len(value)+1 > maxEvent {
-				return event{}, errors.New("événement SSE trop volumineux")
-			}
-			data.WriteString(strings.TrimPrefix(value, " "))
-			data.WriteByte('\n')
-		}
-		if line != "" || data.Len() == 0 {
-			continue
-		}
-		var e event
-		if err := json.Unmarshal(data.Bytes(), &e); err != nil || e.Type == "" {
-			return event{}, errors.New("événement Responses invalide")
-		}
-		return e, nil
-	}
-	if err := ctx.Err(); err != nil {
-		return event{}, err
-	}
-	if scanner.Err() != nil {
-		return event{}, errors.New("lecture du flux SSE impossible")
-	}
-	return event{}, errors.New("flux interrompu avant confirmation")
-}
-
 // Les statistiques facultatives ne conditionnent pas la validité du texte.
 func readUsage(raw json.RawMessage) agent.Usage {
 	var u struct {
@@ -123,15 +80,16 @@ func readUsage(raw json.RawMessage) agent.Usage {
 // ReadStream écrit les fragments sans attendre la fin. Seul response.completed
 // confirme le succès, même si le dernier fragment est déjà affiché.
 func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(string, ...any)) (agent.Usage, error) {
-	scanner := bufio.NewScanner(io.LimitReader(r, maxStream))
-	scanner.Buffer(make([]byte, 4096), maxEvent)
-	var written int
-	var hasText bool
+	stream := NewSSEStream(ctx, r, out)
 	var calls functionCalls
 	for {
-		e, err := readEvent(ctx, scanner)
+		data, err := stream.Next()
 		if err != nil {
 			return agent.Usage{}, calls.result(err)
+		}
+		var e event
+		if err := json.Unmarshal(data, &e); err != nil || e.Type == "" {
+			return agent.Usage{}, calls.result(errors.New("événement Responses invalide"))
 		}
 		traceEvent(trace, e)
 		calls.record(e)
@@ -140,26 +98,17 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 		}
 		switch e.Type {
 		case "response.output_text.delta":
-			if e.Delta == "" {
-				continue
-			}
-			if written+len(e.Delta) > maxAnswer {
-				return agent.Usage{}, calls.result(errors.New("réponse trop volumineuse"))
-			}
-			n, err := io.WriteString(out, e.Delta)
-			if err != nil {
+			if err := stream.WriteText(e.Delta); err != nil {
+				if err == errAnswerTooLarge {
+					return agent.Usage{}, calls.result(err)
+				}
 				return agent.Usage{}, err
 			}
-			if n != len(e.Delta) {
-				return agent.Usage{}, io.ErrShortWrite
-			}
-			written += n
-			hasText = hasText || strings.TrimSpace(e.Delta) != ""
 		case "response.completed":
 			if err := calls.result(nil); err != nil {
 				return readUsage(e.Response.Usage), err
 			}
-			if !hasText {
+			if !stream.HasText() {
 				return agent.Usage{}, errors.New("réponse vide")
 			}
 			return readUsage(e.Response.Usage), nil
