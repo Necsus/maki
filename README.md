@@ -15,7 +15,7 @@
 
 ## À propos
 
-Maki est un client de conversation écrit en Go. Il fonctionne avec **Ollama** et **oMLX** pour les modèles locaux, et avec **OpenAI** via un forfait ChatGPT éligible. [GitHub Copilot](GUIDE.md#github-copilot-expérimental) est également proposé dans les menus en plein écran. Cet accès expérimental nécessite une application GitHub propre à Maki. Tu peux inspecter le contexte du prochain envoi, voir combien de tokens le fournisseur déclare avoir réutilisés et consulter les [traces HTTP](GUIDE.md#traces-http).
+Maki est un client de conversation écrit en Go. Il fonctionne avec **Ollama** et **oMLX** pour les modèles locaux, et avec **OpenAI** via un forfait ChatGPT éligible. [GitHub Copilot](GUIDE.md#github-copilot-expérimental) est également proposé dans les menus en plein écran. Cet accès expérimental nécessite une application GitHub propre à Maki. [OpenCode (à l’usage)](GUIDE.md#opencode-à-lusage) est disponible avec `-provider opencode -model IDENTIFIANT`, une clé Console dans `OPENCODE_API_KEY` et des crédits d’espace. Tu peux inspecter le contexte du prochain envoi, voir combien de tokens le fournisseur déclare avoir réutilisés et consulter les [traces HTTP](GUIDE.md#traces-http).
 
 Maki est aussi un [projet d’apprentissage](CADRAGE.md) : comprendre ce qu’un agent de programmation transmet au modèle et ce qu’il fait des réponses. Depuis les sources, une [lecture d’essai avec Ollama](GUIDE.md#autoriser-une-lecture-dessai) permet de suivre une demande d’outil, de l’appel proposé par le modèle à l’extrait que tu l’autorises à recevoir.
 
@@ -45,7 +45,7 @@ En plein écran, compare ce que tu vois dans le terminal avec ce que Maki enverr
 2. Tape `/context` pour voir l’instruction de Maki et les échanges prêts à être renvoyés. Reviens avec `Échap`.
 3. Tape `/clear` : les échanges disparaissent et Maki revient à l’accueil. Rouvre `/context` : l’instruction reste, mais il n’y a plus d’échanges à envoyer.
 
-Changer de modèle ou de fournisseur conserve le contexte, même après une lecture d’essai. Avant d’envoyer une question à OpenAI ou à GitHub Copilot après une conversation locale, utilise `/clear` si tu ne veux pas transmettre les échanges précédents. Le [guide du dépôt](GUIDE.md) décrit les commandes et les comportements de cette branche ; la [documentation en ligne](https://maki.necsus.dev/documentation.html) accompagne la version publiée.
+Changer de modèle ou de fournisseur conserve le contexte, même après une lecture d’essai. Avant d’envoyer une question à un fournisseur distant après une conversation locale, utilise `/clear` si tu ne veux pas transmettre les échanges précédents. Le [guide du dépôt](GUIDE.md) décrit les commandes et les comportements de cette branche ; la [documentation en ligne](https://maki.necsus.dev/documentation.html) accompagne la version publiée.
 
 ## Tests
 

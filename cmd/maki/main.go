@@ -45,10 +45,13 @@ func parseOptions(args []string) (options, error) {
 	}
 	var explicitProvider bool
 	flags.Visit(func(f *flag.Flag) { explicitProvider = explicitProvider || f.Name == "provider" })
-	if explicitProvider && s.Provider != "ollama" && s.Provider != "omlx" && s.Provider != "openai" && s.Provider != "copilot" {
-		return opt, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx, openai ou copilot avec -provider", s.Provider)
+	if explicitProvider && s.Provider != "ollama" && s.Provider != "omlx" && s.Provider != "openai" && s.Provider != "copilot" && s.Provider != "opencode" {
+		return opt, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx, openai, copilot ou opencode avec -provider", s.Provider)
 	}
 	s.Model = strings.TrimSpace(s.Model)
+	if s.Provider == "opencode" && s.Model == "" {
+		return opt, errors.New("-provider opencode nécessite -model IDENTIFIANT ou -model '?'")
+	}
 	if s.Provider == "" && s.Model != "" {
 		s.Provider = "ollama"
 	}
@@ -68,10 +71,11 @@ func parseOptions(args []string) (options, error) {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai|copilot] [-model NOM] [-account PROFIL] [-debug]")
+	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai|copilot|opencode] [-model NOM] [-account PROFIL] [-debug]")
 	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFIL]")
 	fmt.Fprintln(w, "        maki -provider copilot -logout")
-	fmt.Fprintln(w, "        -model est obligatoire hors plein écran ; avec Copilot, -model '?' liste les modèles.")
+	fmt.Fprintln(w, "        -model est obligatoire hors plein écran et avec OpenCode (à l’usage).")
+	fmt.Fprintln(w, "        Avec OpenCode ou Copilot, -model '?' liste les modèles sans génération.")
 	fmt.Fprintln(w, "        maki --version")
 	fmt.Fprintln(w, "        maki update [--check|--rollback]")
 }
@@ -137,7 +141,28 @@ func run(opt options) error {
 		fmt.Fprintln(os.Stderr, "Profil ChatGPT déconnecté.")
 		return nil
 	}
-	return ui.Run(ctx, opt.session, opt.debug, providerActions(client, opt.session.Profile, trace))
+	actions := providerActions(client, opt.session.Profile, trace)
+	if opt.session.Provider == "opencode" && opt.session.Model == "?" {
+		return listOpenCodeModels(ctx, actions, os.Stdout)
+	}
+	return ui.Run(ctx, opt.session, opt.debug, actions)
+}
+
+func listOpenCodeModels(ctx context.Context, actions ui.ProviderActions, out io.Writer) error {
+	catalog, err := actions.WithoutLogin(ctx, "opencode")
+	if err != nil {
+		return err
+	}
+	models, err := catalog.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, model := range models {
+		if _, err := fmt.Fprintln(out, model); err != nil {
+			return fmt.Errorf("afficher le catalogue OpenCode : %w", err)
+		}
+	}
+	return nil
 }
 
 const catalogTimeout = 5 * time.Second

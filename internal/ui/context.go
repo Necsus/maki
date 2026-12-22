@@ -10,7 +10,7 @@ import (
 
 func initialContext(interactive bool) *agent.Conversation {
 	if interactive {
-		return &agent.Conversation{}
+		return agent.NewConversation()
 	}
 	return nil
 }
@@ -22,7 +22,7 @@ func contextCommand(c *agent.Conversation, text, readTool string) string {
 	}
 	switch strings.TrimSpace(text) {
 	case "/clear":
-		*c = agent.Conversation{}
+		*c = *agent.NewConversation()
 		return "Contexte réinitialisé."
 	case "/context":
 		instructions := "Instructions de Maki :\n" + agent.SystemInstructions

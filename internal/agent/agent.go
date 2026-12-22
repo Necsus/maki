@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"math"
@@ -28,6 +29,7 @@ type Message struct {
 
 // Prompt sépare les instructions du harnais des messages ordonnés du tour.
 type Prompt struct {
+	SessionID    string `json:"-"` // Métadonnée de transport, hors instructions et messages.
 	Instructions string
 	Messages     []Message
 	ReadTool     string
@@ -59,6 +61,18 @@ type Conversation struct {
 	Estimate        *Estimate
 	hasReadResult   bool // Inclut un résumé dérivé d’un extrait.
 	hasSummary      bool // Le premier message est le résumé généré.
+	sessionID       string
+}
+
+func NewConversation() *Conversation {
+	return &Conversation{sessionID: rand.Text()}
+}
+
+func (c *Conversation) session() string {
+	if c == nil || c.sessionID == "" {
+		return rand.Text()
+	}
+	return c.sessionID
 }
 
 func (c *Conversation) HasReadResult() bool { return c.hasReadResult }
@@ -80,7 +94,15 @@ type readModelProvider interface {
 	CheckModelWithRead(ctx context.Context, model string) (bool, error)
 }
 
-type modelCapabilities struct{ read bool }
+// Une fenêtre statique peut être obtenue lors de la vérification, sans nouvel appel après le tour.
+type modelWindowProvider interface {
+	CheckModelWithWindow(ctx context.Context, model string) (int, error)
+}
+
+type modelCapabilities struct {
+	read   bool
+	window int
+}
 
 type Agent struct {
 	provider Provider
@@ -110,9 +132,12 @@ func (a *Agent) prepare(ctx context.Context) error {
 	defer cancel()
 	var capabilities modelCapabilities
 	var err error
-	if p, ok := a.provider.(readModelProvider); ok {
+	switch p := a.provider.(type) {
+	case readModelProvider:
 		capabilities.read, err = p.CheckModelWithRead(ctx, a.model)
-	} else {
+	case modelWindowProvider:
+		capabilities.window, err = p.CheckModelWithWindow(ctx, a.model)
+	default:
 		err = a.provider.CheckModel(ctx, a.model)
 	}
 	if err != nil {
@@ -151,7 +176,9 @@ func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question
 	var prompt Prompt
 	var answer strings.Builder
 	var hasReadResult bool
-	if current != nil {
+	if current == nil {
+		prompt.SessionID = current.session()
+	} else {
 		prompt = a.historyPrompt(current, confirm != nil)
 		hasReadResult = current.hasReadResult
 		out = io.MultiWriter(out, &answer)
@@ -181,7 +208,9 @@ func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question
 		occupied := *usage.Input + *usage.Output
 		estimate.Occupied = &occupied
 	}
-	if p, ok := a.provider.(windowProvider); ok {
+	if window := a.capabilities.Load().window; window > 0 {
+		estimate.Window = &window
+	} else if p, ok := a.provider.(windowProvider); ok {
 		lookup, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 		estimate.Window = p.ContextWindow(lookup, a.model)
 		cancel()
@@ -196,11 +225,12 @@ func (a *Agent) AskWithRead(ctx context.Context, current *Conversation, question
 		Estimate:        estimate,
 		hasReadResult:   hasReadResult,
 		hasSummary:      current.hasSummary,
+		sessionID:       prompt.SessionID,
 	}, nil
 }
 
 func (a *Agent) historyPrompt(current *Conversation, offerRead bool) Prompt {
-	prompt := Prompt{Instructions: SystemInstructions, hasReadData: current.hasReadResult}
+	prompt := Prompt{SessionID: current.session(), Instructions: SystemInstructions, hasReadData: current.hasReadResult}
 	if offerRead {
 		prompt.ReadTool = a.ReadTool()
 	}

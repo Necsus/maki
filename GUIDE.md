@@ -18,7 +18,7 @@ Sans argument, Maki vérifie ton dernier choix avant d’ouvrir l’éditeur. Ap
 
 - Sans choix mémorisé ou si le fournisseur est inaccessible, Maki affiche le menu des fournisseurs.
 - Si le catalogue est accessible mais que le modèle a disparu, Maki propose les modèles de ce fournisseur sans choisir de remplaçant. Si la vérification du modèle échoue, Maki garde ce catalogue, sauf pour Copilot si l’accès lui-même a échoué.
-- Avec `-provider` seul, Maki ouvre le catalogue demandé en plein écran. Il surligne le modèle mémorisé si le fournisseur et l’identifiant exact correspondent. Hors plein écran, `-model` est obligatoire pour converser.
+- Avec `-provider` seul, Maki ouvre le catalogue demandé en plein écran. Il surligne le modèle mémorisé si le fournisseur et l’identifiant exact correspondent. `-model` est obligatoire hors plein écran et avec OpenCode.
 - Avec `-model`, Maki utilise le fournisseur indiqué ou Ollama par défaut. Si le modèle demandé est indisponible, Maki quitte avec une erreur.
 
 Le chargement du catalogue et la vérification du modèle ont chacun un délai de cinq secondes, hors connexion OAuth. La reprise et le lancement avec `-model` vérifient le modèle au démarrage. Après une validation dans un menu, la vérification est reportée au premier envoi. Maki ne démarre pas de serveur d’inférence et ne télécharge pas de modèle.
@@ -96,6 +96,21 @@ Pour retirer l’accès local, confirme `Ctrl+D` sur la ligne GitHub Copilot du 
 
 Maki choisit automatiquement le protocole annoncé par le catalogue du compte : Responses (`/responses`), puis Anthropic Messages (`/v1/messages`), puis Chat Completions (`/chat/completions`). Seul Responses reçoit `store: false`. Messages exige un plafond de sortie : Maki utilise celui du modèle ou, à défaut, 8 192 tokens. `-debug` montre les messages et le flux, pas les jetons d’accès.
 
+### OpenCode (à l’usage)
+
+Définis `OPENCODE_API_KEY` dans l’environnement de Maki avec une [clé de la Console](https://opencode.ai/docs/console/api/#personal-api-keys). Pour lister et appeler des modèles, le droit **Models only** suffit ; avec une clé personnalisée, **Models › Read** permet le catalogue et **Models › Request** permet aussi la génération. L’espace doit donner accès au modèle et disposer de crédits. Maki n’ouvre pas le navigateur et n’utilise ni l’installation locale d’OpenCode ni ses fichiers d’authentification.
+
+```sh
+go run ./cmd/maki -provider opencode -model '?'
+go run ./cmd/maki -provider opencode -model IDENTIFIANT
+```
+
+La première commande liste les identifiants de conversation texte dont le [catalogue](https://opencode.ai/docs/console/api/models/#inference-model-lists) établit le caractère payant, sans génération. Les modèles gratuits réservés au client OpenCode et les entrées ambiguës sont exclus. Utilise un identifiant exact : Maki ne propose pas OpenCode dans les menus, ne mémorise pas ce choix et ne remplace jamais un modèle indisponible. Le forfait Go n’est pas utilisé.
+
+Chaque génération, y compris un compactage autorisé, peut débiter les crédits de l’espace. Maki envoie au [point d’accès Responses](https://opencode.ai/docs/console/harnesses/#base-urls) le modèle, la question et, en mode interactif, l’instruction de Maki et le contexte actif. Inspecte `/context` et tape `/clear` si tu ne veux pas transmettre les échanges précédents. Maki ne propose pas `read` à ce fournisseur. La clé n’est envoyée qu’en `Authorization: Bearer` à `https://opencode.ai`, sans suivre les redirections. Un identifiant aléatoire de conversation sert au routage et au cache : il change après `/clear`, au relancement et pour chaque ligne d’une entrée redirigée. Il reste en mémoire uniquement.
+
+`-debug` montre le JSON des requêtes et les fragments reçus, pas la clé, les en-têtes ni les erreurs brutes. Les [compteurs de contexte](#lire-les-compteurs) ne mesurent pas la facturation. Pour vérifier le débit, consulte l’historique d’utilisation de la Console.
+
 ## Commandes
 
 En plein écran, tape `/` au début du brouillon pour afficher les commandes. Continue à taper pour filtrer, puis utilise `↑` et `↓` pour naviguer. `Tab` complète sans exécuter. `Entrée` exécute la commande surlignée, même si tu n’as pas fini de la taper. `Échap` ferme les suggestions sans effacer le brouillon. Un texte sans commande correspondante, comme `/tmp/maki`, reste une question ordinaire.
@@ -103,7 +118,7 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | Commande | Effet |
 | --- | --- |
 | `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
-| `/model` | Changer de modèle chez le fournisseur actif. |
+| `/model` | Changer de modèle chez le fournisseur actif. Pour OpenCode, relancer Maki avec `-model`. |
 | `/context` | Inspecter l’instruction de Maki, l’outil éventuellement proposé, les échanges du prochain envoi et les mesures du dernier tour réussi. |
 | `/clear` | Vider le contexte et ses mesures, puis revenir à l’accueil en plein écran. |
 | `/compact` | Demander au modèle de remplacer les échanges en mémoire par un résumé, après confirmation. |
@@ -129,7 +144,7 @@ Une installation vérifie la signature du manifeste, l’archive et le démarrag
 
 ### Changer de modèle ou de fournisseur
 
-**Changer de fournisseur ou de modèle conserve tout le contexte**, y compris les résultats de `read`, les réponses et les résumés qui en dérivent. Les compteurs restent, mais l’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. Le prochain envoi transmettra le contexte au modèle actif, sans autre confirmation pour une question. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas partager cet historique, notamment en passant d’un modèle local à OpenAI ou à GitHub Copilot. Sans `read`, les anciens appels et résultats sont transmis en texte, sans exécuter d’outil.
+**Changer de fournisseur ou de modèle conserve tout le contexte**, y compris les résultats de `read`, les réponses et les résumés qui en dérivent. Les compteurs restent, mais l’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. Le prochain envoi transmettra le contexte au modèle actif, sans autre confirmation pour une question. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas partager cet historique, notamment en passant d’un modèle local à un fournisseur distant. Sans `read`, les anciens appels et résultats sont transmis en texte, sans exécuter d’outil.
 
 Dans le catalogue, tape du texte pour filtrer les modèles sans nouvelle requête. Utilise les flèches et `Entrée` pour choisir, ou `Échap` pour annuler. **Valider un modèle affiché ne fait aucune requête** : le chargement du catalogue a lieu avant la validation, et Maki vérifie un nouveau modèle au premier envoi. Maki surligne le modèle actif s’il figure dans le catalogue du fournisseur actif, sinon le premier modèle. Pour actualiser la liste de `/model`, repasse par `/provider`. Choisir la ligne GitHub Copilot vérifie l’accès et charge le catalogue. Valider un modèle de ce catalogue, même le modèle actif, met fin à l’accord de compactage automatique.
 
@@ -180,7 +195,7 @@ Maki annonce le compactage après la réponse et ne tente pas de compacter le r�
 
 ### Autoriser une lecture d’essai
 
-`read` est disponible en plein écran sur macOS et Linux, hors `-debug`. Choisis Ollama et un modèle que le serveur déclare compatible avec `tools` et ne signale pas comme distant. Avec oMLX, OpenAI, GitHub Copilot, Windows ou en mode texte, Maki ne propose pas l’outil. Ollama doit aussi prendre en charge les [appels de fonction dans Responses](https://docs.ollama.com/api/openai-responses). La capacité `tools` ne garantit pas que le modèle choisira de s’en servir. Maki se fie aux métadonnées du serveur ; pour garder l’inférence sur ta machine, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
+`read` est disponible en plein écran sur macOS et Linux, hors `-debug`. Choisis Ollama et un modèle que le serveur déclare compatible avec `tools` et ne signale pas comme distant. Avec oMLX, OpenAI, GitHub Copilot, OpenCode, Windows ou en mode texte, Maki ne propose pas l’outil. Ollama doit aussi prendre en charge les [appels de fonction dans Responses](https://docs.ollama.com/api/openai-responses). La capacité `tools` ne garantit pas que le modèle choisira de s’en servir. Maki se fie aux métadonnées du serveur ; pour garder l’inférence sur ta machine, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
 
 1. Dans le répertoire de lancement, crée `maki-read/fictif.txt` avec trois lignes de texte non sensible et distinctes. Dans Maki, demande la ligne 2 de `maki-read/fictif.txt` via `read`.
 2. Si le modèle appelle l’outil, vérifie le fichier, la plage et le destinataire affichés. `Échap` refuse. `Ctrl+Y` autorise la lecture et l’envoi au destinataire affiché. L’extrait rejoint le contexte et suit les prochains envois, même après un changement de modèle ou de fournisseur. Pour ne pas transmettre cet historique, utilise `/clear`.
@@ -205,7 +220,7 @@ Maki ne cumule ni les inférences ni les tours pour l’occupation et ne soustra
 
 `◈ 0` signifie que le fournisseur déclare zéro token réutilisé. `—` indique une mesure absente ou un taux impossible à calculer. Sans fenêtre connue, Maki affiche l’occupation disponible sans taux de remplissage ni reste chiffré.
 
-Après chaque réponse interactive réussie, Maki lit la fenêtre du modèle chargé dans [`GET /api/ps`](https://docs.ollama.com/api/ps) pour Ollama (`context_length`) ou [`GET /v1/models`](https://github.com/jundot/omlx/blob/main/omlx/server.py) pour oMLX (`max_model_len`). Cette lecture ne relance pas le modèle. Si elle échoue ou dépasse 500 ms, la réponse reste acquise. Pour [OpenAI avec ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), Maki laisse la fenêtre inconnue sans appel supplémentaire.
+Après chaque réponse interactive réussie, Maki lit la fenêtre du modèle chargé dans [`GET /api/ps`](https://docs.ollama.com/api/ps) pour Ollama (`context_length`) ou [`GET /v1/models`](https://github.com/jundot/omlx/blob/main/omlx/server.py) pour oMLX (`max_model_len`). Cette lecture ne relance pas le modèle. Si elle échoue ou dépasse 500 ms, la réponse reste acquise. Pour [OpenAI avec ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), Maki laisse la fenêtre inconnue sans appel supplémentaire. Pour OpenCode, Maki utilise `limit.context` du modèle vérifié et les compteurs standard de Responses, sans utiliser les compteurs de facturation OpenCode.
 
 Maki ne sauvegarde pas la conversation sur disque. Le compactage doit pouvoir envoyer le contexte entier au modèle : si la requête est déjà trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
 

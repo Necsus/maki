@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +25,8 @@ func TestParseOptions(t *testing.T) {
 		{"Copilot picker", []string{"-provider", "copilot"}, options{session: ui.SessionInfo{Provider: "copilot", Profile: "default"}}},
 		{"Copilot", []string{"-provider", "copilot", "-model", "?"}, options{session: ui.SessionInfo{Provider: "copilot", Model: "?", Profile: "default"}}},
 		{"Copilot logout", []string{"-provider", "copilot", "-logout"}, options{session: ui.SessionInfo{Provider: "copilot", Profile: "default"}, logout: true}},
+		{"OpenCode catalogue", []string{"-provider", "opencode", "-model", "?", "-debug"}, options{session: ui.SessionInfo{Provider: "opencode", Model: "?", Profile: "default"}, debug: true}},
+		{"OpenCode direct", []string{"-provider", "opencode", "-model", "exact"}, options{session: ui.SessionInfo{Provider: "opencode", Model: "exact", Profile: "default"}}},
 		{"default Ollama", []string{"-model", "test"}, options{session: ui.SessionInfo{Provider: "ollama", Model: "test", Profile: "default"}}},
 		{"logout", []string{"-provider", "openai", "-logout"}, options{session: ui.SessionInfo{Provider: "openai", Profile: "default"}, logout: true}},
 	} {
@@ -32,7 +36,7 @@ func TestParseOptions(t *testing.T) {
 			}
 		})
 	}
-	for _, args := range [][]string{{"-provider", "bad"}, {"-provider", "copilot", "-model", "m", "-account", "work"}, {"-provider", "copilot", "-logout", "-model", "m"}, {"-provider="}, {"-account", "work"}, {"-logout"}, {"-provider", "openai", "-logout", "-model", "test"}, {"positional"}, {"-unknown"}} {
+	for _, args := range [][]string{{"-provider", "bad"}, {"-provider", "copilot", "-model", "m", "-account", "work"}, {"-provider", "copilot", "-logout", "-model", "m"}, {"-provider", "opencode"}, {"-provider", "opencode", "-model", " "}, {"-provider="}, {"-account", "work"}, {"-logout"}, {"-provider", "openai", "-logout", "-model", "test"}, {"positional"}, {"-unknown"}} {
 		if _, err := parseOptions(args); err == nil {
 			t.Errorf("unexpectedly accepted %q", args)
 		}
@@ -48,6 +52,33 @@ func TestMissingModelOutsideTUI(t *testing.T) {
 				t.Fatalf("%s: unexpected error: %v", name, err)
 			}
 		}
+	}
+}
+
+type openCodeCatalogTransport func(*http.Request) (*http.Response, error)
+
+func (f openCodeCatalogTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestListOpenCodeModels(t *testing.T) {
+	const key = "oc_sk_fictive-pour-catalogue"
+	const list = `{"data":[{"id":"exact","type":"chat","modalities":{"input":["text"],"output":["text"]},"cost":{"text":{"input":{"price":1},"output":{"price":2}}}}]}`
+	calls := 0
+	client := &http.Client{Transport: openCodeCatalogTransport(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if req.Method != "GET" || req.URL.String() != "https://opencode.ai/inference/v1/models" || req.Header.Get("Authorization") != "Bearer "+key {
+			t.Fatal("requête de catalogue authentifiée attendue")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(list))}, nil
+	})}
+	actions := providerActions(client, "", nil)
+	var out strings.Builder
+	t.Setenv("OPENCODE_API_KEY", "")
+	if err := listOpenCodeModels(t.Context(), actions, &out); err == nil || !strings.Contains(err.Error(), "OPENCODE_API_KEY") || out.Len() != 0 || calls != 0 {
+		t.Fatalf("sans clé : sortie %q, appels %d, erreur %v", out.String(), calls, err)
+	}
+	t.Setenv("OPENCODE_API_KEY", key)
+	if err := listOpenCodeModels(t.Context(), actions, &out); err != nil || out.String() != "exact\n" || calls != 1 {
+		t.Fatalf("avec clé : sortie %q, appels %d, erreur %v", out.String(), calls, err)
 	}
 }
 

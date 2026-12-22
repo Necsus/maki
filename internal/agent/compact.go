@@ -39,5 +39,6 @@ func (a *Agent) Compact(ctx context.Context, current *Conversation, offerRead bo
 		Messages:      []Message{{Role: "assistant", Content: "Résumé généré par Maki (/compact) :\n" + text}},
 		hasReadResult: current.hasReadResult,
 		hasSummary:    true,
+		sessionID:     prompt.SessionID,
 	}, nil
 }

@@ -27,6 +27,8 @@ func (s SessionInfo) providerLabel() string {
 		return "OpenAI"
 	case "copilot":
 		return "GitHub Copilot"
+	case "opencode":
+		return "OpenCode (à l’usage)"
 	case "ollama":
 		return "Ollama"
 	case "omlx":
@@ -38,7 +40,7 @@ func (s SessionInfo) providerLabel() string {
 
 func (s SessionInfo) modelLabel() string {
 	name := s.Provider
-	if name == "copilot" {
+	if name == "copilot" || name == "opencode" {
 		name = s.providerLabel()
 	}
 	return statusText(name + " · " + s.Model)
