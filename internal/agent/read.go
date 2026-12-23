@@ -61,11 +61,12 @@ func readRange(args map[string]any) ReadRequest {
 }
 
 func validReadPath(path string) bool {
-	if len(path) > 4096 {
-		return false
-	}
 	lower := strings.ToLower(path)
-	if !strings.HasSuffix(lower, ".txt") && !strings.HasSuffix(lower, ".md") {
+	return (strings.HasSuffix(lower, ".txt") || strings.HasSuffix(lower, ".md")) && validReadName(path)
+}
+
+func validReadName(path string) bool {
+	if len(path) > 4096 {
 		return false
 	}
 	for part := range strings.SplitSeq(path, "/") {
@@ -75,6 +76,7 @@ func validReadPath(path string) bool {
 			return false
 		}
 	}
+	lower := strings.ToLower(path)
 	for _, sensitive := range []string{"secret", "credential", "identifiant", "password", "passwd", "token", "auth", "key", "id_rsa", "id_ed25519", ".env"} {
 		if strings.Contains(lower, sensitive) {
 			return false

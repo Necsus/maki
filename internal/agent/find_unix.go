@@ -21,28 +21,54 @@ func findFiles(ctx context.Context, root unix.Stat_t, start, pattern string) (st
 	if err := checkFindRequest(start, pattern); err != nil {
 		return "", err
 	}
+	var result findResult
+	incomplete, err := searchTree(ctx, root, start, func(_ context.Context, relative string, entry unix.Stat_t) (treeAction, error) {
+		if entry.Mode&unix.S_IFMT == unix.S_IFDIR {
+			return treeDescend, nil
+		}
+		matched, _ := path.Match(pattern, path.Base(relative)) // Motif validé avant le parcours.
+		if matched && !result.add(relative) {
+			return treeStop, nil
+		}
+		return treeSkip, nil
+	})
+	if err != nil {
+		return "", err
+	}
+	result.incomplete = incomplete
+	return result.output(), nil
+}
+
+type treeAction uint8
+
+const (
+	treeSkip treeAction = iota
+	treeDescend
+	treeStop
+)
+
+func searchTree(ctx context.Context, root unix.Stat_t, start string, visit treeVisit) (bool, error) {
 	dir, original, err := openListPath(ctx, root, start)
 	if err != nil {
-		return "", findPathError(err)
+		return false, findPathError(err)
 	}
 	defer dir.Close()
 	if err := verifyListPath(ctx, root, start, original); err != nil {
-		return "", findPathError(err)
+		return false, findPathError(err)
 	}
 	prefix := ""
 	if start != "." {
 		prefix = start + "/"
 	}
-	walk := findWalk{root: root, pattern: pattern}
+	walk := treeWalk{root: root, visit: visit}
 	stopped, err := walk.scan(ctx, dir, prefix, 0)
 	if err != nil {
-		return "", err
+		return false, err
 	}
 	if err := verifyListPath(ctx, root, start, original); err != nil {
-		return "", findPathError(err)
+		return false, findPathError(err)
 	}
-	walk.result.incomplete = walk.result.incomplete || stopped
-	return walk.result.output(), nil
+	return walk.incomplete || stopped, nil
 }
 
 func findPathError(err error) error {
@@ -56,16 +82,18 @@ func findPathError(err error) error {
 	}
 }
 
-type findWalk struct {
-	root     unix.Stat_t
-	pattern  string
-	examined int
-	result   findResult
+type treeVisit func(context.Context, string, unix.Stat_t) (treeAction, error)
+
+type treeWalk struct {
+	root       unix.Stat_t
+	visit      treeVisit
+	examined   int
+	incomplete bool
 }
 
 // Le booléen arrête tout le parcours si un plafond global est atteint.
 // La profondeur ne coupe que la branche concernée.
-func (w *findWalk) scan(ctx context.Context, dir *os.File, prefix string, depth int) (bool, error) {
+func (w *treeWalk) scan(ctx context.Context, dir *os.File, prefix string, depth int) (bool, error) {
 	fd := int(dir.Fd())
 	for {
 		if err := ctx.Err(); err != nil {
@@ -91,25 +119,28 @@ func (w *findWalk) scan(ctx context.Context, dir *os.File, prefix string, depth 
 		if entry.Dev != w.root.Dev {
 			continue
 		}
-		switch entry.Mode & unix.S_IFMT {
-		case unix.S_IFREG:
-			matched, _ := path.Match(w.pattern, name) // Motif validé avant le parcours.
-			if matched && !w.result.add(prefix+name) {
-				return true, nil
-			}
-		case unix.S_IFDIR:
-			if depth == maxFindDepth {
-				w.result.incomplete = true
-				continue
-			}
-			if stop, err := w.descend(ctx, fd, name, prefix+name+"/", depth+1, entry); stop || err != nil {
-				return stop, err
-			}
+		kind := entry.Mode & unix.S_IFMT
+		if kind != unix.S_IFREG && kind != unix.S_IFDIR {
+			continue
+		}
+		action, err := w.visit(ctx, prefix+name, entry)
+		if action == treeStop || err != nil {
+			return action == treeStop, err
+		}
+		if action != treeDescend || kind != unix.S_IFDIR {
+			continue
+		}
+		if depth == maxFindDepth {
+			w.incomplete = true
+			continue
+		}
+		if stop, err := w.descend(ctx, fd, name, prefix+name+"/", depth+1, entry); stop || err != nil {
+			return stop, err
 		}
 	}
 }
 
-func (w *findWalk) descend(ctx context.Context, parent int, name, prefix string, depth int, original unix.Stat_t) (bool, error) {
+func (w *treeWalk) descend(ctx context.Context, parent int, name, prefix string, depth int, original unix.Stat_t) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}

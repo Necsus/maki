@@ -217,11 +217,11 @@ Maki annonce le compactage après la réponse et ne tente pas de compacter le r�
 
 ### Choisir les outils proposés
 
-`-tools` fixe l’état initial : sans l’option, tous les outils natifs sont activés (`read`, `ls` et `find`). `-tools ls` active seulement `ls` au démarrage ; pour plusieurs outils, sépare leurs noms par des virgules. `-tools=` les désactive tous au démarrage. Un nom inconnu arrête le lancement avant tout contact fournisseur.
+`-tools` fixe l’état initial : sans l’option, tous les outils natifs sont activés (`read`, `ls`, `find` et `grep`). `-tools ls` active seulement `ls` au démarrage ; pour plusieurs outils, sépare leurs noms par des virgules. `-tools=` les désactive tous au démarrage. Un nom inconnu arrête le lancement avant tout contact fournisseur.
 
 Tape `/tools` pour voir les états. `/tools disable read` désactive `read` pour le prochain envoi et `/tools enable read` l’active, même après un lancement avec `-tools=`. Les choix survivent à `/clear` et au changement de fournisseur ou de modèle, mais pas à une relance. La commande fonctionne aussi en mode texte interactif et avec `-debug`, où les outils restent indisponibles.
 
-`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Lorsque `read`, `ls` ou `find` est proposé, Maki exécute les appels valides et transmet le résultat au modèle sans confirmation.
+`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Quand un de ces outils natifs est proposé, Maki exécute ses appels valides et transmet le résultat au modèle sans confirmation.
 
 Pour ajouter un outil natif depuis les sources, suis la [procédure de développement](DEVELOPPEMENT.md#ajouter-un-outil-natif).
 
@@ -264,6 +264,14 @@ Dans un dossier d’essai, lance Maki avec `-tools find` et demande « Utilise `
 **Avec `find` proposé au modèle, la recherche et la transmission se font sans confirmation, même à un modèle distant.** Pour empêcher de nouveaux parcours, tape `/tools disable find` avant ta question. Comme `ls`, `find` inclut les noms masqués et ignorés par Git. Il ne suit pas les liens symboliques, ne traverse pas de changement de périphérique et n’ouvre aucun fichier. Seuls les chemins correspondants de fichiers ordinaires sont renvoyés, par exemple `"src/pkg/main.go"`, relativement au dossier de lancement.
 
 Une recherche couvre au plus 8 niveaux de sous-dossiers depuis le départ et 2 000 entrées examinées, même sans correspondance. Elle renvoie au plus 500 chemins dans 50 Kio. Si un plafond empêche de terminer le parcours ou de renvoyer tous les chemins, le résultat est marqué incomplet. Seul un parcours complet peut conclure à l’absence de correspondance. Après un tour réussi, `/context` montre le résultat réutilisé sans nouveau parcours, même après un changement de fournisseur. `/clear` le retire des prochains envois.
+
+### Rechercher du texte
+
+Dans un dossier de données fictives, crée `exemple.txt` avec `axb` puis `a.b` sur la ligne suivante. Lance Maki, avec `-tools grep` si tu veux isoler cet outil, et demande « Utilise `grep` avec le motif `a.b` dans `.` ». Si le modèle appelle l’outil et termine son tour, `/context` montre `"exemple.txt":2: "a.b"`, sans la première ligne. Le motif est littéral, sensible à la casse, non vide et limité à 255 octets sur une seule ligne. `path` désigne le dossier de lancement (`.`) ou un sous-dossier relatif.
+
+**`grep` lit plusieurs fichiers et transmet chaque ligne correspondante sans confirmation, même à un modèle distant.** La ligne peut contenir des données sensibles en plus de la chaîne cherchée. Tape `/tools disable grep` pour empêcher de nouveaux parcours. Après un tour réussi, les extraits restent dans `/context` et suivent le prochain envoi, même après un changement de fournisseur, sans rouvrir les fichiers. `/clear` les retire du contexte mais n’annule pas un envoi déjà effectué. La trace du fil montre la demande et son statut, sans recopier les lignes.
+
+`grep` reprend les [exclusions de `read`](#observer-une-lecture), y compris `.gitignore`, et vérifie que chaque fichier `.txt` ou `.md` admissible est entièrement en UTF-8 et sans octet NUL. Il n’ouvre pas un fichier non ordinaire ni ne suit un lien. La recherche couvre au plus 8 niveaux et 2 000 entrées de parcours. Maki lit au plus 1 Mio par fichier et 8 Mio au total, lectures répétées des règles `.gitignore` comprises. Il renvoie au plus 100 lignes dans 32 Kio et omet celles de plus de 4 Kio. Les guillemets délimitent le chemin et le texte ; les caractères de contrôle sont échappés. Si une limite force une omission ou qu’une lecture dans le sous-arbre ne peut pas être vérifiée, le résultat est marqué incomplet, même sans correspondance.
 
 ### Lire les compteurs
 

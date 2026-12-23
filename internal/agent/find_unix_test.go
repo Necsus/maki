@@ -147,7 +147,7 @@ func TestFindScanDetectsDirectoryErrors(t *testing.T) {
 	if err := dir.Close(); err != nil {
 		t.Fatal(err)
 	}
-	walk := findWalk{pattern: "*"}
+	walk := treeWalk{}
 	if stop, err := walk.scan(t.Context(), dir, "", 0); stop || !errors.Is(err, errFindInterrupted) {
 		t.Fatalf("erreur de parcours ignorée : %v, %v", stop, err)
 	}
@@ -172,7 +172,7 @@ func TestFindRejectsReplacedSubdirectory(t *testing.T) {
 	if err := os.Mkdir(readDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	walk := findWalk{root: root, pattern: "*"}
+	walk := treeWalk{root: root}
 	if stop, err := walk.descend(t.Context(), fd, "guide", readDir+"/", 2, original); stop || !errors.Is(err, errFindChanged) || walk.examined != 0 {
 		t.Fatalf("répertoire remplacé parcouru : %v, %v", stop, err)
 	}

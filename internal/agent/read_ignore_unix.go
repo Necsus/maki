@@ -32,6 +32,15 @@ type readIgnorePolicy struct {
 	scan, work int
 	names      int
 	exclusions bool
+	directory  bool
+	total      *int // Budget partagé facultatif, compté avant chaque lecture de règles.
+}
+
+func newReadIgnorePolicy(path string) readIgnorePolicy {
+	return readIgnorePolicy{
+		path: path, stamps: make(map[int]readIgnoreStamp),
+		scan: maxIgnoreRead, work: maxIgnoreWork, names: maxIgnoreNameLookups,
+	}
 }
 
 func (p *readIgnorePolicy) collect(ctx context.Context, dir, base int, rest string) error {
@@ -41,7 +50,17 @@ func (p *readIgnorePolicy) collect(ctx context.Context, dir, base int, rest stri
 	}
 	p.stamps[base] = stamp
 	if stamp.present {
-		data, err := readIgnoreData(dir, stamp, min(maxIgnoreFile, p.scan))
+		size := stamp.file.Size
+		if size < 0 || size > int64(min(maxIgnoreFile, p.scan)) {
+			return errReadIgnoreRules
+		}
+		if p.total != nil {
+			if size > int64(*p.total) {
+				return errReadBudget
+			}
+			*p.total -= int(size)
+		}
+		data, err := readIgnoreData(dir, stamp)
 		if err != nil {
 			return err
 		}
@@ -59,7 +78,7 @@ func (p *readIgnorePolicy) collect(ctx context.Context, dir, base int, rest stri
 		return nil
 	}
 	name, _, more := strings.Cut(rest, "/")
-	ignored, err := ignoredReadPath(ctx, p.rules, p.path[:base+len(name)], name, more, &p.work)
+	ignored, err := ignoredReadPath(ctx, p.rules, p.path[:base+len(name)], name, more || p.directory, &p.work)
 	if err != nil {
 		return err
 	}
@@ -95,10 +114,7 @@ func statReadIgnore(dir int) (stamp readIgnoreStamp, err error) {
 	return stamp, errReadIgnoreRules
 }
 
-func readIgnoreData(dir int, stamp readIgnoreStamp, limit int) (string, error) {
-	if stamp.file.Size < 0 || stamp.file.Size > int64(limit) {
-		return "", errReadIgnoreRules
-	}
+func readIgnoreData(dir int, stamp readIgnoreStamp) (string, error) {
 	fd, err := unix.Openat(dir, readIgnoreName, readRegularFlags, 0)
 	if err != nil {
 		return "", errReadIgnoreRules
