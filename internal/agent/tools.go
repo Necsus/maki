@@ -43,7 +43,7 @@ type catalogTool struct {
 // produit une copie : un tour garde la sélection avec laquelle il a commencé.
 type ToolSelection struct{ entries []catalogTool }
 
-func NativeTools() []Tool { return []Tool{readDefinition(), lsDefinition()} }
+func NativeTools() []Tool { return []Tool{readDefinition(), lsDefinition(), findDefinition()} }
 
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 

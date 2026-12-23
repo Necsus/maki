@@ -217,11 +217,11 @@ Maki annonce le compactage après la réponse et ne tente pas de compacter le r�
 
 ### Choisir les outils proposés
 
-`-tools` fixe l’état initial : sans l’option, tous les outils natifs sont activés (`read` et `ls`). `-tools ls` active seulement `ls` au démarrage ; pour plusieurs outils, sépare leurs noms par des virgules. `-tools=` les désactive tous au démarrage. Un nom inconnu arrête le lancement avant tout contact fournisseur.
+`-tools` fixe l’état initial : sans l’option, tous les outils natifs sont activés (`read`, `ls` et `find`). `-tools ls` active seulement `ls` au démarrage ; pour plusieurs outils, sépare leurs noms par des virgules. `-tools=` les désactive tous au démarrage. Un nom inconnu arrête le lancement avant tout contact fournisseur.
 
 Tape `/tools` pour voir les états. `/tools disable read` désactive `read` pour le prochain envoi et `/tools enable read` l’active, même après un lancement avec `-tools=`. Les choix survivent à `/clear` et au changement de fournisseur ou de modèle, mais pas à une relance. La commande fonctionne aussi en mode texte interactif et avec `-debug`, où les outils restent indisponibles.
 
-`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Lorsque `read` ou `ls` est proposé, Maki exécute les appels valides et transmet le résultat au modèle sans confirmation.
+`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Lorsque `read`, `ls` ou `find` est proposé, Maki exécute les appels valides et transmet le résultat au modèle sans confirmation.
 
 Pour ajouter un outil natif depuis les sources, suis la [procédure de développement](DEVELOPPEMENT.md#ajouter-un-outil-natif).
 
@@ -256,6 +256,14 @@ Maki n’autorise qu’une lecture et une relance par question. Un refus, une er
 **Avec `ls` actif, Maki transmet la liste sans confirmation, même à un modèle distant.** Pour empêcher de nouvelles listes, tape `/tools disable ls` avant ta question. Pour essayer uniquement `ls`, lance Maki avec `-tools ls` dans un dossier de données fictives et demande « Utilise `ls` sur `.` ». Le chemin est relatif au dossier de lancement.
 
 La liste contient uniquement les noms et types d’entrées immédiates, y compris les noms masqués et ignorés par Git. Les liens sont signalés sans être suivis. Aucun fichier n’est ouvert et aucun sous-répertoire n’est parcouru. Voir un nom dans la liste ne donne pas le droit de lire le fichier : `read` continue de refuser les chemins cachés ou exclus par `.gitignore`. Maki examine au plus 501 entrées et renvoie au plus 500 noms triés dans 50 Kio de résultat. Au-delà d’un plafond, il signale la troncature ; un répertoire vide est signalé séparément. Après un tour réussi, `/context` montre le résultat réutilisé sans nouvel accès au disque. `/clear` le retire des prochains envois.
+
+### Retrouver des fichiers par nom
+
+Dans un dossier d’essai, lance Maki avec `-tools find` et demande « Utilise `find` dans `src` avec le motif `*.go` ». `path` vaut `.` pour le dossier de lancement ou un chemin relatif pour un sous-dossier. Le motif, limité à 255 octets, porte sur le nom seul et respecte la casse. Il accepte `*`, `?`, les classes comme `[0-9]` et l’échappement par `\`, mais pas `/`. La recherche est déjà récursive : `**` n’a pas de signification particulière.
+
+**Avec `find` proposé au modèle, la recherche et la transmission se font sans confirmation, même à un modèle distant.** Pour empêcher de nouveaux parcours, tape `/tools disable find` avant ta question. Comme `ls`, `find` inclut les noms masqués et ignorés par Git. Il ne suit pas les liens symboliques, ne traverse pas de changement de périphérique et n’ouvre aucun fichier. Seuls les chemins correspondants de fichiers ordinaires sont renvoyés, par exemple `"src/pkg/main.go"`, relativement au dossier de lancement.
+
+Une recherche couvre au plus 8 niveaux de sous-dossiers depuis le départ et 2 000 entrées examinées, même sans correspondance. Elle renvoie au plus 500 chemins dans 50 Kio. Si un plafond empêche de terminer le parcours ou de renvoyer tous les chemins, le résultat est marqué incomplet. Seul un parcours complet peut conclure à l’absence de correspondance. Après un tour réussi, `/context` montre le résultat réutilisé sans nouveau parcours, même après un changement de fournisseur. `/clear` le retire des prochains envois.
 
 ### Lire les compteurs
 

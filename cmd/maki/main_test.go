@@ -51,22 +51,24 @@ func TestParseOptions(t *testing.T) {
 
 func TestParseToolOptions(t *testing.T) {
 	for _, tc := range []struct {
-		args                     []string
-		readDisabled, lsDisabled bool
+		args                                   []string
+		readDisabled, lsDisabled, findDisabled bool
 	}{
-		{nil, false, false},
-		{[]string{"-tools=read"}, false, true},
-		{[]string{"-tools", "read,read"}, false, true},
-		{[]string{"-tools=ls"}, true, false},
-		{[]string{"-tools="}, true, true},
+		{nil, false, false, false},
+		{[]string{"-tools=read"}, false, true, true},
+		{[]string{"-tools", "read,read"}, false, true, true},
+		{[]string{"-tools=ls"}, true, false, true},
+		{[]string{"-tools=find"}, true, true, false},
+		{[]string{"-tools="}, true, true, true},
 	} {
 		opt, err := parseOptions(tc.args)
 		if err != nil {
 			t.Fatalf("%q : %v", tc.args, err)
 		}
 		status := opt.session.Tools.Status(nil, "")
-		if len(status) != 2 || strings.HasPrefix(status[0], "read : désactivé") != tc.readDisabled ||
-			strings.HasPrefix(status[1], "ls : désactivé") != tc.lsDisabled {
+		if len(status) != 3 || strings.HasPrefix(status[0], "read : désactivé") != tc.readDisabled ||
+			strings.HasPrefix(status[1], "ls : désactivé") != tc.lsDisabled ||
+			strings.HasPrefix(status[2], "find : désactivé") != tc.findDisabled {
 			t.Fatalf("%q : état initial inattendu : %v", tc.args, status)
 		}
 	}

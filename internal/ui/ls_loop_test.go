@@ -11,7 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-func newListLoop(t *testing.T, streams ...string) (*tui, *localTransport) {
+func newNativeToolLoop(t *testing.T, streams ...string) (*tui, *localTransport) {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	tr := &localTransport{show: `{"capabilities":["tools"]}`, streams: streams}
@@ -31,7 +31,7 @@ func finishToolTurnWithoutPrompt(t *testing.T, m *tui) {
 	}
 }
 
-func writeListFixture(t *testing.T, path, text string) {
+func writeToolFixture(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 		t.Fatal(err)
@@ -39,13 +39,13 @@ func writeListFixture(t *testing.T, path, text string) {
 }
 
 func TestAutomaticListAndHistoryAcrossProviders(t *testing.T) {
-	m, tr := newListLoop(t, toolCallStream("ls", `{"path":"."}`), plainStream)
+	m, tr := newNativeToolLoop(t, toolCallStream("ls", `{"path":"."}`), plainStream)
 	if err := os.Mkdir("src", 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeListFixture(t, "a.txt", "contenu A inédit")
-	writeListFixture(t, "src/b.txt", "contenu B inédit")
-	writeListFixture(t, ".gitignore", "a.txt\n")
+	writeToolFixture(t, "a.txt", "contenu A inédit")
+	writeToolFixture(t, "src/b.txt", "contenu B inédit")
+	writeToolFixture(t, ".gitignore", "a.txt\n")
 	submitModelTest(m, "Liste les entrées immédiates avec ls.")
 	finishToolTurnWithoutPrompt(t, m)
 	if len(tr.requests) != 2 || len(tr.requests[1].Input) != 3 || !strings.Contains(transcript(m), `✓ ls  .`) {
@@ -62,10 +62,10 @@ func TestAutomaticListAndHistoryAcrossProviders(t *testing.T) {
 	if err := os.Rename("a.txt", "nouveau.txt"); err != nil {
 		t.Fatal(err)
 	}
-	checkListProviderSwitch(t, m, result)
+	checkToolResultAcrossProviders(t, m, result)
 }
 
-func checkListProviderSwitch(t *testing.T, m *tui, result string) {
+func checkToolResultAcrossProviders(t *testing.T, m *tui, result string) {
 	t.Helper()
 	remote := &modelBackend{models: []string{"remote"}}
 	m.actions.WithoutLogin = func(context.Context, string) (Catalog, error) { return remote.catalog(), nil }
@@ -88,12 +88,12 @@ func checkListProviderSwitch(t *testing.T, m *tui, result string) {
 	submitModelTest(m, "/clear")
 	finishModelTurn(t, m, "Après clear ?")
 	if len(remote.requests) != 2 || remote.requests[1].readData || len(remote.requests[1].input) != 1 {
-		t.Fatal("historique de ls encore transmis après /clear")
+		t.Fatal("résultat d’outil encore transmis après /clear")
 	}
 }
 
 func TestToolRefusalKeepsPreviousContext(t *testing.T) {
-	m, tr := newListLoop(t, plainStream, toolCallStream("echo_test", `{"word":"test"}`))
+	m, tr := newNativeToolLoop(t, plainStream, toolCallStream("echo_test", `{"word":"test"}`))
 	tool := syntheticTool(func(context.Context, map[string]any) (string, error) {
 		t.Error("outil exécuté sans accord")
 		return "", nil
@@ -128,7 +128,7 @@ func TestToolRefusalKeepsPreviousContext(t *testing.T) {
 }
 
 func TestAutomaticListRejectsLink(t *testing.T) {
-	m, tr := newListLoop(t, toolCallStream("ls", `{"path":"docs"}`))
+	m, tr := newNativeToolLoop(t, toolCallStream("ls", `{"path":"docs"}`))
 	if err := os.Symlink(t.TempDir(), "docs"); err != nil {
 		t.Fatal(err)
 	}

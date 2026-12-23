@@ -14,7 +14,7 @@ var localCommands = [...]localCommand{
 	{"/provider", "Choose a provider"},
 	{"/model", "Choose a model"},
 	{"/context", "Inspect conversation context"},
-	{"/tools", "Manage tools (read can send files without asking)"},
+	{"/tools", "Manage tools (may send paths or excerpts without asking)"},
 	{"/clear", "Clear the conversation"},
 	{"/compact", "Summarize conversation context"},
 	{"/cost", "Inspect estimated session cost"},

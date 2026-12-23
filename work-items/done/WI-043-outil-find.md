@@ -1,5 +1,7 @@
 # WI-043 — Rechercher des fichiers par nom avec `find`
 
+Ce WI décrit la version validée avec confirmation par appel. Le WI-077 traite sa suppression ; les critères ci-dessous restent ceux de la recette du WI-043.
+
 ## Objectif
 
 Retrouver les chemins utiles dans une arborescence sans transmettre son inventaire complet ni ouvrir les fichiers.
