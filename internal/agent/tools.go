@@ -17,6 +17,8 @@ type Tool struct {
 	// Consent prépare sans accès aux données le texte d’un accord par appel.
 	Consent func(map[string]any) (string, error)
 	Run     func(context.Context, map[string]any) (string, error)
+	// Seuls les outils natifs en lecture ayant cette validation sans accès acceptent les lots.
+	preflight func(map[string]any) error
 }
 
 // ToolDefinition ne contient que le contrat visible par le modèle.

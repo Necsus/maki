@@ -31,6 +31,9 @@ func grepDefinition() Tool {
 				"pattern": {Type: "string", Description: "Chaîne littérale UTF-8 non vide sur une ligne, au plus 255 octets. Les caractères de regex sont pris littéralement."},
 			},
 		},
+		preflight: func(args map[string]any) error {
+			return checkGrepRequest(args["path"].(string), args["pattern"].(string))
+		},
 		Run: func(ctx context.Context, args map[string]any) (string, error) {
 			return grepFiles(ctx, root, args["path"].(string), args["pattern"].(string))
 		},

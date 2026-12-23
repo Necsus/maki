@@ -14,6 +14,8 @@ const (
 	maxReadScan  = 1 << 20
 )
 
+var errReadRange = errors.New("lecture refusée : chemin ou plage hors périmètre")
+
 func readDefinition() Tool {
 	one, maxLines := 1, maxReadLines
 	// Capturer l’identité du dossier au lancement, pas au premier appel du modèle.
@@ -28,10 +30,16 @@ func readDefinition() Tool {
 				"line_count": {Type: "integer", Minimum: &one, Maximum: &maxLines, DefaultInt: &maxLines, Description: "Nombre maximal de lignes à lire."},
 			},
 		},
+		preflight: func(args map[string]any) error {
+			if readRange(args) == (ReadRequest{}) {
+				return errReadRange
+			}
+			return nil
+		},
 		Run: func(ctx context.Context, args map[string]any) (string, error) {
 			request := readRange(args)
 			if request == (ReadRequest{}) {
-				return "", errors.New("lecture refusée : chemin ou plage hors périmètre")
+				return "", errReadRange
 			}
 			return readFile(ctx, root, request)
 		},

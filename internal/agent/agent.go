@@ -22,11 +22,10 @@ var ErrModelUnavailable = errors.New("modèle indisponible")
 // ErrContextWindowExceeded signale un dépassement déclaré par le fournisseur.
 var ErrContextWindowExceeded = errors.New("fenêtre de contexte dépassée")
 
-// Message contient soit du texte, soit un appel ou un résultat d’outil.
+// Message contient du texte ou les échanges d’outils d’une seule inférence.
 type Message struct {
 	Role, Content string
-	Call          *ToolCall
-	Result        *ToolResult
+	Batch         *ToolBatch
 }
 
 // Prompt sépare les instructions du harnais des messages ordonnés du tour.
@@ -39,7 +38,7 @@ type Prompt struct {
 }
 
 func (p Prompt) HasToolHistory() bool {
-	return slices.ContainsFunc(p.Messages, func(m Message) bool { return m.Call != nil || m.Result != nil })
+	return slices.ContainsFunc(p.Messages, func(m Message) bool { return m.Batch != nil })
 }
 
 // HasToolData inclut les résultats encodés en texte et les résumés qui en dérivent.
@@ -52,10 +51,19 @@ type Usage struct {
 	Uncached              *int // Reported directly by Messages, not inferred from Input.
 }
 
-// ToolUsage associe une inférence d’un tour réussi à l’outil qu’elle a demandé.
+// ToolUsage associe une inférence d’un tour réussi à sa demande d’outils.
 type ToolUsage struct {
-	Name string
+	Name  string // Premier outil ; utilisé pour une demande individuelle.
+	Calls int
 	Usage
+}
+
+func countToolResults(usages []ToolUsage) int {
+	var count int
+	for _, u := range usages {
+		count += u.Calls
+	}
+	return count
 }
 
 // L’estimation ne vaut que pour le modèle actif, contrairement aux compteurs.
@@ -86,6 +94,8 @@ func (c *Conversation) session() string {
 }
 
 func (c *Conversation) HasToolData() bool { return c.hasToolData }
+
+func (c *Conversation) LastToolResultCount() int { return countToolResults(c.UsageBeforeTools) }
 
 type windowProvider interface {
 	ContextWindow(ctx context.Context, model string) *int
@@ -182,7 +192,7 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, (ToolTransfer{Confirmed: len(beforeTools)}).wrap(err)
+		return nil, (ToolTransfer{Confirmed: countToolResults(beforeTools)}).wrap(err)
 	}
 	if current == nil {
 		return nil, nil
@@ -200,7 +210,7 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		cancel()
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, (ToolTransfer{Confirmed: len(beforeTools)}).wrap(err)
+		return nil, (ToolTransfer{Confirmed: countToolResults(beforeTools)}).wrap(err)
 	}
 	return &Conversation{
 		Messages:         append(prompt.Messages, Message{Role: "assistant", Content: answer.String()}),
@@ -226,13 +236,17 @@ func (p Prompt) forTransport() Prompt {
 	if len(p.Tools) != 0 || !p.HasToolHistory() {
 		return p
 	}
-	messages := slices.Clone(p.Messages)
-	for i, m := range messages {
-		switch {
-		case m.Call != nil:
-			messages[i] = Message{Role: "assistant", Content: "Appel d’outil précédent : " + m.Call.Name + " " + m.Call.Arguments}
-		case m.Result != nil:
-			messages[i] = Message{Role: "assistant", Content: "Données renvoyées par l’outil lors d’un tour précédent :\n" + m.Result.Output}
+	messages := make([]Message, 0, len(p.Messages))
+	for _, m := range p.Messages {
+		if m.Batch == nil {
+			messages = append(messages, m)
+			continue
+		}
+		for _, exchange := range m.Batch.Exchanges {
+			call := exchange.Call
+			messages = append(messages,
+				Message{Role: "assistant", Content: "Appel d’outil précédent : " + call.Name + " " + call.Arguments},
+				Message{Role: "assistant", Content: "Données renvoyées par l’outil lors d’un tour précédent :\n" + exchange.Output})
 		}
 	}
 	p.Messages = messages

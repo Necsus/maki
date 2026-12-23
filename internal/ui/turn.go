@@ -129,7 +129,7 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 		x.notice = m.styles.gray.paint(message)
 		if t.result != nil {
 			// Échap a été pris en compte après la réponse et avant son adoption.
-			transfer.Confirmed = len(t.result.UsageBeforeTools)
+			transfer.Confirmed = t.result.LastToolResultCount()
 		}
 	} else if err != nil {
 		if !observed {
@@ -186,6 +186,14 @@ func (m *tui) addInference(t *turn, inference agent.Inference) {
 func (m *tui) finishToolTrace(t *turn, x *exchange) bool {
 	if t.toolUnposted {
 		x.addTools(m.styles.executionTrace(*t.tool))
+	}
+	var failed *agent.ToolTurnError
+	if errors.As(t.err, &failed) && len(failed.Skipped) > 0 {
+		var lines []traceLine
+		for _, call := range failed.Skipped {
+			lines = append(lines, m.styles.skippedCall(call.Name, call.Arguments))
+		}
+		x.addTools(append(lines, traceReason("Lot arrêté avant ces appels.")))
 	}
 	var requests *agent.ToolRequests
 	if !errors.As(t.err, &requests) {

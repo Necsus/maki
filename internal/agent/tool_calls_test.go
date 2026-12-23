@@ -77,7 +77,7 @@ func TestToolLoopAccessAndSendOrder(t *testing.T) {
 				t.Fatalf("ordre ou contexte initial : %v, %+v", events, current)
 			}
 			if tc.name == "succès" {
-				if err != nil || len(next.Messages) != 6 || len(next.UsageBeforeTools) != 2 {
+				if err != nil || len(next.Messages) != 4 || len(next.UsageBeforeTools) != 2 {
 					t.Fatalf("tour complet : %+v, %v", next, err)
 				}
 				return
@@ -85,7 +85,7 @@ func TestToolLoopAccessAndSendOrder(t *testing.T) {
 			var failed *ToolTurnError
 			want := ToolTransfer{Confirmed: 1}
 			if tc.requests.Cause != nil {
-				want = ToolTransfer{Unconfirmed: true}
+				want = ToolTransfer{Unconfirmed: 1}
 			}
 			if next != nil || !errors.As(err, &failed) || failed.Transfer != want || tc.fault != nil && !errors.Is(err, tc.fault) {
 				t.Fatalf("tour arrêté : %+v, %v", next, err)

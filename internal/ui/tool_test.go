@@ -161,7 +161,7 @@ func TestSkippedTraceEscapesAndWraps(t *testing.T) {
 	lines := (palette{gray: tint("90")}).skippedTrace(requests, "")
 	want := []string{
 		`– "\x1b[0m\u202e"  "{\"path\":\"a  b\"}\x00"`,
-		"  └─ arguments invalides", "  └─ Demandes multiples", "  └─ Les demandes suivantes ne sont pas affichées.", "  └─ Flux non confirmé.",
+		"  └─ arguments invalides", "  └─ Lot non exécuté.", "  └─ Limite : 8 appels par inférence. Les demandes suivantes ne sont pas affichées.", "  └─ Flux non confirmé.",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("détails manquants : %+v", lines)

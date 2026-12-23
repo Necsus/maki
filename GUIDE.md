@@ -227,7 +227,9 @@ Pour ajouter un outil natif depuis les sources, suis la [procédure de développ
 
 ### Enchaîner des outils
 
-Maki accepte un seul appel d’outil complet par inférence et refuse les demandes multiples. Après chaque succès, il renvoie le préfixe avec la nouvelle paire appel/résultat pour que le modèle décide de la suite. Les appels s’enchaînent sans plafond par tour ; chaque outil conserve ses propres limites. Une réponse finale sans appel termine le tour. `/context` montre alors les paires dans l’ordre et les mesures de chaque inférence.
+Le modèle peut demander jusqu’à huit appels à `read`, `ls`, `find` ou `grep` dans une même inférence. Maki vérifie le lot avant tout accès, exécute les appels un à la fois dans l’ordre et renvoie tous leurs résultats ensemble. Si un appel échoue, aucun résultat de ce lot n’est envoyé. Pour qu’un résultat guide l’appel suivant, comme dans `find` puis `read`, le modèle doit faire les deux demandes sur des inférences séparées. Il n’y a pas de plafond d’appels par tour ; chaque outil conserve ses propres limites.
+
+Une réponse finale sans appel termine le tour. `/context` montre alors les paires dans l’ordre, les appels regroupés en lots et les mesures de chaque inférence.
 
 Appuie sur `Échap` pour interrompre la chaîne. En cas d’interruption, de refus ou d’erreur, notamment si le fournisseur signale une fenêtre de contexte dépassée, Maki ne relance pas le modèle et ne compacte pas le tour en cours. Le dernier contexte réussi reste intact. Le fil indique combien de résultats ont déjà été transmis et si l’envoi du résultat suivant est incertain. Ni l’interruption ni `/clear` n’annulent un envoi déjà effectué.
 

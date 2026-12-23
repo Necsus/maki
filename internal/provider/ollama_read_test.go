@@ -25,7 +25,7 @@ func TestOllamaReadDisabledWithTrace(t *testing.T) {
 	if caps, err := p.CheckModel(t.Context(), "test"); err != nil || caps.Tools != agent.ToolsSupported {
 		t.Fatalf("la trace ne change pas les capacités du modèle : %+v (%v)", caps, err)
 	}
-	prompt := agent.Prompt{Messages: []agent.Message{{Result: &agent.ToolResult{CallID: "call_1", Output: "marqueur fictif"}}}}
+	prompt := agent.Prompt{Messages: []agent.Message{{Batch: &agent.ToolBatch{Exchanges: []agent.ToolExchange{{Output: "marqueur fictif"}}}}}}
 	if _, err := p.Chat(t.Context(), "test", prompt, io.Discard); err == nil || strings.Contains(trace.String(), "marqueur fictif") {
 		t.Fatalf("extrait transmis ou tracé : %v, %s", err, trace.String())
 	}
@@ -43,7 +43,7 @@ func TestOllamaDoesNotRedirectRead(t *testing.T) {
 		}, nil
 	})}
 	p := ollama{localAPI{baseURL: "http://ollama.example", client: client}}
-	prompt := agent.Prompt{Messages: []agent.Message{{Result: &agent.ToolResult{CallID: "call_1", Output: "marqueur fictif"}}}}
+	prompt := agent.Prompt{Messages: []agent.Message{{Batch: &agent.ToolBatch{Exchanges: []agent.ToolExchange{{Output: "marqueur fictif"}}}}}}
 	if _, err := p.Chat(t.Context(), "test", prompt, io.Discard); err == nil || !strings.Contains(err.Error(), "HTTP 307") {
 		t.Fatalf("redirection non refusée : %v", err)
 	}

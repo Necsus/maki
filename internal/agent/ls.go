@@ -30,6 +30,12 @@ func lsDefinition() Tool {
 				"path": {Type: "string", Description: "Répertoire relatif au dossier de lancement, ou . pour ce dossier. Ni lien ni remontée par .."},
 			},
 		},
+		preflight: func(args map[string]any) error {
+			if !validListPath(args["path"].(string)) {
+				return errListDenied
+			}
+			return nil
+		},
 		Run: func(ctx context.Context, args map[string]any) (string, error) {
 			return listDirectory(ctx, root, args["path"].(string))
 		},

@@ -130,10 +130,10 @@ func (p palette) skippedTrace(requests *agent.ToolRequests, reason string) []tra
 		lines = append(lines, traceReason(reason))
 	}
 	if len(requests.Calls) > 1 || requests.Overflow {
-		lines = append(lines, traceReason("Demandes multiples"))
+		lines = append(lines, traceReason("Lot non exécuté."))
 	}
 	if requests.Overflow {
-		lines = append(lines, traceReason("Les demandes suivantes ne sont pas affichées."))
+		lines = append(lines, traceReason(fmt.Sprintf("Limite : %d appels par inférence. Les demandes suivantes ne sont pas affichées.", agent.MaxToolCallsPerInference)))
 	}
 	if requests.Cause != nil {
 		lines = append(lines, traceReason("Flux non confirmé."))

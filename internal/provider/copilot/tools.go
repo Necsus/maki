@@ -3,13 +3,14 @@ package copilot
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/necsus/maki/internal/agent"
 )
 
 const (
-	maxCalls     = 8
+	maxCalls     = agent.MaxToolCallsPerInference
 	maxCallField = 256
 	maxArguments = 8 << 10
 )
@@ -73,9 +74,12 @@ func (c *streamedCalls) startBlock(index int, id, name string, input json.RawMes
 	return p
 }
 
+// Chat Completions peut entrelacer les fragments. Les index définissent l’ordre du lot.
 func (c *streamedCalls) closeAll() {
-	for _, p := range c.ordered {
+	slices.SortFunc(c.ordered, func(a, b *pendingCall) int { return a.key - b.key })
+	for index, p := range c.ordered {
 		p.closed = true
+		p.broken = p.broken || p.key != index
 	}
 }
 

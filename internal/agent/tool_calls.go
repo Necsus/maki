@@ -10,6 +10,9 @@ import (
 	"unicode"
 )
 
+// MaxToolCallsPerInference borne le lot décodé avant toute exécution.
+const MaxToolCallsPerInference = 8
+
 // ToolRequests signale les demandes d’outil d’une inférence. Cause indique un flux non confirmé.
 // Les champs Name et Arguments proviennent du modèle et ne sont pas fiables.
 type ToolRequests struct {
@@ -34,7 +37,8 @@ type ToolCall struct {
 // Une réponse confirmée atteste l’envoi ; un passage au transport seul ne suffit pas.
 type ToolTransfer struct {
 	Confirmed   int
-	Unconfirmed bool // Le résultat suivant a pu être transmis.
+	Unconfirmed int // Résultats du lot suivant qui ont pu être transmis.
+	Unsent      int // Succès locaux du lot qui n’ont pas été envoyés.
 }
 
 func (t ToolTransfer) Notice() string {
@@ -42,29 +46,49 @@ func (t ToolTransfer) Notice() string {
 		return ""
 	}
 	message := fmt.Sprintf("Résultats d’outils transmis : %d.", t.Confirmed)
-	if t.Unconfirmed {
+	switch t.Unconfirmed {
+	case 0:
+	case 1:
 		message += " L’envoi du résultat suivant n’a pas pu être confirmé."
+	default:
+		message += fmt.Sprintf(" L’envoi du lot suivant (%d résultats) n’a pas pu être confirmé.", t.Unconfirmed)
+	}
+	if t.Unsent != 0 {
+		message += fmt.Sprintf(" Résultats du lot non envoyés : %d.", t.Unsent)
 	}
 	return message
 }
 
-func (t ToolTransfer) wrap(err error) error {
-	if t == (ToolTransfer{}) {
+func (t ToolTransfer) wrap(err error, skipped ...ToolCall) error {
+	if t == (ToolTransfer{}) && len(skipped) == 0 {
 		return err
 	}
-	return &ToolTurnError{Transfer: t, Cause: err}
+	return &ToolTurnError{Transfer: t, Cause: err, Skipped: skipped}
 }
 
 type ToolTurnError struct {
 	Transfer ToolTransfer
 	Cause    error
+	Skipped  []ToolCall
 }
 
-func (e *ToolTurnError) Error() string { return e.Cause.Error() + "\n" + e.Transfer.Notice() }
+func (e *ToolTurnError) Error() string {
+	if notice := e.Transfer.Notice(); notice != "" {
+		return e.Cause.Error() + "\n" + notice
+	}
+	return e.Cause.Error()
+}
+
 func (e *ToolTurnError) Unwrap() error { return e.Cause }
 
-type ToolResult struct {
-	CallID, Output string
+// ToolBatch conserve le lien entre un appel et son résultat, ainsi que l’inférence qui les groupe.
+type ToolBatch struct {
+	Exchanges []ToolExchange
+}
+
+type ToolExchange struct {
+	Call   ToolCall
+	Output string
 }
 
 // ToolExecution décrit le traitement local, pas la transmission du résultat.
@@ -110,16 +134,18 @@ func checkCall(call ToolCall, offered, known []catalogTool) (Tool, map[string]an
 func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known []catalogTool, hooks ToolHooks, out io.Writer, answer *strings.Builder) (Usage, []ToolUsage, error) {
 	var beforeTools []ToolUsage
 	var transfer ToolTransfer
+	var pending int
 	for ctx.Err() == nil {
 		usage, attempted, err := a.chat(ctx, prompt.forTransport(), out)
 		var requests *ToolRequests
 		requested := errors.As(err, &requests)
-		if len(beforeTools) != 0 {
-			if err == nil || requested && requests.Cause == nil {
-				transfer = ToolTransfer{Confirmed: len(beforeTools)}
-			} else {
-				transfer.Unconfirmed = attempted
-			}
+		switch {
+		case err == nil || requested && requests.Cause == nil:
+			transfer.Confirmed += pending
+		case attempted:
+			transfer.Unconfirmed = pending
+		default:
+			transfer.Unsent = pending
 		}
 		if err == nil {
 			return usage, beforeTools, nil
@@ -127,46 +153,86 @@ func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known
 		if !requested {
 			return Usage{}, nil, transfer.wrap(err)
 		}
-		if err := appendToolResult(ctx, prompt, requests, offered, known, hooks); err != nil {
+		plan, err := planToolBatch(prompt.Messages, requests, offered, known)
+		if err != nil {
 			return Usage{}, nil, transfer.wrap(err)
 		}
+		exchanges, skipped, err := executeToolBatch(ctx, requests.Calls, plan, hooks)
+		if err != nil {
+			transfer.Unsent = len(exchanges)
+			return Usage{}, nil, transfer.wrap(err, skipped...)
+		}
+		prompt.Messages = append(prompt.Messages, Message{Batch: &ToolBatch{Exchanges: exchanges}})
+		pending = len(exchanges)
 		// Seule la réponse sans appel rejoint le contexte comme texte assistant.
 		answer.Reset()
-		beforeTools = append(beforeTools, ToolUsage{Name: requests.Calls[0].Name, Usage: usage})
+		beforeTools = append(beforeTools, ToolUsage{Name: requests.Calls[0].Name, Calls: pending, Usage: usage})
 	}
+	transfer.Unsent = pending
 	return Usage{}, nil, transfer.wrap(ctx.Err())
 }
 
-func appendToolResult(ctx context.Context, prompt *Prompt, requests *ToolRequests, offered, known []catalogTool, hooks ToolHooks) error {
+type plannedTool struct {
+	tool Tool
+	args map[string]any
+}
+
+func planToolBatch(history []Message, requests *ToolRequests, offered, known []catalogTool) ([]plannedTool, error) {
+	n := len(requests.Calls)
 	rejected := *requests
-	rejected.Calls = slices.Clone(requests.Calls)
-	var tool Tool
-	var args map[string]any
-	for i, call := range requests.Calls {
-		tool, args, rejected.Calls[i].Problem = checkCall(call, offered, known)
+	rejected.Overflow = requests.Overflow || n > MaxToolCallsPerInference
+	rejected.Calls = slices.Clone(requests.Calls[:min(n, MaxToolCallsPerInference)])
+	valid := requests.Cause == nil && !rejected.Overflow && n > 0
+	seen := make(map[string]bool, len(rejected.Calls))
+	plan := make([]plannedTool, len(rejected.Calls))
+	for i, call := range rejected.Calls {
+		tool, args, problem := checkCall(call, offered, known)
+		if problem == "" {
+			switch {
+			case seen[call.CallID] || hasToolCall(history, call.CallID):
+				problem = "identifiant d’appel déjà utilisé"
+			case n > 1 && tool.preflight == nil:
+				problem = "outil non autorisé dans un lot"
+			case n > 1:
+				if err := tool.preflight(args); err != nil {
+					problem = err.Error()
+				}
+			}
+		}
+		seen[call.CallID] = true
+		rejected.Calls[i].Problem = problem
+		plan[i] = plannedTool{tool, args}
+		valid = valid && problem == ""
 	}
-	if requests.Cause != nil || requests.Overflow || len(requests.Calls) != 1 || args == nil {
-		return &rejected
+	if !valid {
+		return nil, &rejected
 	}
-	call := requests.Calls[0]
-	if slices.ContainsFunc(prompt.Messages, func(m Message) bool { return m.Call != nil && m.Call.CallID == call.CallID }) {
-		rejected.Calls[0].Problem = "identifiant d’appel déjà utilisé"
-		return &rejected
+	return plan, nil
+}
+
+func hasToolCall(history []Message, id string) bool {
+	for _, m := range history {
+		if m.Batch != nil && slices.ContainsFunc(m.Batch.Exchanges, func(e ToolExchange) bool { return e.Call.CallID == id }) {
+			return true
+		}
 	}
-	if err := ctx.Err(); err != nil {
-		return err
+	return false
+}
+
+func executeToolBatch(ctx context.Context, calls []ToolCall, plan []plannedTool, hooks ToolHooks) ([]ToolExchange, []ToolCall, error) {
+	exchanges := make([]ToolExchange, 0, len(plan))
+	for i, p := range plan {
+		if err := ctx.Err(); err != nil {
+			return exchanges, calls[i:], err
+		}
+		call := calls[i]
+		result, err := runTool(ctx, p.tool, p.args, call.Arguments, hooks)
+		if err != nil {
+			return exchanges, calls[i+1:], err
+		}
+		exchanges = append(exchanges, ToolExchange{Call: call, Output: result})
 	}
-	result, err := runTool(ctx, tool, args, call.Arguments, hooks)
-	if err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	prompt.Messages = append(prompt.Messages,
-		Message{Call: &call},
-		Message{Result: &ToolResult{CallID: call.CallID, Output: result}})
-	return nil
+	return exchanges, nil, nil
 }
 
 func runTool(ctx context.Context, tool Tool, args map[string]any, received string, hooks ToolHooks) (_ string, err error) {

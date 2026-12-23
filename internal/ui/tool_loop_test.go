@@ -70,7 +70,7 @@ func TestSequentialNativeTools(t *testing.T) {
 					output.Type != "function_call_output" || output.CallID != id || output.Output == nil || !strings.Contains(*output.Output, call.result) {
 					t.Fatalf("paire %d : %+v, %+v", i+1, asked, output)
 				}
-				inspection = append(inspection, fmt.Sprintf("Inférence %d (demande de %s)\nEntrée : %d", i+1, toolUsageLabel(call.name), 10*(i+1)))
+				inspection = append(inspection, fmt.Sprintf("Inférence %d (demande de %s)\nEntrée : %d", i+1, toolUsageLabel(agent.ToolUsage{Name: call.name, Calls: 1}), 10*(i+1)))
 				pairs = append(pairs, fmt.Sprintf("Appel %q (%q)", asked.Name, id), fmt.Sprintf("Résultat (%q)", id), call.result)
 			}
 			inspection = append(inspection, fmt.Sprintf("Inférence %d", n+1), "Entrée : 20   Sortie : 2", "Contexte estimé : 22")
@@ -95,25 +95,66 @@ func checkSequentialHistoryAfterSwitch(t *testing.T, m *tui) {
 	pickModel(t, m)
 	before := slices.Clone(m.conversation.Messages)
 	finishModelTurn(t, m, "Suite ?")
-	if len(remote.requests) != 1 || !remote.requests[0].readData || len(remote.requests[0].input) != len(before)+1 {
+	var want []agent.Message
+	for _, original := range before {
+		if original.Batch == nil {
+			want = append(want, original)
+			continue
+		}
+		for _, e := range original.Batch.Exchanges {
+			want = append(want,
+				agent.Message{Role: "assistant", Content: "Appel d’outil précédent : " + e.Call.Name + " " + e.Call.Arguments},
+				agent.Message{Role: "assistant", Content: "Données renvoyées par l’outil lors d’un tour précédent :\n" + e.Output})
+		}
+	}
+	if len(remote.requests) != 1 || !remote.requests[0].readData {
 		t.Fatalf("préfixe absent après changement de fournisseur : %+v", remote.requests)
 	}
-	for i, original := range before {
-		got := remote.requests[0].input[i]
-		switch {
-		case original.Call != nil:
-			if !strings.HasSuffix(got.Content, original.Call.Name+" "+original.Call.Arguments) {
-				t.Fatalf("appel %d : %+v", i, got)
-			}
-		case original.Result != nil:
-			if !strings.HasSuffix(got.Content, original.Result.Output) {
-				t.Fatalf("résultat %d : %+v", i, got)
-			}
-		default:
-			if got != original {
-				t.Fatalf("message %d : %+v", i, got)
-			}
-		}
+	assertModelRequest(t, remote.requests[0], "remote", append(want, agent.Message{Role: "user", Content: "Suite ?"}))
+}
+
+func TestNativeToolBatchInContext(t *testing.T) {
+	stream := toolBatchStream(
+		agent.ToolCall{CallID: "c1", Name: "read", Arguments: `{"path":"a.txt"}`},
+		agent.ToolCall{CallID: "c2", Name: "read", Arguments: `{"path":"b.txt"}`},
+	)
+	m, tr := newNativeToolLoop(t, stream, answeredRead)
+	writeToolFixture(t, "a.txt", "témoin A\n")
+	writeToolFixture(t, "b.txt", "témoin B\n")
+	submitModelTest(m, "Lis ensemble les deux témoins.")
+	finishToolTurnWithoutPrompt(t, m)
+	if len(tr.requests) != 2 || m.cost.last.inferences != 2 || m.conversation.LastToolResultCount() != 2 {
+		t.Fatalf("lot, requêtes ou coût : %+v / %s", tr.requests, m.cost.detail())
+	}
+	checkReadInspection(t, m, "Inférence 1 (demande de lot de 2 appels)\nEntrée : 10", "Inférence 2 (après lot de 2 appels)\nEntrée : 20",
+		"Contexte estimé : 22", "Lot de 2 appels (une inférence)", `Appel "read" ("c1")`, `Résultat ("c1")`, "témoin A",
+		`Appel "read" ("c2")`, `Résultat ("c2")`, "témoin B", "assistant :\nLa réponse finale.")
+	checkSequentialHistoryAfterSwitch(t, m)
+}
+
+func TestFailingNativeToolBatchIsNotSent(t *testing.T) {
+	stream := toolBatchStream(
+		agent.ToolCall{CallID: "c1", Name: "read", Arguments: `{"path":"a.txt"}`},
+		agent.ToolCall{CallID: "c2", Name: "read", Arguments: `{"path":"absent.txt"}`},
+		agent.ToolCall{CallID: "c3", Name: "read", Arguments: `{"path":"b.txt"}`},
+	)
+	m, tr := newNativeToolLoop(t, answeredRead, stream, answeredRead)
+	writeToolFixture(t, "a.txt", "témoin A\n")
+	writeToolFixture(t, "b.txt", "témoin B\n")
+	finishModelTurn(t, m, "Tour précédent")
+	before := m.conversation
+	finishModelTurn(t, m, "Lis le lot.")
+	text := transcript(m)
+	_, afterFirst, accessed := strings.Cut(text, "✓ read  a.txt")
+	_, afterFailure, failed := strings.Cut(afterFirst, "× read  absent.txt")
+	if !accessed || !failed || !strings.Contains(afterFailure, `– read  {"path":"b.txt"}`) ||
+		!strings.Contains(afterFailure, "Résultats du lot non envoyés : 1.") || m.conversation != before || len(tr.requests) != 2 {
+		t.Fatalf("lot arrêté : %s (%d envois)", text, len(tr.requests))
+	}
+	finishModelTurn(t, m, "Suite ?")
+	if len(tr.requests) != 3 || len(tr.requests[2].Input) != 3 || len(tr.requests[1].Input) != 3 ||
+		!reflect.DeepEqual(tr.requests[2].Input[:2], tr.requests[1].Input[:2]) || tr.requests[2].Input[2].Content != "Suite ?" {
+		t.Fatalf("tour partiel renvoyé : %+v", tr.requests)
 	}
 }
 

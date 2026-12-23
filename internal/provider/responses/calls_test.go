@@ -42,6 +42,31 @@ func TestInterleavedFunctionCalls(t *testing.T) {
 	}
 }
 
+func TestBatchUsesFinalOutputOrder(t *testing.T) {
+	item := func(id string) string {
+		return fmt.Sprintf(`{"type":"function_call","id":%q,"call_id":%q,"name":"read","arguments":%q}`, id, "call_"+id, readArgs)
+	}
+	for _, tc := range []struct {
+		name, output string
+		incomplete   bool
+	}{
+		{"ordre final", item("a") + "," + item("b"), false},
+		{"doublon final", item("a") + "," + item("a") + "," + item("b"), true},
+		{"appel absent du lot final", item("a"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := callAdded("b", "read") + callArguments("b", "done", "arguments", readArgs) + callAdded("a", "read") +
+				callEvent("response.completed", `"response":{"output":[`+tc.output+`]}`)
+			_, err := ReadStream(t.Context(), strings.NewReader(stream), io.Discard, nil)
+			var r *agent.ToolRequests
+			if !errors.As(err, &r) || r.Cause != nil || len(r.Calls) != 2 || r.Calls[0].CallID != "call_a" || r.Calls[1].CallID != "call_b" ||
+				(r.Calls[0].Incomplete || r.Calls[1].Incomplete) != tc.incomplete {
+				t.Fatalf("lot final : %+v (%v)", r, err)
+			}
+		})
+	}
+}
+
 func TestFunctionCallCompletion(t *testing.T) {
 	added := callAdded("fc_1", "read")
 	fragment := callArguments("fc_1", "delta", "delta", readArgs)

@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	maxCalls     = 8
+	maxCalls     = agent.MaxToolCallsPerInference
 	maxCallField = 256
 	maxArguments = 8 << 10
 )
@@ -69,19 +69,42 @@ func (c *functionCalls) record(e event) {
 			}
 		}
 	case "response.completed", "response.incomplete", "response.failed":
-		for _, item := range e.Response.Output {
-			c.recordItem(item, true)
-		}
+		c.recordOutput(e.Response.Output)
 	}
 }
 
-func (c *functionCalls) recordItem(item outputItem, done bool) {
+func (c *functionCalls) recordOutput(output []outputItem) {
+	var ordered []*pendingCall
+	seen := make(map[*pendingCall]bool)
+	for _, item := range output {
+		if p := c.recordItem(item, true); p != nil {
+			if seen[p] {
+				p.broken = true
+				continue
+			}
+			seen[p] = true
+			ordered = append(ordered, p)
+		}
+	}
+	// Des serveurs omettent l’instantané : garder alors l’ordre des événements.
+	if len(output) != 0 {
+		for _, p := range c.ordered {
+			if !seen[p] {
+				p.broken = true
+				ordered = append(ordered, p)
+			}
+		}
+		c.ordered = ordered
+	}
+}
+
+func (c *functionCalls) recordItem(item outputItem, done bool) *pendingCall {
 	if item.Type != "function_call" {
-		return
+		return nil
 	}
 	p := c.find(item.ID)
 	if p == nil {
-		return
+		return nil
 	}
 	name := item.Name
 	if item.Namespace != "" {
@@ -102,6 +125,7 @@ func (c *functionCalls) recordItem(item outputItem, done bool) {
 			p.append(start)
 		}
 	}
+	return p
 }
 
 func (p *pendingCall) merge(field *string, value string) {

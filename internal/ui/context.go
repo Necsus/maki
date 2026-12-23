@@ -51,23 +51,31 @@ func contextCommand(c *agent.Conversation, text string, tools []agent.ToolDefini
 		}
 		b.WriteString("\n\nÉchanges avant la prochaine question :")
 		for _, msg := range c.Messages {
-			switch {
-			case msg.Call != nil:
-				call := msg.Call
-				fmt.Fprintf(&b, "\n\nAppel %s (%s) :\n%s", strconv.QuoteToASCII(call.Name), strconv.QuoteToASCII(call.CallID), strconv.QuoteToASCII(call.Arguments))
-			case msg.Result != nil:
-				fmt.Fprintf(&b, "\n\nRésultat (%s) :", strconv.QuoteToASCII(msg.Result.CallID))
-				for line := range strings.SplitSeq(terminalSafe(msg.Result.Output), "\n") {
-					b.WriteString("\n│ ")
-					b.WriteString(line)
-				}
-			default:
+			if msg.Batch != nil {
+				writeToolBatch(&b, msg.Batch)
+			} else {
 				fmt.Fprintf(&b, "\n\n%s :\n%s", msg.Role, terminalSafe(msg.Content))
 			}
 		}
 		return b.String()
 	default:
 		return ""
+	}
+}
+
+func writeToolBatch(b *strings.Builder, batch *agent.ToolBatch) {
+	if n := len(batch.Exchanges); n > 1 {
+		fmt.Fprintf(b, "\n\nLot de %d appels (une inférence)", n)
+	}
+	for _, e := range batch.Exchanges {
+		call := e.Call
+		id := strconv.QuoteToASCII(call.CallID)
+		fmt.Fprintf(b, "\n\nAppel %s (%s) :\n%s", strconv.QuoteToASCII(call.Name), id, strconv.QuoteToASCII(call.Arguments))
+		fmt.Fprintf(b, "\n\nRésultat (%s) :", id)
+		for line := range strings.SplitSeq(terminalSafe(e.Output), "\n") {
+			b.WriteString("\n│ ")
+			b.WriteString(line)
+		}
 	}
 }
 
@@ -107,24 +115,27 @@ func writeContextUsage(b *strings.Builder, c *agent.Conversation) {
 	}
 	b.WriteString("Dernier tour réussi (tokens)\n")
 	for i, before := range c.UsageBeforeTools {
-		fmt.Fprintf(b, "Inférence %d (demande de %s)\n", i+1, toolUsageLabel(before.Name))
+		fmt.Fprintf(b, "Inférence %d (demande de %s)\n", i+1, toolUsageLabel(before))
 		writeUsage(b, before.Usage)
 		b.WriteByte('\n')
 	}
 	fmt.Fprintf(b, "Inférence %d", len(c.UsageBeforeTools)+1)
 	if n := len(c.UsageBeforeTools); n > 0 {
-		fmt.Fprintf(b, " (après %s)", toolUsageLabel(c.UsageBeforeTools[n-1].Name))
+		fmt.Fprintf(b, " (après %s)", toolUsageLabel(c.UsageBeforeTools[n-1]))
 	}
 	b.WriteByte('\n')
 	writeUsage(b, c.Usage)
 	b.WriteString(estimateDetails(c.Estimate))
 }
 
-func toolUsageLabel(name string) string {
-	if name == "read" {
+func toolUsageLabel(u agent.ToolUsage) string {
+	if u.Calls > 1 {
+		return fmt.Sprintf("lot de %d appels", u.Calls)
+	}
+	if u.Name == "read" {
 		return "lecture"
 	}
-	return name
+	return u.Name
 }
 
 func writeUsage(b *strings.Builder, u agent.Usage) {

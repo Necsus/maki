@@ -66,21 +66,20 @@ func encodeChatMessages(instructions string, messages []agent.Message) []chatMes
 		encoded = append(encoded, chatMessage{Role: "system", Content: &instructions})
 	}
 	for _, m := range messages {
-		switch {
-		case m.Call != nil:
-			encoded = append(encoded, chatMessage{
-				Role: "assistant",
-				ToolCalls: []chatToolCall{{
-					ID: m.Call.CallID, Type: "function",
-					Function: chatCallFunction{Name: m.Call.Name, Arguments: m.Call.Arguments},
-				}},
+		if m.Batch == nil {
+			encoded = append(encoded, chatMessage{Role: m.Role, Content: &m.Content})
+			continue
+		}
+		calls := make([]chatToolCall, 0, len(m.Batch.Exchanges))
+		for _, e := range m.Batch.Exchanges {
+			calls = append(calls, chatToolCall{
+				ID: e.Call.CallID, Type: "function",
+				Function: chatCallFunction{Name: e.Call.Name, Arguments: e.Call.Arguments},
 			})
-		case m.Result != nil:
-			output := m.Result.Output
-			encoded = append(encoded, chatMessage{Role: "tool", ToolCallID: m.Result.CallID, Content: &output})
-		default:
-			content := m.Content
-			encoded = append(encoded, chatMessage{Role: m.Role, Content: &content})
+		}
+		encoded = append(encoded, chatMessage{Role: "assistant", ToolCalls: calls})
+		for _, e := range m.Batch.Exchanges {
+			encoded = append(encoded, chatMessage{Role: "tool", ToolCallID: e.Call.CallID, Content: &e.Output})
 		}
 	}
 	return encoded
@@ -106,25 +105,23 @@ func encodeAnthropicMessages(messages []agent.Message) ([]anthropicMessage, erro
 	}
 	encoded := make([]anthropicMessage, 0, len(messages))
 	for _, m := range messages {
-		switch {
-		case m.Call != nil:
-			raw := bytes.TrimSpace([]byte(m.Call.Arguments))
+		if m.Batch == nil {
+			encoded = append(encoded, anthropicMessage{Role: m.Role, Content: m.Content})
+			continue
+		}
+		calls := make([]anthropicBlock, 0, len(m.Batch.Exchanges))
+		results := make([]anthropicBlock, 0, len(m.Batch.Exchanges))
+		for _, e := range m.Batch.Exchanges {
+			raw := bytes.TrimSpace([]byte(e.Call.Arguments))
 			if len(raw) == 0 || raw[0] != '{' || !json.Valid(raw) {
 				return nil, errors.New("arguments d’outil invalides")
 			}
-			encoded = append(encoded, anthropicMessage{
-				Role:    "assistant",
-				Content: []anthropicBlock{{Type: "tool_use", ID: m.Call.CallID, Name: m.Call.Name, Input: json.RawMessage(raw)}},
-			})
-		case m.Result != nil:
-			output := m.Result.Output
-			encoded = append(encoded, anthropicMessage{
-				Role:    "user",
-				Content: []anthropicBlock{{Type: "tool_result", ToolUseID: m.Result.CallID, Content: &output}},
-			})
-		default:
-			encoded = append(encoded, anthropicMessage{Role: m.Role, Content: m.Content})
+			calls = append(calls, anthropicBlock{Type: "tool_use", ID: e.Call.CallID, Name: e.Call.Name, Input: raw})
+			results = append(results, anthropicBlock{Type: "tool_result", ToolUseID: e.Call.CallID, Content: &e.Output})
 		}
+		encoded = append(encoded,
+			anthropicMessage{Role: "assistant", Content: calls},
+			anthropicMessage{Role: "user", Content: results})
 	}
 	return encoded, nil
 }

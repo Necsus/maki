@@ -55,15 +55,16 @@ func NewRequest(model string, prompt agent.Prompt) Request {
 		r.Input = make([]InputItem, 0, len(prompt.Messages))
 	}
 	for _, msg := range prompt.Messages {
-		switch {
-		case msg.Call != nil:
-			call := msg.Call
-			r.Input = append(r.Input, InputItem{Type: "function_call", CallID: call.CallID, Name: call.Name, Arguments: call.Arguments})
-		case msg.Result != nil:
-			result := msg.Result
-			r.Input = append(r.Input, InputItem{Type: "function_call_output", CallID: result.CallID, Output: &result.Output})
-		default:
+		if msg.Batch == nil {
 			r.Input = append(r.Input, InputItem{Role: msg.Role, Content: msg.Content})
+			continue
+		}
+		for _, exchange := range msg.Batch.Exchanges {
+			call := exchange.Call
+			r.Input = append(r.Input, InputItem{Type: "function_call", CallID: call.CallID, Name: call.Name, Arguments: call.Arguments})
+		}
+		for _, exchange := range msg.Batch.Exchanges {
+			r.Input = append(r.Input, InputItem{Type: "function_call_output", CallID: exchange.Call.CallID, Output: &exchange.Output})
 		}
 	}
 	for _, def := range prompt.Tools {

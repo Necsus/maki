@@ -71,7 +71,10 @@ func TestReadTraceColors(t *testing.T) {
 	defer lipgloss.SetColorProfile(lipgloss.ColorProfile())
 	lipgloss.SetColorProfile(0) // termenv.TrueColor
 	const args = `{"path":"docs/fictif.txt"}`
-	const second = `data: {"type":"response.output_item.done","item":{"id":"fc_2","type":"function_call","call_id":"call_2","name":"read","arguments":"{\"path\":\"docs/autre.txt\"}"}}` + "\n\n"
+	invalidBatch := toolBatchStream(
+		agent.ToolCall{CallID: "call_1", Name: "read", Arguments: args},
+		agent.ToolCall{CallID: "call_2", Name: "read", Arguments: `{"path":"../autre.txt"}`},
+	)
 	for _, tc := range []struct {
 		name, stream, retry, sgr string
 		labels, details          []string
@@ -80,8 +83,8 @@ func TestReadTraceColors(t *testing.T) {
 			[]string{"✓ read"}, []string{"  docs/fictif.txt · départ 1 · limite 200 lignes"}},
 		{"échec local", toolCallStream("read", `{"path":"../fictif.txt"}`), "", "224;90;90",
 			[]string{"× read", ""}, []string{"  ../fictif.txt · départ 1 · limite 200 lignes", "  └─ lecture refusée : chemin ou plage hors périmètre"}},
-		{"demandes multiples", second + toolCallStream("read", args), "", "144;144;144",
-			[]string{"– read", "– read", ""}, []string{`  {"path":"docs/autre.txt"}`, `  ` + args, "  └─ Demandes multiples"}},
+		{"lot invalide", invalidBatch, "", "144;144;144",
+			[]string{"– read", "– read", ""}, []string{`  ` + args, `  {"path":"../autre.txt"}`, "  └─ lecture refusée : chemin ou plage hors périmètre"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("NO_COLOR", "")
@@ -254,9 +257,9 @@ func TestCompactKeepsReadHistory(t *testing.T) {
 	}
 	request := tr.requests[2]
 	if request.Model != original.Model || request.Instructions != original.Instructions || !reflect.DeepEqual(request.Tools, original.Tools) ||
-		len(request.Input) != len(before.Messages)+1 || !reflect.DeepEqual(request.Input[:len(original.Input)], original.Input) ||
+		len(request.Input) != len(original.Input)+2 || !reflect.DeepEqual(request.Input[:len(original.Input)], original.Input) ||
 		request.Input[len(original.Input)] != (responses.InputItem{Role: "assistant", Content: "La réponse finale."}) ||
-		request.Input[len(before.Messages)].Role != "user" || !strings.Contains(request.Input[len(before.Messages)].Content, "sans appeler d’outil") {
+		request.Input[len(original.Input)+1].Role != "user" || !strings.Contains(request.Input[len(original.Input)+1].Content, "sans appeler d’outil") {
 		t.Fatalf("préfixe, paire appel/résultat ou consigne : %+v", request)
 	}
 	compact := m.conversation
@@ -320,9 +323,10 @@ func TestCopilotSwitchKeepsReadAndDerivedSummary(t *testing.T) {
 			}
 			want := slices.Clone(messages)
 			if mode == "lecture" {
-				call, output := want[1], want[2]
-				want[1] = agent.Message{Role: "assistant", Content: "Appel d’outil précédent : read " + call.Call.Arguments}
-				want[2] = agent.Message{Role: "assistant", Content: "Données renvoyées par l’outil lors d’un tour précédent :\n" + output.Result.Output}
+				e := want[1].Batch.Exchanges[0]
+				want = slices.Replace(want, 1, 2,
+					agent.Message{Role: "assistant", Content: "Appel d’outil précédent : read " + e.Call.Arguments},
+					agent.Message{Role: "assistant", Content: "Données renvoyées par l’outil lors d’un tour précédent :\n" + e.Output})
 			}
 			assertModelRequest(t, remote.requests[0], "remote", append(want, agent.Message{Role: "user", Content: question}))
 		})
@@ -496,7 +500,7 @@ func TestSameProviderModelSwitchKeepsReadForExplicitCompact(t *testing.T) {
 	if len(b.requests) != 1 || b.requests[0].model != "autre" || !m.conversation.HasToolData() {
 		t.Fatal("le compactage confirmé n’a pas utilisé le modèle sélectionné")
 	}
-	if input := b.requests[0].input; input[2].Result != nil || !strings.Contains(input[2].Content, "extrait autorisé") {
+	if input := b.requests[0].input; input[2].Batch != nil || !strings.Contains(input[2].Content, "extrait autorisé") {
 		t.Fatalf("données de lecture non transmises en texte : %+v", input)
 	}
 }

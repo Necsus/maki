@@ -13,8 +13,9 @@ func TestNewRequestEncodesToolsAndHistory(t *testing.T) {
 		SessionID: "transport-only", Instructions: "instruction",
 		Messages: []agent.Message{
 			{Role: "user", Content: "question"},
-			{Call: &agent.ToolCall{CallID: "call_1", Name: "sample", Arguments: `{"a":1,"b":"mot"}`}},
-			{Result: &agent.ToolResult{CallID: "call_1"}},
+			{Batch: &agent.ToolBatch{Exchanges: []agent.ToolExchange{
+				{Call: agent.ToolCall{CallID: "call_1", Name: "sample", Arguments: `{"a":1,"b":"mot"}`}},
+			}}},
 		},
 		Tools: []agent.ToolDefinition{{Name: "sample", Description: "description", Parameters: map[string]agent.ToolParameter{
 			"b": {Type: "string"}, "a": {Type: "integer", Minimum: &one},

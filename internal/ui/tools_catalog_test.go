@@ -40,7 +40,16 @@ func selectTestTools(t *testing.T, option *string, others ...agent.Tool) *agent.
 }
 
 func toolCallStream(name, args string) string {
-	return fmt.Sprintf(`data: {"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":3},"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":%q,"status":"completed","arguments":%q}]}}`, name, args) + "\n\n"
+	return toolBatchStream(agent.ToolCall{CallID: "call_1", Name: name, Arguments: args})
+}
+
+func toolBatchStream(calls ...agent.ToolCall) string {
+	var items []string
+	for i, call := range calls {
+		items = append(items, fmt.Sprintf(`{"type":"function_call","id":"fc_%d","call_id":%q,"name":%q,"status":"completed","arguments":%q}`,
+			i+1, call.CallID, call.Name, call.Arguments))
+	}
+	return fmt.Sprintf(`data: {"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":3},"output":[%s]}}`, strings.Join(items, ",")) + "\n\n"
 }
 
 type simulatedResponsesProvider struct{ transport *localTransport }
@@ -191,7 +200,7 @@ func TestToolCatalogRejectsUnannouncedOrInvalidCalls(t *testing.T) {
 		{"paramètre supplémentaire", "echo_test", `{"word":"abricot","extra":0}`, "", "arguments invalides"},
 		{"JSON mal formé", "echo_test", `{"word":`, "", "arguments invalides"},
 		{"incomplet", "echo_test", `{"word":"abricot"}`, "incomplet", "demande incomplète"},
-		{"multiple", "echo_test", `{"word":"abricot"}`, "multiple", "Demandes multiples"},
+		{"outil hors périmètre du lot", "echo_test", `{"word":"abricot"}`, "multiple", "outil non autorisé dans un lot"},
 		{"mauvais type", "echo_test", `{"word":0}`, "", "arguments invalides"},
 		{"manquant", "echo_test", `{}`, "", "arguments invalides"},
 	} {
@@ -213,8 +222,10 @@ func TestToolCatalogRejectsUnannouncedOrInvalidCalls(t *testing.T) {
 			case "incomplet":
 				stream = strings.Replace(stream, `"status":"completed"`, `"status":"in_progress"`, 1)
 			case "multiple":
-				const second = `data: {"type":"response.output_item.done","item":{"type":"function_call","id":"fc_2","call_id":"call_2","name":"echo_test","arguments":"{\"word\":\"deux\"}"}}` + "\n\n"
-				stream = second + stream
+				stream = toolBatchStream(
+					agent.ToolCall{CallID: "call_1", Name: tc.name, Arguments: tc.args},
+					agent.ToolCall{CallID: "call_2", Name: "echo_test", Arguments: `{"word":"deux"}`},
+				)
 			}
 			tr := &localTransport{show: show, streams: []string{stream}}
 			m := newTUI(t.Context(), readAgent(t, "ollama", tr), SessionInfo{Provider: "ollama", Model: "test", Tools: selectTestTools(t, &option, fake)}, false)

@@ -33,6 +33,9 @@ func findDefinition() Tool {
 				"pattern": {Type: "string", Description: "Motif sur le nom seul, sensible à la casse, sans /. Exemples : README.md, *.go, test[0-9].txt."},
 			},
 		},
+		preflight: func(args map[string]any) error {
+			return checkFindRequest(args["path"].(string), args["pattern"].(string))
+		},
 		Run: func(ctx context.Context, args map[string]any) (string, error) {
 			return findFiles(ctx, root, args["path"].(string), args["pattern"].(string))
 		},

@@ -20,7 +20,7 @@ func TestOMLXDoesNotRedirectReadData(t *testing.T) {
 			Header: http.Header{"Location": {"http://elsewhere.example/v1/responses"}}}, nil
 	})}
 	p := omlx{api: localAPI{baseURL: "http://omlx.example", client: client}}
-	prompt := agent.Prompt{Messages: []agent.Message{{Result: &agent.ToolResult{Output: "extrait fictif"}}}}
+	prompt := agent.Prompt{Messages: []agent.Message{{Batch: &agent.ToolBatch{Exchanges: []agent.ToolExchange{{Output: "extrait fictif"}}}}}}
 	if _, err := p.Chat(t.Context(), "test", prompt, io.Discard); err == nil || !strings.Contains(err.Error(), "HTTP 307") {
 		t.Fatalf("redirection non refusée : %v", err)
 	}
