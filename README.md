@@ -17,7 +17,7 @@
 
 Maki est un client de conversation écrit en Go. Il fonctionne avec **Ollama** et **oMLX** pour les modèles locaux, et avec **OpenAI** via un forfait ChatGPT éligible. [GitHub Copilot](GUIDE.md#github-copilot-expérimental) est également proposé dans les menus en plein écran. Cet accès expérimental nécessite une application GitHub propre à Maki. Les menus proposent aussi [OpenCode (à l’usage)](GUIDE.md#opencode-à-lusage) et [OpenCode Go](GUIDE.md#opencode-go-forfait). Les deux nécessitent une clé Console dans `OPENCODE_API_KEY` et un espace autorisé pour l’offre choisie. Tu peux inspecter le contexte du prochain envoi, voir combien de tokens le fournisseur déclare avoir réutilisés et consulter les [traces HTTP](GUIDE.md#traces-http).
 
-Maki est aussi un [projet d’apprentissage](CADRAGE.md) : comprendre ce qu’un agent de programmation transmet au modèle et ce qu’il fait des réponses. Depuis les sources, une [lecture d’essai avec Ollama](GUIDE.md#observer-une-lecture) permet de suivre un appel d’outil et son résultat.
+Maki est aussi un [projet d’apprentissage](CADRAGE.md) : comprendre ce qu’un agent de programmation transmet au modèle et ce qu’il fait des réponses. Depuis les sources, tu peux suivre une [lecture d’essai](GUIDE.md#observer-une-lecture) ou [observer une liste de répertoire](GUIDE.md#observer-une-liste-de-répertoire), puis inspecter le résultat transmis.
 
 ## Démarrage
 
@@ -29,7 +29,7 @@ Le binaire publié vérifie les mises à jour sur GitHub au démarrage en plein 
 
 ### Lancer depuis les sources
 
-**En plein écran, `read` est activé par défaut.** Sur un modèle compatible, Maki peut lire et transmettre sans confirmation des extraits de fichiers `.txt` et `.md` du dossier de lancement et de ses sous-dossiers, même à un modèle distant. Ajoute `-tools=` pour démarrer sans outils.
+**En plein écran, `read` et `ls` sont activés par défaut et s’exécutent sans confirmation.** Maki peut transmettre à un modèle compatible, même distant, les noms et types des entrées du dossier de lancement et de ses sous-dossiers, y compris les noms cachés ou ignorés par Git. Seul `read` transmet des extraits de fichiers `.txt` et `.md` autorisés. Ajoute `-tools=` pour démarrer sans outils.
 
 Avec **Go 1.24 ou plus récent**, à la racine du dépôt :
 

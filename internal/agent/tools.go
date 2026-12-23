@@ -14,7 +14,9 @@ import (
 type Tool struct {
 	ToolDefinition
 	Unavailable string // Restriction locale, jamais envoyée au modèle.
-	Run         func(context.Context, map[string]any) (string, error)
+	// Consent prépare sans accès aux données le texte d’un accord par appel.
+	Consent func(map[string]any) (string, error)
+	Run     func(context.Context, map[string]any) (string, error)
 }
 
 // ToolDefinition ne contient que le contrat visible par le modèle.
@@ -41,7 +43,7 @@ type catalogTool struct {
 // produit une copie : un tour garde la sélection avec laquelle il a commencé.
 type ToolSelection struct{ entries []catalogTool }
 
-func NativeTools() []Tool { return []Tool{readDefinition()} }
+func NativeTools() []Tool { return []Tool{readDefinition(), lsDefinition()} }
 
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 

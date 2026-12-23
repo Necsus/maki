@@ -154,7 +154,7 @@ func TestWelcomeConversation(t *testing.T) {
 	for _, q := range []string{"question 1", "question 2"} {
 		send(q)
 		m.Update(m.turn.next())
-		m.Update(m.turn.next())
+		m.Update(nextTranscriptFragment(m))
 		if !m.viewport.AtBottom() || !strings.Contains(m.View(), "Bon") {
 			t.Fatalf("réponse hors écran : %q", m.View())
 		}

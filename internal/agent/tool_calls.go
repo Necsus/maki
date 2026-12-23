@@ -30,6 +30,14 @@ type ToolCall struct {
 	Problem    string // Motif local, jamais fourni par le modèle.
 }
 
+// ToolRetryRequests conserve les appels ignorés après la relance, sans
+// les présenter comme des candidats à une nouvelle exécution.
+type ToolRetryRequests struct{ Requests *ToolRequests }
+
+func (*ToolRetryRequests) Error() string {
+	return "tour arrêté : le modèle a redemandé un outil après l’envoi du résultat"
+}
+
 type ToolResult struct {
 	CallID, Output string
 }
@@ -37,9 +45,17 @@ type ToolResult struct {
 // ToolExecution décrit le traitement local, pas la réussite de la relance.
 // Le résultat de l’outil n’est pas recopié dans la trace.
 type ToolExecution struct {
-	Name      string
-	Arguments map[string]any
-	Succeeded bool
+	Name              string
+	Arguments         map[string]any
+	ReceivedArguments string
+	Err               error
+	Refused           bool
+}
+
+// Sans Approve, un outil soumis à confirmation ne peut pas s’exécuter.
+type ToolHooks struct {
+	Observe func(ToolExecution)
+	Approve func(warning string) bool
 }
 
 func checkCall(call ToolCall, offered, known []catalogTool) (Tool, map[string]any, string) {
@@ -66,7 +82,7 @@ func checkCall(call ToolCall, offered, known []catalogTool) (Tool, map[string]an
 	return Tool{}, nil, "outil inconnu"
 }
 
-func (a *Agent) completeTool(ctx context.Context, prompt *Prompt, requests *ToolRequests, offered, known []catalogTool, observe func(ToolExecution), out io.Writer) (Usage, error) {
+func (a *Agent) completeTool(ctx context.Context, prompt *Prompt, requests *ToolRequests, offered, known []catalogTool, hooks ToolHooks, out io.Writer) (Usage, error) {
 	rejected := *requests
 	rejected.Calls = slices.Clone(requests.Calls)
 	var tool Tool
@@ -85,10 +101,7 @@ func (a *Agent) completeTool(ctx context.Context, prompt *Prompt, requests *Tool
 	if err := ctx.Err(); err != nil {
 		return Usage{}, err
 	}
-	result, err := tool.Run(ctx, args)
-	if observe != nil {
-		observe(ToolExecution{Name: tool.Name, Arguments: args, Succeeded: err == nil})
-	}
+	result, err := runTool(ctx, tool, args, call.Arguments, hooks)
 	if err != nil {
 		return Usage{}, err
 	}
@@ -99,13 +112,39 @@ func (a *Agent) completeTool(ctx context.Context, prompt *Prompt, requests *Tool
 		Message{Call: &call},
 		Message{Result: &ToolResult{CallID: call.CallID, Output: result}})
 	// Garder le préfixe transmis, sans exécuter de nouvelle demande d’outil.
-	usage, err := a.provider.Chat(ctx, a.model, *prompt, out)
+	usage, err := a.chat(ctx, *prompt, out)
 	var more *ToolRequests
 	if errors.As(err, &more) {
-		return Usage{}, errors.New("tour arrêté : le modèle a redemandé un outil après l’envoi du résultat")
+		return Usage{}, &ToolRetryRequests{Requests: more}
 	}
 	if err != nil {
 		return Usage{}, fmt.Errorf("relance après outil (le résultat a pu être transmis) : %w", err)
 	}
 	return usage, nil
+}
+
+func runTool(ctx context.Context, tool Tool, args map[string]any, received string, hooks ToolHooks) (_ string, err error) {
+	event := ToolExecution{Name: tool.Name, Arguments: args, ReceivedArguments: received}
+	if hooks.Observe != nil {
+		defer func() {
+			event.Err = err
+			hooks.Observe(event)
+		}()
+	}
+	if tool.Consent != nil {
+		warning, err := tool.Consent(args)
+		if err != nil {
+			return "", err
+		}
+		approved := hooks.Approve != nil && hooks.Approve(warning)
+		if err := ctx.Err(); err != nil {
+			event.Refused = true
+			return "", err
+		}
+		if !approved {
+			event.Refused = true
+			return "", errors.New("Accord refusé : aucun accès ni résultat transmis.")
+		}
+	}
+	return tool.Run(ctx, args)
 }

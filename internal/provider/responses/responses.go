@@ -2,6 +2,7 @@
 package responses
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -42,7 +43,8 @@ func readUsage(raw json.RawMessage) agent.Usage {
 		Input   *int `json:"input_tokens"`
 		Output  *int `json:"output_tokens"`
 		Details struct {
-			Cached *int `json:"cached_tokens"`
+			Cached  *int `json:"cached_tokens"`
+			Written *int `json:"cache_write_tokens"`
 		} `json:"input_tokens_details"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &u) != nil {
@@ -58,7 +60,11 @@ func readUsage(raw json.RawMessage) agent.Usage {
 	if cached != nil && (*cached < 0 || u.Input != nil && *cached > *u.Input) {
 		cached = nil
 	}
-	return agent.Usage{Input: u.Input, Output: u.Output, Cached: cached}
+	written := u.Details.Written
+	if written != nil && (*written < 0 || u.Input != nil && *written > *u.Input) {
+		written = nil
+	}
+	return agent.Usage{Input: u.Input, Output: u.Output, Cached: cached, CacheWrite: written}
 }
 
 // ReadStream écrit les fragments sans attendre la fin. Seul response.completed
@@ -66,36 +72,44 @@ func readUsage(raw json.RawMessage) agent.Usage {
 func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(string, ...any)) (agent.Usage, error) {
 	stream := NewSSEStream(ctx, r, out)
 	var calls functionCalls
+	var usage agent.Usage
 	for {
 		data, err := stream.Next()
 		if err != nil {
-			return agent.Usage{}, calls.result(err)
+			return usage, calls.result(err)
 		}
 		var e event
 		if err := json.Unmarshal(data, &e); err != nil || e.Type == "" {
-			return agent.Usage{}, calls.result(errors.New("événement Responses invalide"))
+			return usage, calls.result(errors.New("événement Responses invalide"))
 		}
 		traceEvent(trace, e)
 		calls.record(e)
+		if len(e.Response.Usage) != 0 {
+			next := readUsage(e.Response.Usage)
+			usage.Input = cmp.Or(next.Input, usage.Input)
+			usage.Output = cmp.Or(next.Output, usage.Output)
+			usage.Cached = cmp.Or(next.Cached, usage.Cached)
+			usage.CacheWrite = cmp.Or(next.CacheWrite, usage.CacheWrite)
+		}
 		if err := e.failure(); err != nil {
-			return agent.Usage{}, calls.result(err)
+			return usage, calls.result(err)
 		}
 		switch e.Type {
 		case "response.output_text.delta":
 			if err := stream.WriteText(e.Delta); err != nil {
 				if err == ErrAnswerTooLarge {
-					return agent.Usage{}, calls.result(err)
+					return usage, calls.result(err)
 				}
-				return agent.Usage{}, err
+				return usage, err
 			}
 		case "response.completed":
 			if err := calls.result(nil); err != nil {
-				return readUsage(e.Response.Usage), err
+				return usage, err
 			}
 			if !stream.HasText() {
-				return agent.Usage{}, errors.New("réponse vide")
+				return usage, errors.New("réponse vide")
 			}
-			return readUsage(e.Response.Usage), nil
+			return usage, nil
 		}
 	}
 }

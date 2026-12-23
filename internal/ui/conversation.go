@@ -9,11 +9,21 @@ import (
 // Les échanges ne servent qu’à l’affichage. Le texte non replié permet
 // de recalculer les lignes après un changement de largeur.
 type exchange struct {
-	question   string
-	local      bool
-	beforeTool string // Texte initial et trace locale, hors réponse finale.
-	answer     strings.Builder
-	notice     string
+	question string
+	local    bool
+	tools    []toolBlock
+	answer   strings.Builder
+	notice   string
+}
+
+type toolBlock struct {
+	before string
+	lines  []traceLine
+}
+
+func (x *exchange) addTools(lines []traceLine) {
+	x.tools = append(x.tools, toolBlock{x.answer.String(), lines})
+	x.answer.Reset()
 }
 
 func (m *tui) addLocalNotice(text string) {
@@ -97,20 +107,7 @@ func (m *tui) layoutViewport(follow bool) {
 }
 
 func (m *tui) response(x *exchange) string {
-	text := x.answer.String()
-	if x.beforeTool != "" {
-		if text != "" {
-			text = "\n\n" + text
-		}
-		text = x.beforeTool + text
-	}
-	if x.notice != "" {
-		if text != "" {
-			text += "\n"
-		}
-		text += x.notice
-	}
-	if text == "" {
+	if x.answer.Len() == 0 && len(x.tools) == 0 && x.notice == "" {
 		return ""
 	}
 
@@ -123,13 +120,36 @@ func (m *tui) response(x *exchange) string {
 	width := m.width - 2*m.inset()
 	style := lipgloss.NewStyle().Width(width)
 	prefix := "\n" + strings.Repeat(" ", m.inset())
-	for line := range strings.SplitSeq(text, "\n") {
-		block.WriteString(prefix)
-		// Seules les lignes à replier ont besoin du remplissage de Lip Gloss.
-		if strings.ContainsRune(line, '\t') || lipgloss.Width(line) > width {
-			line = strings.ReplaceAll(style.Render(line), "\n", prefix)
+	writeText := func(text string) {
+		for line := range strings.SplitSeq(text, "\n") {
+			block.WriteString(prefix)
+			// Seules les lignes à replier ont besoin du remplissage de Lip Gloss.
+			if strings.ContainsRune(line, '\t') || lipgloss.Width(line) > width {
+				line = strings.ReplaceAll(style.Render(line), "\n", prefix)
+			}
+			block.WriteString(line)
 		}
-		block.WriteString(line)
+	}
+	for i, tool := range x.tools {
+		if tool.before != "" {
+			if i > 0 {
+				block.WriteByte('\n')
+			}
+			writeText(tool.before)
+			block.WriteByte('\n')
+		}
+		for _, line := range tool.lines {
+			line.write(&block, prefix, width)
+		}
+	}
+	if x.answer.Len() > 0 {
+		if len(x.tools) > 0 {
+			block.WriteByte('\n')
+		}
+		writeText(x.answer.String())
+	}
+	if x.notice != "" {
+		writeText(x.notice)
 	}
 	if vertical {
 		block.WriteByte('\n')

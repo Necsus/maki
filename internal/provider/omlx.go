@@ -76,7 +76,7 @@ func (o omlx) ContextWindow(ctx context.Context, model string) *int {
 }
 
 func (o omlx) CheckModel(ctx context.Context, model string) (agent.ModelCapabilities, error) {
-	caps := agent.ModelCapabilities{Tools: agent.ToolsSupported}
+	caps := agent.ModelCapabilities{Tools: agent.ToolsSupported, Local: true}
 	ids, err := o.ListModels(ctx)
 	if err != nil {
 		return agent.ModelCapabilities{}, fmt.Errorf("impossible de vérifier le modèle %q : %w", model, err)

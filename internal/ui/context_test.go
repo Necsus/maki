@@ -87,7 +87,7 @@ func checkContextTUI(t *testing.T, session SessionInfo) {
 	if !strings.Contains(m.View(), "Bon") || len(m.conversation.Messages) != 0 {
 		t.Fatal("le premier fragment doit être visible, mais non mémorisé")
 	}
-	m.Update(m.turn.next())
+	m.Update(nextTranscriptFragment(m))
 	const stats = "↑ 12.4k  ↓ 842  ◈ 10.2k  Cache 82.6%  Contexte ≈13.2k"
 	if !strings.HasSuffix(m.footer(), stats) || lipgloss.Width(m.footer()) != m.width {
 		t.Fatal(m.footer())
@@ -108,7 +108,7 @@ func checkContextTUI(t *testing.T, session SessionInfo) {
 	}
 	send("sans mesures")
 	m.Update(m.turn.next())
-	m.Update(m.turn.next())
+	m.Update(nextTranscriptFragment(m))
 	want := []agent.Message{{Role: "user", Content: "  Q1\n suite "}, {Role: "assistant", Content: " Bon\njour \x1b[2J"}, {Role: "user", Content: "sans mesures"}}
 	if !slices.Equal(p.inputs[5], want) || !strings.HasSuffix(m.footer(), emptyStats) {
 		t.Fatalf("reprise : %#v, %q", p.inputs[5], m.footer())
@@ -120,7 +120,7 @@ func checkContextTUI(t *testing.T, session SessionInfo) {
 	}
 	send("Q4")
 	m.Update(m.turn.next())
-	m.Update(m.turn.next())
+	m.Update(nextTranscriptFragment(m))
 	if len(p.inputs) != 7 || len(p.inputs[6]) != 1 || p.inputs[6][0].Content != "Q4" {
 		t.Fatalf("historique après /clear : %#v", p.inputs)
 	}
@@ -149,7 +149,7 @@ func checkFailedTurns(t *testing.T, m *tui, p *contextProvider, send func(string
 		case "tardive":
 			m.Update(m.turn.next())
 		}
-		end := m.turn.next()
+		end := nextTranscriptFragment(m)
 		if q == "tardive" {
 			// Le fournisseur a fini, mais la TUI n’a pas encore accepté le tour.
 			m.Update(tea.KeyMsg{Type: tea.KeyEsc})

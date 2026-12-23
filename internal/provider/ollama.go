@@ -59,9 +59,16 @@ func (o ollama) CheckModel(ctx context.Context, model string) (agent.ModelCapabi
 		body, err := readBody(response)
 		// Les serveurs sans métadonnées exploitables restent utilisables en texte.
 		var details struct {
-			Capabilities []string `json:"capabilities"`
+			Capabilities []string        `json:"capabilities"`
+			ModelInfo    json.RawMessage `json:"model_info"`
+			RemoteModel  string          `json:"remote_model"`
+			RemoteHost   string          `json:"remote_host"`
 		}
 		if err == nil && json.Unmarshal(body, &details) == nil {
+			name := strings.TrimSuffix(model, ":latest")
+			caps.Local = (len(details.Capabilities) != 0 || len(details.ModelInfo) != 0 && string(details.ModelInfo) != "null") &&
+				details.RemoteModel == "" && details.RemoteHost == "" &&
+				!strings.HasSuffix(name, "-cloud") && !strings.HasSuffix(name, ":cloud")
 			switch {
 			case slices.Contains(details.Capabilities, "tools"):
 				caps.Tools = agent.ToolsSupported

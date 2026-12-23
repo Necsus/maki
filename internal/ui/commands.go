@@ -17,6 +17,7 @@ var localCommands = [...]localCommand{
 	{"/tools", "Manage tools (read can send files without asking)"},
 	{"/clear", "Clear the conversation"},
 	{"/compact", "Summarize conversation context"},
+	{"/cost", "Inspect estimated session cost"},
 	{"/autocompact", "Toggle automatic context compaction"},
 	{"/update", "Check for updates"},
 	{"/quit", "Exit Maki"},

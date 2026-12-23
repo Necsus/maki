@@ -11,12 +11,19 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const readSupported = true
+const (
+	readSupported      = true
+	readDirectoryFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
+	// O_NONBLOCK évite de rester bloqué si un tube remplace la cible.
+	readRegularFlags = unix.O_RDONLY | unix.O_NONBLOCK | unix.O_NOFOLLOW | unix.O_CLOEXEC
+)
 
 var (
 	errReadDenied  = errors.New("lecture refusée : fichier indisponible ou non autorisé")
-	errReadChanged = errors.New("lecture refusée : la cible a changé, aucun extrait envoyé")
+	errReadChanged = errors.New("lecture refusée : la cible ou ses règles ont changé, aucun extrait envoyé")
 )
+
+type readParentCheck func(ctx context.Context, dir, base int, rest string) error
 
 func captureReadRoot() (unix.Stat_t, error) {
 	var root unix.Stat_t
@@ -26,12 +33,11 @@ func captureReadRoot() (unix.Stat_t, error) {
 
 // O_NOFOLLOW ne protège que le dernier composant. Ouvrir chaque dossier
 // relativement au précédent, sans traverser de lien ni changer de périphérique.
-func readParent(root unix.Stat_t, path string) (int, string, error) {
+func readParent(ctx context.Context, root unix.Stat_t, path string, check readParentCheck) (int, string, error) {
 	if !validReadPath(path) {
 		return -1, "", errReadDenied
 	}
-	const flags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
-	dir, err := unix.Open(".", flags, 0)
+	dir, err := unix.Open(".", readDirectoryFlags, 0)
 	if err != nil {
 		return -1, "", errReadDenied
 	}
@@ -40,12 +46,22 @@ func readParent(root unix.Stat_t, path string) (int, string, error) {
 		unix.Close(dir)
 		return -1, "", errReadChanged
 	}
-	for {
+	for base := 0; ; {
+		if err := ctx.Err(); err != nil {
+			unix.Close(dir)
+			return -1, "", err
+		}
+		if check != nil {
+			if err := check(ctx, dir, base, path); err != nil {
+				unix.Close(dir)
+				return -1, "", err
+			}
+		}
 		name, rest, more := strings.Cut(path, "/")
 		if !more {
 			return dir, name, nil
 		}
-		next, err := unix.Openat(dir, name, flags, 0)
+		next, err := unix.Openat(dir, name, readDirectoryFlags, 0)
 		unix.Close(dir)
 		if err != nil {
 			return -1, "", errReadDenied
@@ -55,6 +71,7 @@ func readParent(root unix.Stat_t, path string) (int, string, error) {
 			return -1, "", errReadDenied
 		}
 		dir, path = next, rest
+		base += len(name) + 1
 	}
 }
 
@@ -62,7 +79,11 @@ func readFile(ctx context.Context, root unix.Stat_t, request ReadRequest) (strin
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	dir, name, err := readParent(root, request.Path)
+	policy := readIgnorePolicy{
+		path: request.Path, stamps: make(map[int]readIgnoreStamp),
+		scan: maxIgnoreRead, work: maxIgnoreWork, names: maxIgnoreNameLookups,
+	}
+	dir, name, err := readParent(ctx, root, request.Path, policy.collect)
 	if err != nil {
 		return "", err
 	}
@@ -72,34 +93,42 @@ func readFile(ctx context.Context, root unix.Stat_t, request ReadRequest) (strin
 		original.Mode&unix.S_IFMT != unix.S_IFREG || original.Nlink != 1 || original.Dev != root.Dev {
 		return "", errReadDenied
 	}
-	// O_NONBLOCK évite de rester bloqué si un tube remplace la cible.
-	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := unix.Openat(dir, name, readRegularFlags, 0)
 	if err != nil {
 		return "", errReadDenied
 	}
 	file := os.NewFile(uintptr(fd), name)
 	defer file.Close()
-	if unix.Fstat(fd, &opened) != nil || !sameReadFile(original, opened) || !stillReadTarget(root, request.Path, opened) {
+	if unix.Fstat(fd, &opened) != nil || !sameReadFile(original, opened) {
 		return "", errReadChanged
+	}
+	if err := verifyReadTarget(ctx, root, request.Path, opened, policy.recheck); err != nil {
+		return "", err
 	}
 	text, err := readExcerpt(ctx, file, opened.Size, request)
 	if err != nil {
 		return "", err
 	}
-	if !stillReadTarget(root, request.Path, opened) {
-		return "", errReadChanged
+	if err := verifyReadTarget(ctx, root, request.Path, opened, policy.recheck); err != nil {
+		return "", err
 	}
 	return text, nil
 }
 
-func stillReadTarget(root unix.Stat_t, path string, file unix.Stat_t) bool {
-	dir, name, err := readParent(root, path)
+func verifyReadTarget(ctx context.Context, root unix.Stat_t, path string, file unix.Stat_t, check readParentCheck) error {
+	dir, name, err := readParent(ctx, root, path, check)
 	if err != nil {
-		return false
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errReadChanged
 	}
 	defer unix.Close(dir)
 	var current unix.Stat_t
-	return unix.Fstatat(dir, name, &current, unix.AT_SYMLINK_NOFOLLOW) == nil && sameReadFile(file, current)
+	if unix.Fstatat(dir, name, &current, unix.AT_SYMLINK_NOFOLLOW) != nil || !sameReadFile(file, current) {
+		return errReadChanged
+	}
+	return ctx.Err()
 }
 
 func sameReadFile(a, b unix.Stat_t) bool {

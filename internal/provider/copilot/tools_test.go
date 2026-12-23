@@ -132,10 +132,10 @@ func TestCopilotToolRoundTripAllProtocols(t *testing.T) {
 			}
 			var out strings.Builder
 			var observed []agent.ToolExecution
-			conv, err := a.AskWithTools(t.Context(), agent.NewConversation(), "Répète abricot", &out, selection, func(e agent.ToolExecution) {
+			conv, err := a.AskWithTools(t.Context(), agent.NewConversation(), "Répète abricot", &out, selection, agent.ToolHooks{Observe: func(e agent.ToolExecution) {
 				observed = append(observed, e)
-			})
-			if err != nil || out.String() != "Fini" || len(bodies) != 2 || len(observed) != 1 || !observed[0].Succeeded {
+			}})
+			if err != nil || out.String() != "Fini" || len(bodies) != 2 || len(observed) != 1 || observed[0].Err != nil {
 				t.Fatalf("tour échoué : %q, %d requêtes, %+v, err=%v", out.String(), len(bodies), observed, err)
 			}
 			if initiators[0] != "user" || initiators[1] != "agent" {

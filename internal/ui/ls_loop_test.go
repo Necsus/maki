@@ -1,0 +1,140 @@
+//go:build (darwin && !ios) || (linux && !android)
+
+package ui
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+func newListLoop(t *testing.T, streams ...string) (*tui, *localTransport) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	tr := &localTransport{show: `{"capabilities":["tools"]}`, streams: streams}
+	m := newTUI(t.Context(), readAgent(t, "ollama", tr), SessionInfo{Provider: "ollama", Model: "test", Tools: selectTestTools(t, nil)}, false)
+	m.resize(100, 25)
+	return m, tr
+}
+
+func finishToolTurnWithoutPrompt(t *testing.T, m *tui) {
+	t.Helper()
+	t.Cleanup(m.turn.cancel)
+	for m.turn != nil {
+		if m.toolConsent != nil {
+			t.Fatal("décision encore attendue")
+		}
+		m.Update(m.turn.next())
+	}
+}
+
+func writeListFixture(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAutomaticListAndHistoryAcrossProviders(t *testing.T) {
+	m, tr := newListLoop(t, toolCallStream("ls", `{"path":"."}`), plainStream)
+	if err := os.Mkdir("src", 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeListFixture(t, "a.txt", "contenu A inédit")
+	writeListFixture(t, "src/b.txt", "contenu B inédit")
+	writeListFixture(t, ".gitignore", "a.txt\n")
+	submitModelTest(m, "Liste les entrées immédiates avec ls.")
+	finishToolTurnWithoutPrompt(t, m)
+	if len(tr.requests) != 2 || len(tr.requests[1].Input) != 3 || !strings.Contains(transcript(m), `✓ ls  .`) {
+		t.Fatalf("relance ou statut incorrect : %+v, %s", tr.requests, transcript(m))
+	}
+	const result = "fichier\t\".gitignore\"\nfichier\t\"a.txt\"\nrépertoire\t\"src\"\n"
+	if got := tr.requests[1].Input[2].Output; got == nil || *got != result {
+		t.Fatalf("résultat transmis : %v", got)
+	}
+	submitModelTest(m, "/context")
+	if !strings.Contains(m.inspection, `Appel "ls"`) || !strings.Contains(m.inspection, `"a.txt"`) || !strings.Contains(m.inspection, `"src"`) || strings.Contains(m.inspection, "b.txt") {
+		t.Fatal(m.inspection)
+	}
+	if err := os.Rename("a.txt", "nouveau.txt"); err != nil {
+		t.Fatal(err)
+	}
+	checkListProviderSwitch(t, m, result)
+}
+
+func checkListProviderSwitch(t *testing.T, m *tui, result string) {
+	t.Helper()
+	remote := &modelBackend{models: []string{"remote"}}
+	m.actions.WithoutLogin = func(context.Context, string) (Catalog, error) { return remote.catalog(), nil }
+	submitModelTest(m, "/provider")
+	selectCopilot(t, m)
+	finishSelection(t, m, key(m, tea.KeyEnter))
+	pickModel(t, m)
+	finishModelTurn(t, m, "Suite ?")
+	if len(remote.requests) != 1 || !remote.requests[0].readData || len(remote.requests[0].input) != 5 {
+		t.Fatalf("historique absent après changement de fournisseur : %+v", remote.requests)
+	}
+	for _, message := range remote.requests[0].input {
+		if strings.Contains(message.Content, "nouveau.txt") {
+			t.Fatal("répertoire inspecté à nouveau")
+		}
+	}
+	if got := remote.requests[0].input[2].Content; !strings.HasSuffix(got, result) {
+		t.Fatalf("résultat original absent : %q", got)
+	}
+	submitModelTest(m, "/clear")
+	finishModelTurn(t, m, "Après clear ?")
+	if len(remote.requests) != 2 || remote.requests[1].readData || len(remote.requests[1].input) != 1 {
+		t.Fatal("historique de ls encore transmis après /clear")
+	}
+}
+
+func TestToolRefusalKeepsPreviousContext(t *testing.T) {
+	m, tr := newListLoop(t, plainStream, toolCallStream("echo_test", `{"word":"test"}`))
+	tool := syntheticTool(func(context.Context, map[string]any) (string, error) {
+		t.Error("outil exécuté sans accord")
+		return "", nil
+	})
+	tool.Consent = func(map[string]any) (string, error) { return "Action fictive", nil }
+	m.session.Tools = selectTestTools(t, nil, tool)
+	finishModelTurn(t, m, "Bonjour")
+	before := m.conversation
+	submitModelTest(m, "Utilise echo_test.")
+	t.Cleanup(m.turn.cancel)
+	m.Update(nextTranscriptFragment(m))
+	for _, want := range []string{"Action fictive", `Ollama / "test"`, "changement de fournisseur", "/clear", "Ctrl+Y"} {
+		if !strings.Contains(m.View(), want) {
+			t.Fatalf("%q absent de : %s", want, m.View())
+		}
+	}
+	key(m, tea.KeyEnter)
+	if m.toolConsent == nil || len(tr.requests) != 2 {
+		t.Fatal("une validation implicite a déclenché l’accès")
+	}
+	m.resize(15, 3)
+	key(m, tea.KeyCtrlY)
+	if m.toolConsent == nil {
+		t.Fatal("accord accepté alors que l’avertissement ne tient pas à l’écran")
+	}
+	key(m, tea.KeyEsc)
+	finishToolTurnWithoutPrompt(t, m)
+	m.resize(100, 25)
+	if len(tr.requests) != 2 || m.conversation != before || !strings.Contains(transcript(m), `– echo_test  {"word":"test"}`) {
+		t.Fatalf("refus : %d requêtes, %q", len(tr.requests), transcript(m))
+	}
+}
+
+func TestAutomaticListRejectsLink(t *testing.T) {
+	m, tr := newListLoop(t, toolCallStream("ls", `{"path":"docs"}`))
+	if err := os.Symlink(t.TempDir(), "docs"); err != nil {
+		t.Fatal(err)
+	}
+	submitModelTest(m, "Liste docs avec ls.")
+	finishToolTurnWithoutPrompt(t, m)
+	if len(tr.requests) != 1 || len(m.conversation.Messages) != 0 || !strings.Contains(transcript(m), "× ls  docs") {
+		t.Fatalf("lien accepté : %d requêtes, %s", len(tr.requests), transcript(m))
+	}
+}

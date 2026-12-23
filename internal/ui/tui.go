@@ -63,13 +63,15 @@ type tui struct {
 	height   int
 
 	conversation     *agent.Conversation
+	cost             sessionCost
 	inspection       string
 	exchanges        []*exchange
 	history          string // rendu jusqu’à la dernière question incluse
 	turn             *turn
 	compactConsent   compactConsent
+	toolConsent      *toolConsent
 	autoCompact      *agent.Agent // Accord en mémoire pour cette instance du destinataire.
-	frame            int
+	activity         activity
 	quitting         bool
 	actions          ProviderActions
 	openAI           openAIAccess
@@ -115,7 +117,9 @@ func (m *tui) resize(width, height int) {
 	if m.width == width && m.height == height {
 		return
 	}
-	m.width, m.height = max(1, width), max(1, height)
+	width = max(1, width)
+	m.activity.resize(m.width, width)
+	m.width, m.height = width, max(1, height)
 	m.editor.SetWidth(m.width)
 	m.viewport.Width = m.width
 	m.layout(true)
@@ -215,12 +219,6 @@ func (m *tui) initSelection() tea.Cmd {
 	return m.chooseProvider()
 }
 
-type tickMsg struct{ turn *turn }
-
-func tick(t *turn) tea.Cmd {
-	return tea.Tick(frameInterval, func(time.Time) tea.Msg { return tickMsg{t} })
-}
-
 func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -250,6 +248,10 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case selectionResult:
 		return m, m.receiveSelection(msg)
 	case tea.KeyMsg:
+		if m.toolConsent != nil && msg.Type != tea.KeyCtrlC {
+			m.toolConsentKey(msg)
+			return m, nil
+		}
 		if m.compactConsent != noCompactConsent && msg.Type != tea.KeyCtrlC {
 			return m, m.compactConsentKey(msg)
 		}
@@ -292,11 +294,11 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case tickMsg:
-		if m.turn != nil && msg.turn == m.turn && m.turn.ctx.Err() == nil {
-			m.frame = (m.frame + 1) % len(frames)
-			return m, tick(m.turn)
+		if msg.turn != m.turn || !m.animating() {
+			return m, nil
 		}
-		return m, nil
+		m.activity.step(m.width)
+		return m, m.activityTick()
 	case fragmentMsg:
 		if m.turn != nil && msg.turn == m.turn {
 			return m, m.receive(msg)
@@ -333,6 +335,11 @@ func (m *tui) submit() tea.Cmd {
 		m.editor.Reset()
 		m.layout(false)
 		return m.chooseProvider()
+	case "/cost":
+		m.editor.Reset()
+		m.layout(false)
+		m.inspect(m.cost.detail())
+		return nil
 	case "/compact":
 		m.requestCompact()
 		return nil
@@ -390,36 +397,23 @@ func (m *tui) startExchange(question string, compact bool) tea.Cmd {
 	m.editor.Blur()
 	m.layout(false)
 	m.exchanges = append(m.exchanges, &exchange{question: terminalSafe(question), local: compact})
-	m.frame = 0
+	m.activity = activity{direction: 1}
 	m.reflow()
 	if compact || wasInspecting || len(m.exchanges) == 1 {
 		m.viewport.GotoBottom()
 	}
 	m.turn = startTurn(m.ctx, m.agent, m.conversation, question, compact, m.session.offeredTools())
-	return tea.Batch(tick(m.turn), m.turn.next)
+	return tea.Batch(m.activityTick(), m.turn.next)
 }
 
 func (m *tui) header() string {
-	var spinner string
-	if m.turn != nil {
-		frame := []rune(frames[m.frame])
-		spinner = m.styles.green.paint(string(frame[0])) + m.styles.salmon.paint("◉") + m.styles.green.paint(string(frame[2]))
-		label := " " + spinner + " Cooking…  "
-		hint := "Esc for interrupt"
-		if lipgloss.Width(label+hint)+lipgloss.Width(m.model) >= m.width {
-			hint = "Esc"
-		}
-		if lipgloss.Width(label+hint) > m.width {
-			label = spinner + " "
-		}
-		spinner = label + m.styles.gray.paint(hint) + " "
+	model := lipgloss.NewStyle().MaxWidth(m.width).Render(m.model)
+	cost := " " + m.cost.session.label(true)
+	available := m.width - lipgloss.Width(model)
+	if lipgloss.Width(cost)+2 > available {
+		cost = ""
 	}
-	space := m.width - lipgloss.Width(spinner)
-	if space <= 0 {
-		return lipgloss.NewStyle().MaxWidth(m.width).Render(spinner)
-	}
-	model := lipgloss.NewStyle().MaxWidth(space).Render(m.model)
-	return spinner + strings.Repeat(" ", space-lipgloss.Width(model)) + m.styles.gray.paint(model)
+	return m.styles.gray.paint(cost + strings.Repeat(" ", available-lipgloss.Width(cost)) + model)
 }
 
 func (m *tui) footer() string {
@@ -456,6 +450,10 @@ func (m *tui) View() string {
 	if m.selection != nil {
 		return m.selectionScreen()
 	}
+	if m.toolConsent != nil {
+		view, _ := m.toolConsentView()
+		return view
+	}
 	if m.compactConsent != noCompactConsent {
 		view, _ := m.compactConsentView()
 		return view
@@ -473,7 +471,11 @@ func (m *tui) View() string {
 		footer = rule + "\n" + footer
 	}
 	if m.height >= 4 {
-		editor = rule + "\n" + editor
+		top := rule
+		if m.animating() {
+			top = m.activity.rule(m.width, m.styles)
+		}
+		editor = top + "\n" + editor
 	}
 	if m.height >= m.editor.Height()+4 {
 		editor = m.header() + "\n" + editor

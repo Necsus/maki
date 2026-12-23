@@ -26,14 +26,18 @@ const (
 	consentAutoCompact
 )
 
-func compactWarning(session SessionInfo, consent compactConsent) string {
+func (session SessionInfo) destination() string {
 	destination := fmt.Sprintf("%s / %s", session.providerLabel(), strconv.QuoteToASCII(session.Model))
 	if session.Provider == "openai" && session.Profile != "" {
 		destination += " (profil " + strconv.QuoteToASCII(session.Profile) + ")"
 	}
-	text := "Destinataire : " + destination + "\n\n"
+	return destination
+}
+
+func compactWarning(session SessionInfo, consent compactConsent) string {
+	text := "Destinataire : " + session.destination() + "\n\n"
 	if consent == consentAutoCompact {
-		return text + "Après un tour réussi, si le seuil de 75 % est atteint et que la marge le permet, Maki pourra renvoyer l’historique actif entier (résultats de read compris) pour le résumer. Au plus un envoi par tour, jusqu’à désactivation, changement de destinataire ou fermeture. Le résumé peut omettre ou déformer des informations."
+		return text + "Après un tour réussi, si le seuil de 75 % est atteint et que la marge le permet, Maki pourra renvoyer l’historique actif entier (résultats d’outils compris) pour le résumer. Au plus un envoi par tour, jusqu’à désactivation, changement de destinataire ou fermeture. Le résumé peut omettre ou déformer des informations."
 	}
 	return text + "L’historique actif entier sera transmis pour produire un résumé qui peut omettre ou déformer des informations."
 }

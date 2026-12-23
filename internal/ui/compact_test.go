@@ -22,7 +22,7 @@ func finishCompact(t *testing.T, m *tui) {
 		t.Fatal("le compactage n’a pas démarré")
 	}
 	defer m.turn.cancel()
-	end := m.turn.next().(fragmentMsg)
+	end := nextTranscriptFragment(m)
 	if !end.done {
 		t.Fatal("le compactage a publié un fragment ou demandé une lecture")
 	}
@@ -62,7 +62,7 @@ func TestCompactFailedStreamKeepsContext(t *testing.T) {
 	const partial = `data: {"type":"response.output_text.delta","delta":"fragment à jeter"}` + "\n\n"
 	for _, tc := range []struct{ name, stream, notice string }{
 		{"vide", `data: {"type":"response.completed"}` + "\n\n", "réponse vide"},
-		{"outil", partial + readStream, "demande d’outil : non exécuté"},
+		{"outil", partial + readStream, "Le compactage n’exécute pas d’outil."},
 		{"flux interrompu", partial, "flux interrompu avant confirmation"},
 		{"fenêtre dépassée", `data: {"type":"response.failed","response":{"error":{"code":"context_length_exceeded"}}}` + "\n\n", "échec de la génération"},
 	} {
@@ -74,9 +74,9 @@ func TestCompactFailedStreamKeepsContext(t *testing.T) {
 			submitModelTest(m, "/compact")
 			key(m, tea.KeyCtrlY)
 			finishCompact(t, m)
-			if len(tr.requests) != 2 || !slices.Equal(tr.lookups, []int{1}) || m.conversation != before || m.footer() != footer ||
-				!strings.Contains(m.current().notice, tc.notice) || m.current().answer.Len() != 0 {
-				t.Fatalf("requêtes : %d, fenêtres : %v, avis : %q, pied : %q", len(tr.requests), tr.lookups, m.current().notice, m.footer())
+			if text := transcript(m); len(tr.requests) != 2 || !slices.Equal(tr.lookups, []int{1}) || m.conversation != before || m.footer() != footer ||
+				!strings.Contains(text, tc.notice) || strings.Contains(text, "fragment à jeter") {
+				t.Fatalf("requêtes : %d, fenêtres : %v, fil : %q, pied : %q", len(tr.requests), tr.lookups, text, m.footer())
 			}
 		})
 	}

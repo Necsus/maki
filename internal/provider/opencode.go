@@ -84,6 +84,9 @@ func (p openCode) request(ctx context.Context, method, path string, body []byte,
 			}
 		}
 	}
+	if method == http.MethodPost && path == openCodeResponses {
+		agent.InferenceDispatched(ctx)
+	}
 	response, err := p.client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {

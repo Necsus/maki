@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider"
 	"github.com/necsus/maki/internal/provider/responses"
@@ -38,13 +40,10 @@ func readAgent(t *testing.T, name string, tr *localTransport) *agent.Agent {
 	return a
 }
 
-func selectNativeTools(t *testing.T) *agent.ToolSelection {
+func selectReadTool(t *testing.T) *agent.ToolSelection {
 	t.Helper()
-	selection, err := agent.SelectTools(agent.NativeTools(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return selection
+	read := "read"
+	return selectTestTools(t, &read)
 }
 
 func TestReadToolTUI(t *testing.T) {
@@ -54,7 +53,7 @@ func TestReadToolTUI(t *testing.T) {
 	const lead = `data: {"type":"response.output_text.delta","delta":"Je propose une lecture."}` + "\n\n"
 	tr := &localTransport{show: `{"capabilities":["completion","tools"]}`, streams: []string{plainStream, lead + strings.ReplaceAll(readStream, "fictif.txt", "../fictif.txt"), plainStream, plainStream}}
 	a := readAgent(t, "ollama", tr)
-	tools := selectNativeTools(t)
+	tools := selectReadTool(t)
 	m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "test", Tools: tools}, false)
 	submitModelTest(m, "/context")
 	defs := tools.Definitions(a)
@@ -74,8 +73,8 @@ func TestReadToolTUI(t *testing.T) {
 	if m.conversation != previous || len(tr.requests) != 2 || !slices.Equal(tr.lookups, []int{1}) {
 		t.Fatalf("tour réutilisé ou relancé : %d requêtes d’inférence, sondes après %v", len(tr.requests), tr.lookups)
 	}
-	if x := m.current(); !strings.HasPrefix(x.beforeTool, "Je propose une lecture.\n\n") || !strings.Contains(x.beforeTool, " · échec") || !strings.Contains(x.notice, "hors périmètre") {
-		t.Fatalf("demande non affichée à part : %q, %q", x.beforeTool, x.notice)
+	if text := transcript(m); !strings.Contains(text, "Je propose une lecture.\n\n  × read") || !strings.Contains(text, "└─ lecture refusée : chemin ou plage hors périmètre") {
+		t.Fatalf("demande non affichée à part : %q", text)
 	}
 	submitModelTest(m, "/context")
 	if strings.Contains(m.inspection, "fictif") || !strings.Contains(m.inspection, "assistant :\nBonjour") {
@@ -139,16 +138,46 @@ func TestReadToolNotAdvertised(t *testing.T) {
 		if status := session.toolsCommand(a, "/tools", true); !strings.Contains(status, "echo_test : indisponible ("+tc.reason+")") {
 			t.Errorf("%s %s : %s", tc.provider, tc.show, status)
 		}
-		if _, err := a.AskWithTools(t.Context(), initialContext(true), "bonjour", io.Discard, tools, nil); err != nil || len(tools.Definitions(a)) != 0 || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
+		if _, err := a.AskWithTools(t.Context(), initialContext(true), "bonjour", io.Discard, tools, agent.ToolHooks{}); err != nil || len(tools.Definitions(a)) != 0 || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
 			t.Errorf("%s %s : outil proposé ou réponse texte impossible (%v)", tc.provider, tc.show, err)
 		}
 	}
 }
 
 func TestToolTraceQuotesUntrustedValues(t *testing.T) {
-	got := toolTrace(agent.ToolExecution{Name: "read", Arguments: map[string]any{"path": "essai\n\x1b[2J\u202e.md"}})
-	if got != `Outil · read(path="essai\n\x1b[2J\u202e.md") · échec` {
+	event := agent.ToolExecution{Name: "read", Arguments: map[string]any{"path": "essai\n\x1b[2J\u202e.md", "start_line": 1, "line_count": 5}}
+	lines := (palette{}).executionTrace(event)
+	if got := lines[0].detail; got != `  "essai\n\x1b[2J\u202e.md" · départ 1 · limite 5 lignes` {
 		t.Fatalf("trace mal échappée : %q", got)
+	}
+}
+
+func TestSkippedTraceEscapesAndWraps(t *testing.T) {
+	requests := &agent.ToolRequests{
+		Calls:    []agent.ToolCall{{Name: "\x1b[0m\u202e", Arguments: "{\"path\":\"a  b\"}\x00", Problem: "arguments invalides"}},
+		Overflow: true,
+		Cause:    io.ErrUnexpectedEOF,
+	}
+	lines := (palette{gray: tint("90")}).skippedTrace(requests, "")
+	want := []string{
+		`– "\x1b[0m\u202e"  "{\"path\":\"a  b\"}\x00"`,
+		"  └─ arguments invalides", "  └─ Demandes multiples", "  └─ Les demandes suivantes ne sont pas affichées.", "  └─ Flux non confirmé.",
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("détails manquants : %+v", lines)
+	}
+	for i, line := range lines {
+		var narrow strings.Builder
+		line.write(&narrow, "\n", 5)
+		got := ansi.Strip(narrow.String())
+		if strings.ReplaceAll(got, "\n", "") != want[i] {
+			t.Fatalf("ligne %d : %q, attendu %q", i, got, want[i])
+		}
+		for part := range strings.SplitSeq(got, "\n") {
+			if ansi.StringWidth(part) > 5 {
+				t.Fatalf("ligne trop large : %q", part)
+			}
+		}
 	}
 }
 

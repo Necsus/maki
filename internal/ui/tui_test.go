@@ -80,10 +80,20 @@ func newConversation(t *testing.T, f chatFunc) *tui {
 	return m
 }
 
+// Les scénarios du fil traitent les mesures sans les confondre avec du texte ou un outil.
+func nextTranscriptFragment(m *tui) fragmentMsg {
+	for {
+		msg := m.turn.next().(fragmentMsg)
+		if msg.inference == nil {
+			return msg
+		}
+		m.Update(msg)
+	}
+}
+
 func checkFinalText(t *testing.T, m *tui, want string) {
 	t.Helper()
-	turn := m.turn
-	end := turn.next().(fragmentMsg)
+	end := nextTranscriptFragment(m)
 	if !end.done {
 		t.Fatal("fragment supplémentaire inattendu")
 	}
@@ -115,25 +125,21 @@ func TestTUIStream(t *testing.T) {
 	m.Update(tickMsg{turn})
 	checkLayout(t, m, 1)
 	checkInitialFooter(t, m, filepath.Join("…", "maki"))
-	lines := strings.Split(m.View(), "\n")
-	if m.viewport.AtBottom() || !strings.HasPrefix(lines[m.height-5], "  ◉◝ Cooking…  Esc for interrupt") || strings.Contains(transcript(m), "Cooking…") {
-		t.Fatalf("animation pendant la relecture : %q", m.View())
+	if m.viewport.AtBottom() {
+		t.Fatal("le rafraîchissement ne doit pas recaler le fil en bas")
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
 	m.Update(turn.next())
 	checkLayout(t, m, 1)
 	m.Update(tickMsg{turn})
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.turn != turn || !strings.Contains(transcript(m), "   Bon") || !strings.Contains(m.View(), "◉◞ Cooking…  Esc for interrupt") {
+	if m.turn != turn || !strings.Contains(transcript(m), "   Bon") {
 		t.Fatalf("premier fragment : %q", m.View())
 	}
 	m.Update(turn.next())
-	if !strings.Contains(m.View(), "Cooking…  Esc for interrupt") || strings.Count(m.View(), "◉") != 1 {
-		t.Fatalf("l’animation doit rester jusqu’à confirmation de fin : %q", m.View())
-	}
 	for _, width := range []int{8, 19, 20, 32, 48} {
 		m.resize(width, 7)
-		if view := m.View(); lipgloss.Width(view) != width || lipgloss.Height(view) != 7 || !strings.Contains(view, "◉") || !strings.Contains(m.header(), "Esc") {
+		if view := m.View(); lipgloss.Width(view) != width || lipgloss.Height(view) != 7 || strings.Contains(view, "◉") || strings.Contains(m.header(), "Esc") {
 			t.Fatalf("barres pendant le redimensionnement : %q", view)
 		}
 	}
@@ -221,11 +227,19 @@ func checkLayout(t *testing.T, m *tui, rows int) {
 	// La vidéo inverse du curseur reste active sans couleur.
 	view := strings.NewReplacer("\x1b[7m", "", "\x1b[0m", "").Replace(m.View())
 	lines := strings.Split(view, "\n")
+	if len(lines) != m.height {
+		t.Fatalf("hauteur incorrecte : %q", view)
+	}
 	rule := strings.Repeat("━", m.width)
-	if len(lines) != m.height || lipgloss.Width(view) != m.width || strings.ContainsAny(view, "❯\x1b") ||
-		lines[m.height-rows-3] != rule || lines[m.height-2] != rule ||
+	top := lines[m.height-rows-3]
+	gap := 0
+	if m.turn != nil && m.turn.ctx.Err() == nil {
+		gap = min(3, m.width-1)
+	}
+	if lipgloss.Width(view) != m.width || strings.ContainsAny(view, "❯\x1b") ||
+		strings.Count(top, " ") != gap || strings.ReplaceAll(top, " ", "━") != rule || lines[m.height-2] != rule ||
 		!strings.HasSuffix(lines[m.height-rows-4], m.model) ||
-		strings.Contains(lines[m.height-rows-4], "Cooking…  Esc for interrupt") != (m.turn != nil) ||
+		strings.Contains(lines[m.height-rows-4], "Esc") ||
 		strings.Contains(lines[m.height-1], "Esc for interrupt") {
 		t.Fatalf("disposition incorrecte (%d lignes de saisie attendues) : %q", rows, view)
 	}
@@ -473,7 +487,7 @@ func TestTUIWrap(t *testing.T) {
 			if tc.interrupt {
 				m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 			}
-			m.Update(m.turn.next())
+			m.Update(nextTranscriptFragment(m))
 			want := "  " + prefix + "\n  " + end
 			if tc.interrupt {
 				want += "\n  Génération interrompue."

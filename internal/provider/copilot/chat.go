@@ -217,13 +217,14 @@ func completionsUsage(raw json.RawMessage) agent.Usage {
 		Input   *int `json:"prompt_tokens"`
 		Output  *int `json:"completion_tokens"`
 		Details struct {
-			Cached *int `json:"cached_tokens"`
+			Cached  *int `json:"cached_tokens"`
+			Written *int `json:"cache_write_tokens"`
 		} `json:"prompt_tokens_details"`
 	}
 	if json.Unmarshal(raw, &u) != nil {
 		return agent.Usage{}
 	}
-	usage := agent.Usage{Input: count(u.Input), Output: count(u.Output), Cached: count(u.Details.Cached)}
+	usage := agent.Usage{Input: count(u.Input), Output: count(u.Output), Cached: count(u.Details.Cached), CacheWrite: count(u.Details.Written)}
 	if usage.Input != nil && usage.Cached != nil && *usage.Cached > *usage.Input {
 		usage.Cached = nil
 	}
@@ -261,43 +262,47 @@ func (p *Provider) readCompletions(stream *responses.SSEStream) (agent.Usage, er
 	for {
 		data, err := stream.Next()
 		if err != nil {
-			return agent.Usage{}, calls.result(err)
+			return usage, calls.result(err)
 		}
 		if string(data) == "[DONE]" {
 			if !stopped {
-				return agent.Usage{}, calls.result(errIncomplete)
+				return usage, calls.result(errIncomplete)
 			}
 			if calls.hasAny() {
 				if !toolStop {
-					return agent.Usage{}, calls.result(errIncomplete)
+					return usage, calls.result(errIncomplete)
 				}
 				return usage, calls.result(nil)
 			}
 			if toolStop || !stream.HasText() {
-				return agent.Usage{}, errIncomplete
+				return usage, errIncomplete
 			}
 			return usage, nil
 		}
 		var chunk completionChunk
 		if json.Unmarshal(data, &chunk) != nil {
-			return agent.Usage{}, calls.result(errInvalidEvent)
-		}
-		if chunk.Error != nil {
-			return agent.Usage{}, calls.result(chunk.Error.failure())
+			return usage, calls.result(errInvalidEvent)
 		}
 		// Le bloc de mesures peut arriver après finish_reason, sans choix.
 		if len(chunk.Usage) != 0 && string(chunk.Usage) != "null" {
-			usage = completionsUsage(chunk.Usage)
+			next := completionsUsage(chunk.Usage)
+			usage.Input = cmp.Or(next.Input, usage.Input)
+			usage.Output = cmp.Or(next.Output, usage.Output)
+			usage.Cached = cmp.Or(next.Cached, usage.Cached)
+			usage.CacheWrite = cmp.Or(next.CacheWrite, usage.CacheWrite)
+		}
+		if chunk.Error != nil {
+			return usage, calls.result(chunk.Error.failure())
 		}
 		if len(chunk.Choices) == 0 {
 			if chunk.Choices == nil && len(chunk.Usage) == 0 {
-				return agent.Usage{}, calls.result(errInvalidEvent)
+				return usage, calls.result(errInvalidEvent)
 			}
 			continue
 		}
 		choice := chunk.Choices[0]
 		if stopped || len(chunk.Choices) != 1 || choice.Index != 0 {
-			return agent.Usage{}, calls.result(errInvalidEvent)
+			return usage, calls.result(errInvalidEvent)
 		}
 		if choice.Delta.Function != nil {
 			calls.missingKey = true
@@ -314,9 +319,9 @@ func (p *Provider) readCompletions(stream *responses.SSEStream) (agent.Usage, er
 		}
 		if err := p.writeDelta(stream, choice.Delta.Content); err != nil {
 			if err == responses.ErrAnswerTooLarge {
-				return agent.Usage{}, calls.result(err)
+				return usage, calls.result(err)
 			}
-			return agent.Usage{}, err
+			return usage, err
 		}
 		switch choice.Finish {
 		case "stop":
@@ -326,7 +331,7 @@ func (p *Provider) readCompletions(stream *responses.SSEStream) (agent.Usage, er
 			calls.closeAll()
 		case "":
 		default:
-			return agent.Usage{}, calls.result(errIncomplete)
+			return usage, calls.result(errIncomplete)
 		}
 	}
 }
@@ -351,8 +356,8 @@ func (u *messagesUsage) update(raw json.RawMessage) {
 }
 
 func (u messagesUsage) usage() agent.Usage {
-	usage := agent.Usage{Cached: count(u.Read), Output: count(u.Output)}
-	if count(u.Input) == nil {
+	usage := agent.Usage{Cached: count(u.Read), CacheWrite: count(u.Created), Output: count(u.Output), Uncached: count(u.Input)}
+	if usage.Uncached == nil {
 		return usage
 	}
 	// Contrairement à Chat Completions, input_tokens exclut les deux formes de cache.

@@ -44,6 +44,9 @@ func (p *Provider) request(ctx context.Context, method, path string, body []byte
 		copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		client = &copy
 	}
+	if method == http.MethodPost && path == "/responses" {
+		agent.InferenceDispatched(ctx)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -137,10 +140,10 @@ func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, 
 		return usage, fmt.Errorf("ChatGPT : %w", err)
 	}
 	if errors.As(err, &failure) {
-		return agent.Usage{}, apiFailure(0, failure.Code)
+		return usage, apiFailure(0, failure.Code)
 	}
 	if err != nil {
-		return agent.Usage{}, fmt.Errorf("ChatGPT : %w", err)
+		return usage, fmt.Errorf("ChatGPT : %w", err)
 	}
 	return usage, nil
 }

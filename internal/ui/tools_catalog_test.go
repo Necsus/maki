@@ -119,16 +119,17 @@ func checkToolCatalogTurn(t *testing.T, name string) {
 	if called != 1 || (name != "omlx" && tr.checks != 1) || len(tr.requests) != 3 || !slices.Equal(tr.lookups, lookups) {
 		t.Fatalf("traitement, relance ou vérification : %d, %+v", called, tr)
 	}
-	if !strings.Contains(m.current().beforeTool, `echo_test(word="abricot") · exécuté`) || strings.Contains(m.current().beforeTool, "Résultat synthétique") {
-		t.Fatalf("trace d’outil : %q", m.current().beforeTool)
+	if text := transcript(m); !strings.Contains(text, `✓ echo_test  word="abricot"`) || strings.Contains(text, "Résultat synthétique") {
+		t.Fatalf("trace d’outil : %q", text)
 	}
 	checkCatalogRoundTrip(t, m, tr.requests[1:3], inspected, window)
 	previous := m.conversation
 	submitModelTest(m, "/compact")
 	key(m, tea.KeyCtrlY)
 	finishCompact(t, m)
-	if called != 1 || len(tr.requests) != 4 || m.conversation != previous || !strings.Contains(m.current().notice, "non exécuté") {
-		t.Fatalf("outil exécuté ou résultat adopté pendant le compactage : %s", m.current().notice)
+	if text := transcript(m); called != 1 || len(tr.requests) != 4 || m.conversation != previous ||
+		!strings.Contains(text, `– echo_test  "{\"word\":\"r\u00e9sum\u00e9\"}"`) || !strings.Contains(text, "Le compactage n’exécute pas d’outil.") {
+		t.Fatalf("outil exécuté ou demande absente pendant le compactage : %s", text)
 	}
 }
 
@@ -190,7 +191,7 @@ func TestToolCatalogRejectsUnannouncedOrInvalidCalls(t *testing.T) {
 		{"paramètre supplémentaire", "echo_test", `{"word":"abricot","extra":0}`, "", "arguments invalides"},
 		{"JSON mal formé", "echo_test", `{"word":`, "", "arguments invalides"},
 		{"incomplet", "echo_test", `{"word":"abricot"}`, "incomplet", "demande incomplète"},
-		{"multiple", "echo_test", `{"word":"abricot"}`, "multiple", "Appels multiples"},
+		{"multiple", "echo_test", `{"word":"abricot"}`, "multiple", "Demandes multiples"},
 		{"mauvais type", "echo_test", `{"word":0}`, "", "arguments invalides"},
 		{"manquant", "echo_test", `{}`, "", "arguments invalides"},
 	} {
@@ -222,8 +223,8 @@ func TestToolCatalogRejectsUnannouncedOrInvalidCalls(t *testing.T) {
 			}
 			before := m.conversation
 			finishModelTurn(t, m, "Question de test")
-			if calls != 0 || len(tr.requests) != 1 || m.conversation != before || !strings.Contains(m.current().notice, tc.reason) {
-				t.Fatalf("demande non bloquée : %d, %d, %q", calls, len(tr.requests), m.current().notice)
+			if text := transcript(m); calls != 0 || len(tr.requests) != 1 || m.conversation != before || !strings.Contains(text, "– "+tc.name+"  "+tc.args) || !strings.Contains(text, tc.reason) {
+				t.Fatalf("demande non bloquée : %d, %d, %q", calls, len(tr.requests), text)
 			}
 		})
 	}
@@ -257,7 +258,7 @@ func TestToolsInitiallyDisabledCanBeEnabled(t *testing.T) {
 			finishModelTurn(t, m, "Avant activation")
 			want := 0
 			if option != "" {
-				want = len(selectNativeTools(t).Definitions(a))
+				want = len(selectReadTool(t).Definitions(a))
 			}
 			if len(tr.requests) != 1 || len(tr.requests[0].Tools) != want || hasEcho(tr.requests[0]) {
 				t.Fatalf("catalogue initial inattendu : %+v", tr.requests)

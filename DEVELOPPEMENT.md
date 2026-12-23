@@ -9,6 +9,7 @@
 | [`cmd/maki`](cmd/maki) | Lit les arguments et assemble le fournisseur, le moteur et le terminal. |
 | [`internal/agent`](internal/agent) | Prépare le contexte, sélectionne et exécute les outils autorisés, puis conserve les tours réussis. |
 | [`internal/provider`](internal/provider) | Vérifie les modèles et adapte les requêtes et les flux des fournisseurs. |
+| [`internal/pricing`](internal/pricing) | Décode les tarifs et embarque les équivalents API pour `/cost`. |
 | [`internal/ui`](internal/ui) | Gère le mode texte et l’interface plein écran avec Bubble Tea, Bubbles et Lip Gloss. |
 | [`internal/version`](internal/version) | Identifie le binaire et compare les versions stables. |
 | [`internal/update`](internal/update) | Vérifie les releases, installe une version signée et restaure le binaire précédent. |
@@ -23,12 +24,20 @@ Pour Responses, réutilise [`responses.NewRequest`](internal/provider/responses/
 
 Avec un transport simulé, vérifie que le premier fragment est écrit avant la livraison du suivant. Si tu modifies les dépendances, synchronise `go.mod` et `go.sum` avec `go mod tidy`.
 
+## Actualiser les tarifs de référence
+
+Depuis la racine du dépôt, lance `python3 scripts/refresh-cost-catalog.py`. Ce script facultatif, sans paquet Python tiers, télécharge une fois le [catalogue public models.dev](https://models.dev/experimental/v2.0/api.json?include=openai-chatgpt&type=chat) et génère [`internal/pricing/catalog.json`](internal/pricing/catalog.json) avec la date UTC. Il ne consulte ni fournisseur d’inférence ni identifiants. Pour rejouer une génération à partir d’une réponse JSON conservée, ajoute `--input CHEMIN --date AAAA-MM-JJ`.
+
+Relis le diff des correspondances et des tarifs, puis exécute les [tests](README.md#tests). Le script retient l’identifiant API exact ou le lien canonique indiqué par models.dev. Pour OpenCode Go, il exige le même identifiant et la même référence canonique sur OpenCode à l’usage. Ne complète pas une correspondance par ressemblance de nom. À l’exécution, l’absence de correspondance laisse le tarif inconnu. OpenCode à l’usage utilise son propre catalogue, pas cet instantané. Le catalogue source est publié sous [licence MIT](internal/pricing/LICENSE.models.dev).
+
+Pour un fournisseur ajouté à Maki, appelle `agent.InferenceDispatched` juste avant la transmission d’une génération au transport. Renvoie aussi les compteurs déjà reçus si le flux échoue. La vue peut alors distinguer une requête sans mesure d’un refus local avant envoi.
+
 ## Ajouter un outil natif
 
 1. Déclare un `agent.Tool` avec une `ToolDefinition` (nom unique, description, paramètres) et un traitement `Run`, puis ajoute-le à `NativeTools` dans [`internal/agent/tools.go`](internal/agent/tools.go). `/context` affiche le contrat sélectionné sans son enveloppe réseau. L’adaptateur encode les mêmes définitions dans le même ordre. Le harnais valide les appels contre les outils proposés à cette inférence. Il exige les paramètres `string` ou `integer` sauf les entiers ayant un `DefaultInt`, et refuse les clés supplémentaires. Il applique les défauts avant `Run`, sans réécrire les arguments de l’appel conservé dans le contexte.
-2. Garde les restrictions de plateforme dans `Unavailable`, et les validations propres à l’outil et son autorisation dans le traitement avant l’accès aux données. Prends [`read`](internal/agent/read.go) comme exemple. Ne mets ni chemin de lancement ni décision de permission dans la définition envoyée au modèle. Le harnais conserve l’identifiant commun à l’appel et au résultat dans l’historique ; sur un envoi sans outils, il les transporte en texte sans les rejouer.
+2. Garde les restrictions de plateforme dans `Unavailable`. Si l’outil exige un accord ponctuel, prépare dans `Consent` un avertissement sans accéder aux données. Dans ce cas, le harnais n’appelle `Run` qu’après accord explicite. Les validations liées au disque restent dans `Run`. Ne mets ni chemin de lancement ni décision de permission dans la définition envoyée au modèle. Le harnais conserve l’identifiant commun à l’appel et au résultat dans l’historique ; sur un envoi sans outils, il les transporte en texte sans les rejouer.
 3. Avec un transport simulé, compare les définitions inspectées aux requêtes et vérifie que seul le bon traitement est appelé. [`TestToolCatalogInspectionAndDispatch`](internal/ui/tools_catalog_test.go) ajoute un outil au seul catalogue de test et utilise le même adaptateur Responses pour deux fournisseurs. Aucun fournisseur ne connaît le nom ni les paramètres de l’outil.
 
-La politique de `read` ne dépend pas du fournisseur. Le répertoire de lancement fixe la racine des lectures. Une lecture valide est exécutée et transmise sans confirmation. `ToolExecution` donne au fil les arguments effectifs et le statut local sans y ajouter le résultat. Cette trace n’entre pas dans le contexte. Un changement de destinataire conserve le contexte, résultats et résumés compris.
+Le répertoire de lancement fixe la racine des accès. `read` et `ls` s’exécutent sans confirmation. `ls` liste les noms et types sans appliquer les exclusions de `read`, qui restent obligatoires pour lire le contenu. `ToolExecution` donne au fil les arguments effectifs et le statut local sans y ajouter le résultat. Cette trace n’entre pas dans le contexte. Un changement de destinataire conserve le contexte, résultats et résumés compris.
 
 Pour inspecter la disponibilité à la main, lance Maki avec `-tools NOM` sur un [couple compatible](GUIDE.md#observer-une-lecture). `/tools` doit indiquer l’outil activé et `/context` doit montrer sa définition une seule fois après la vérification du modèle. Après `/tools disable NOM`, la définition doit disparaître sans que les résultats précédents soient effacés.

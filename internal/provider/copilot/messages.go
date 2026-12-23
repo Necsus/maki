@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"encoding/json"
+	"errors"
 
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider/responses"
@@ -37,6 +38,7 @@ type messageState struct {
 	current                    *pendingCall
 	calls                      streamedCalls
 	usage                      messagesUsage
+	initialOutput              *int
 }
 
 // Les blocs de raisonnement ne sont ni affichés ni réinjectés dans l’historique.
@@ -97,41 +99,49 @@ func (s *messageState) blockText(e messageEvent) (string, error) {
 
 func (p *Provider) readMessages(stream *responses.SSEStream) (agent.Usage, error) {
 	var state messageState
+	err := p.consumeMessages(stream, &state)
+	var requests *agent.ToolRequests
+	if state.usage.Output == nil && err != nil && (!errors.As(err, &requests) || requests.Cause != nil) {
+		state.usage.Output = state.initialOutput
+	}
+	return state.usage.usage(), err
+}
+
+func (p *Provider) consumeMessages(stream *responses.SSEStream, state *messageState) error {
 	for {
 		data, err := stream.Next()
 		if err != nil {
-			return agent.Usage{}, state.calls.result(err)
+			return state.calls.result(err)
 		}
 		var e messageEvent
 		if json.Unmarshal(data, &e) != nil || e.Type == "" {
-			return agent.Usage{}, state.calls.result(errInvalidEvent)
+			return state.calls.result(errInvalidEvent)
 		}
 		if e.Type == "error" || e.Error != nil {
-			return agent.Usage{}, state.calls.result(e.Error.failure())
+			return state.calls.result(e.Error.failure())
 		}
 		switch e.Type {
 		case "message_start":
 			if state.started {
-				return agent.Usage{}, state.calls.result(errInvalidEvent)
+				return state.calls.result(errInvalidEvent)
 			}
 			state.started = true
 			state.usage.update(e.Message.Usage)
-			// Le compte initial ne décrit pas la réponse terminée.
-			state.usage.Output = nil
+			state.initialOutput, state.usage.Output = state.usage.Output, nil
 		case "content_block_start", "content_block_delta", "content_block_stop":
 			text, err := state.blockText(e)
 			if err != nil {
-				return agent.Usage{}, state.calls.result(err)
+				return state.calls.result(err)
 			}
 			if err := p.writeDelta(stream, text); err != nil {
 				if err == responses.ErrAnswerTooLarge {
-					return agent.Usage{}, state.calls.result(err)
+					return state.calls.result(err)
 				}
-				return agent.Usage{}, err
+				return err
 			}
 		case "message_delta":
 			if !state.started || state.block != "" {
-				return agent.Usage{}, state.calls.result(errInvalidEvent)
+				return state.calls.result(errInvalidEvent)
 			}
 			state.usage.update(e.Usage)
 			switch e.Delta.Stop {
@@ -141,22 +151,22 @@ func (p *Provider) readMessages(stream *responses.SSEStream) (agent.Usage, error
 				state.stopped, state.toolStop = true, true
 			case "":
 			default:
-				return agent.Usage{}, state.calls.result(errIncomplete)
+				return state.calls.result(errIncomplete)
 			}
 		case "message_stop":
 			if !state.stopped {
-				return agent.Usage{}, state.calls.result(errIncomplete)
+				return state.calls.result(errIncomplete)
 			}
 			if state.calls.hasAny() {
 				if !state.toolStop {
-					return agent.Usage{}, state.calls.result(errIncomplete)
+					return state.calls.result(errIncomplete)
 				}
-				return state.usage.usage(), state.calls.result(nil)
+				return state.calls.result(nil)
 			}
 			if state.toolStop || !stream.HasText() {
-				return agent.Usage{}, errIncomplete
+				return errIncomplete
 			}
-			return state.usage.usage(), nil
+			return nil
 		}
 	}
 }

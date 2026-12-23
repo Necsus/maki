@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider/responses"
 )
 
 const (
@@ -240,6 +241,25 @@ func TestProtocolInterruption(t *testing.T) {
 			}
 			if _, err := p.Chat(ctx, tc.model, agent.Prompt{}, io.Discard); !errors.Is(err, context.Canceled) {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestCopilotKeepsUsageWhenStreamBreaks(t *testing.T) {
+	p := &Provider{}
+	completions := `data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":0,"prompt_tokens_details":{"cached_tokens":4,"cache_write_tokens":3}}}` + "\n\n"
+	messages := `data: {"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":1,"cache_read_input_tokens":4,"cache_creation_input_tokens":3}}}` + "\n\n"
+	for _, tc := range []struct {
+		name, stream string
+		read         func(*responses.SSEStream) (agent.Usage, error)
+		output       int
+	}{{"completions", completions, p.readCompletions, 0}, {"messages", messages, p.readMessages, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			u, err := tc.read(responses.NewSSEStream(t.Context(), strings.NewReader(tc.stream), io.Discard))
+			if err == nil || u.Input == nil || *u.Input != 12 || u.Cached == nil || *u.Cached != 4 ||
+				u.CacheWrite == nil || *u.CacheWrite != 3 || u.Output == nil || *u.Output != tc.output {
+				t.Fatalf("mesures perdues : %+v (%v)", u, err)
 			}
 		})
 	}

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/necsus/maki/internal/pricing"
 )
 
 const SystemInstructions = "Tu es Maki, un assistant de programmation dans le terminal. Aide l’utilisateur à partir des informations qu’il te fournit."
@@ -42,7 +44,9 @@ func (p Prompt) HasToolData() bool { return p.hasToolData || p.HasToolHistory() 
 
 // Usage décrit une seule inférence. nil distingue une mesure absente du zéro.
 type Usage struct {
-	Input, Output, Cached *int
+	Input, Output, Cached *int // Input includes cache, when the protocol reports a total.
+	CacheWrite            *int
+	Uncached              *int // Reported directly by Messages, not inferred from Input.
 }
 
 // ToolUsage associe la première inférence d’un tour réussi à l’outil demandé.
@@ -104,7 +108,9 @@ const (
 // ModelCapabilities décrit le modèle sur la route vérifiée par le fournisseur.
 type ModelCapabilities struct {
 	Tools        ToolSupport
-	StaticWindow int // Zéro si inconnue ; la fenêtre chargée peut être mesurée après le tour.
+	StaticWindow int  // Zéro si inconnue ; la fenêtre chargée peut être mesurée après le tour.
+	Local        bool // Le catalogue ou le serveur confirme une exécution locale.
+	Tariff       *pricing.Tariff
 }
 
 type Agent struct {
@@ -149,11 +155,11 @@ func (a *Agent) NeedsModelCheck() bool { return a.capabilities.Load() == nil }
 // Ask propose un nouveau contexte que l’interface adopte après affichage.
 // Un contexte nil conserve le mode indépendant, sans copie de la réponse.
 func (a *Agent) Ask(ctx context.Context, current *Conversation, question string, out io.Writer) (*Conversation, error) {
-	return a.AskWithTools(ctx, current, question, out, nil, nil)
+	return a.AskWithTools(ctx, current, question, out, nil, ToolHooks{})
 }
 
-// AskWithTools sépare l’observation des exécutions du texte produit par le modèle.
-func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, question string, out io.Writer, selection *ToolSelection, observe func(ToolExecution)) (*Conversation, error) {
+// AskWithTools sépare les interactions locales du texte produit par le modèle.
+func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, question string, out io.Writer, selection *ToolSelection, hooks ToolHooks) (*Conversation, error) {
 	if err := a.prepare(ctx); err != nil {
 		return nil, err
 	}
@@ -170,13 +176,13 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		out = io.MultiWriter(out, &answer)
 	}
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
-	usage, err := a.provider.Chat(ctx, a.model, prompt.forTransport(), out)
+	usage, err := a.chat(ctx, prompt.forTransport(), out)
 	var beforeTool *ToolUsage
 	var requests *ToolRequests
 	if errors.As(err, &requests) {
 		answer.Reset()
 		first := usage
-		usage, err = a.completeTool(ctx, &prompt, requests, offered, selection.all(), observe, out)
+		usage, err = a.completeTool(ctx, &prompt, requests, offered, selection.all(), hooks, out)
 		if err == nil {
 			beforeTool = &ToolUsage{Name: requests.Calls[0].Name, Usage: first}
 			hasToolData = true

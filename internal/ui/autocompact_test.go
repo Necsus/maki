@@ -35,7 +35,7 @@ func TestAutoCompactConsent(t *testing.T) {
 	m := newTUI(t.Context(), readAgent(t, "ollama", tr), SessionInfo{Provider: "ollama", Model: "test"}, false)
 	submitModelTest(m, "/autocompact")
 	view := strings.Join(strings.Fields(m.View()), " ")
-	for _, want := range []string{`Ollama / "test"`, "historique actif entier", "résultats de read", "un envoi par tour", "Ctrl+Y pour activer"} {
+	for _, want := range []string{`Ollama / "test"`, "historique actif entier", "résultats d’outils", "un envoi par tour", "Ctrl+Y pour activer"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("%q absent de la confirmation : %s", want, view)
 		}
@@ -119,11 +119,14 @@ func TestAutoCompactThreshold(t *testing.T) {
 
 func TestAutoCompactFailed(t *testing.T) {
 	const partialSummary = `data: {"type":"response.output_text.delta","delta":"Résumé partiel"}` + "\n\n"
-	tr := &localTransport{window: 8192, streams: []string{measuredAnswer(6144), partialSummary, partialSummary}}
+	tr := &localTransport{show: `{"capabilities":["completion"]}`, window: 8192, streams: []string{measuredAnswer(6144), partialSummary, partialSummary}}
 	m := newTUI(t.Context(), readAgent(t, "ollama", tr), SessionInfo{Provider: "ollama", Model: "test"}, false)
 	enableAutoCompact(t, m)
 	finishModelTurn(t, m, "Tour à conserver")
 	before := m.conversation
+	if m.cost.session.inferences != 2 || m.cost.last.inferences != 2 || m.cost.session.label(true) != "Local" {
+		t.Fatal(m.cost.detail())
+	}
 	if len(tr.requests) != 2 || len(before.Messages) != 2 || before.Messages[0].Content != "Tour à conserver" ||
 		before.Estimate == nil || !strings.Contains(m.current().notice, "flux interrompu") || strings.Contains(transcript(m), "Résumé partiel") {
 		t.Fatalf("contexte perdu ou relance après l’échec du résumé : %s", transcript(m))

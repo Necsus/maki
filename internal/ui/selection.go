@@ -281,7 +281,7 @@ func (m *tui) applySelection(a *agent.Agent) {
 	m.model = m.session.modelLabel()
 	m.selection = nil
 	if changedDestination && m.conversation.HasToolData() {
-		m.addLocalNotice("Contexte conservé, données de lecture comprises. Utilisez /clear avant tout envoi si vous ne voulez pas les transmettre.")
+		m.addLocalNotice("Contexte conservé, résultats d’outils compris. Utilisez /clear avant tout envoi si vous ne voulez pas les transmettre.")
 	} else if changedProvider {
 		m.addLocalNotice("Fournisseur changé : " + m.session.providerLabel() + ". Contexte conservé.")
 	} else {

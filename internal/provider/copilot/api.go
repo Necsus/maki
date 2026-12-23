@@ -279,6 +279,7 @@ func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, 
 	} else {
 		req.Header.Set("X-Initiator", "agent")
 	}
+	agent.InferenceDispatched(ctx)
 	resp, err := p.do(req)
 	if err != nil {
 		return agent.Usage{}, err

@@ -107,7 +107,7 @@ func TestReadRechecksTargetFromRoot(t *testing.T) {
 				t.Fatal(err)
 			}
 			var original unix.Stat_t
-			if unix.Stat(path, &original) != nil || !stillReadTarget(root, path, original) {
+			if unix.Stat(path, &original) != nil || verifyReadTarget(t.Context(), root, path, original, nil) != nil {
 				t.Fatal("cible initiale introuvable")
 			}
 			switch action {
@@ -124,7 +124,7 @@ func TestReadRechecksTargetFromRoot(t *testing.T) {
 				}
 				err = os.Symlink("ancienne", "docs")
 			}
-			if err != nil || stillReadTarget(root, path, original) {
+			if err != nil || !errors.Is(verifyReadTarget(t.Context(), root, path, original, nil), errReadChanged) {
 				t.Fatalf("changement de cible non détecté : %v", err)
 			}
 		})

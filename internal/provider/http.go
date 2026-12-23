@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+
+	"github.com/necsus/maki/internal/agent"
 )
 
 type localAPI struct {
@@ -55,9 +57,19 @@ func (api localAPI) request(ctx context.Context, method, path string, payload an
 			}
 		}
 	}
+	generation := method == http.MethodPost && path == "/v1/responses"
+	if generation {
+		agent.InferenceDispatched(ctx)
+	}
 	response, err := api.client.Do(req)
 	if err != nil {
 		return nil, err
+	}
+	if generation && response.Request != nil {
+		destination := response.Request.URL
+		if destination.Scheme != req.URL.Scheme || destination.Host != req.URL.Host {
+			agent.InferenceRelayed(ctx)
+		}
 	}
 	if api.trace != nil {
 		api.trace("<<< HTTP %d %s\n", response.StatusCode, http.StatusText(response.StatusCode))

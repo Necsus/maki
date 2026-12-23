@@ -139,6 +139,7 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
 | `/model` | Changer de modèle dans le catalogue du fournisseur actif. |
 | `/context` | Inspecter l’instruction de Maki, les définitions d’outils proposées, les échanges du prochain envoi et les mesures du dernier tour réussi. |
+| `/cost` | [Consulter le coût estimé de la session](#lire-le-coût-estimé), sans envoi. Disponible en plein écran. |
 | `/tools` | Afficher ou [modifier la sélection d’outils](#choisir-les-outils-proposés) sans contacter le fournisseur. |
 | `/clear` | Vider le contexte et ses mesures, puis revenir à l’accueil en plein écran. |
 | `/compact` | Demander au modèle de remplacer les échanges en mémoire par un résumé, après confirmation. |
@@ -164,7 +165,7 @@ Une installation vérifie la signature du manifeste, l’archive et le démarrag
 
 ### Changer de modèle ou de fournisseur
 
-**Changer de fournisseur ou de modèle conserve tout le contexte**, y compris les résultats de `read`, les réponses et les résumés qui en dérivent. Les compteurs restent, mais l’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. Le prochain envoi transmettra le contexte au modèle actif, sans autre confirmation pour une question. Cela inclut les échanges d’une conversation locale si tu passes à OpenCode ou à un autre fournisseur distant. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas partager cet historique. Sans `read`, les anciens appels et résultats sont transmis en texte, sans exécuter d’outil.
+**Changer de fournisseur ou de modèle conserve tout le contexte**, y compris les résultats d’outils, les réponses et les résumés qui en dérivent. Les compteurs restent, mais l’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. Le prochain envoi transmettra le contexte au modèle actif, sans autre confirmation pour une question. Cela inclut les échanges d’une conversation locale si tu passes à OpenCode ou à un autre fournisseur distant. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas partager cet historique. Si aucun outil n’est proposé au nouveau modèle, les anciens appels et résultats sont transmis en texte, sans exécuter d’outil.
 
 Dans le catalogue, tape du texte pour filtrer les modèles sans nouvelle requête. Utilise les flèches et `Entrée` pour choisir, ou `Échap` pour annuler. **Valider un modèle affiché ne fait aucune requête** : le chargement du catalogue a lieu avant la validation, et Maki vérifie un nouveau modèle au premier envoi. Maki surligne le modèle actif s’il figure dans le catalogue de l’offre active. Un modèle présent dans une autre offre n’est pas présélectionné, même si son identifiant est identique. Pour actualiser la liste de `/model`, repasse par `/provider`. Choisir la ligne GitHub Copilot vérifie l’accès et charge le catalogue. Valider un modèle de ce catalogue, même le modèle actif, met fin à l’accord de compactage automatique.
 
@@ -189,7 +190,7 @@ En plein écran, saisis ta question entre les deux traits. Le fournisseur et le 
 | Molette, pavé tactile, `Page précédente` ou `Page suivante` | Faire défiler la conversation. |
 | `Ctrl+C` | Quitter Maki, même pendant une génération. |
 
-L’animation `◉ Cooking…` reste active pendant l’attente et la génération. La réponse apparaît progressivement. Remonte pour relire un passage sans que les nouveaux fragments déplacent le texte. Reviens en bas pour reprendre le suivi. En cas d’échec après le premier fragment, Maki signale que la réponse est partielle. À la sortie, le terminal précédent réapparaît sans que Maki y réimprime la conversation.
+Un dégradé orange parcourt le trait supérieur de la saisie en aller-retour pendant le tour, de l’attente à la fin de la réponse. Avec `NO_COLOR`, une courte encoche suit le même trajet sans couleur. `Échap` interrompt la génération et le trait redevient continu. La réponse apparaît progressivement. Remonte pour relire un passage sans que les nouveaux fragments déplacent le texte. Reviens en bas pour reprendre le suivi. En cas d’échec après le premier fragment, Maki signale que la réponse est partielle. À la sortie, le terminal précédent réapparaît sans que Maki y réimprime la conversation.
 
 Dans iTerm2, tu peux aussi associer `Maj+Espace` à `Send Hex Code` avec la valeur `0x0a` dans `Settings > Profiles > Keys > Key Mappings` ([documentation](https://iterm2.com/documentation-preferences-profiles-keys.html)). Ce raccourci envoie le même octet que `Ctrl+J` et s’applique à tout le profil. Si un espace ordinaire apparaît dans Herdr, utilise `Ctrl+J`.
 
@@ -204,11 +205,11 @@ Quand tu saisis une question au clavier, Maki envoie son instruction fixe dans `
 1. Ouvre `/context` pour voir ce qui sera envoyé. Saisis `/compact`, vérifie le destinataire, puis confirme avec `Ctrl+Y` en plein écran ou `oui` en mode texte. Annule avec `Échap` en plein écran ou `Entrée` sans texte en mode texte.
 2. Après un succès, rouvre `/context`. Le résumé apparaît comme un message de l’assistant, sans l’autorité d’une instruction. L’occupation est indisponible jusqu’à un tour mesuré avec le nouveau contexte. Les anciens échanges restent à l’écran, mais ne sont plus renvoyés. `/clear` retire aussi le résumé.
 
-La confirmation transmet l’historique actif entier au destinataire affiché, y compris les résultats de `read` et tout résumé dérivé. Le résumé peut omettre ou déformer des informations, et le gain de place n’est pas garanti. Sans nouvel échange, Maki n’envoie rien. En cas d’échec, d’appel d’outil ou d’interruption (`Échap` en plein écran, `Ctrl+C` en mode texte pendant l’inférence), Maki garde le contexte et les mesures précédents sans relancer.
+La confirmation transmet l’historique actif entier au destinataire affiché, y compris les résultats d’outils et tout résumé dérivé. Le résumé peut omettre ou déformer des informations, et le gain de place n’est pas garanti. Sans nouvel échange, Maki n’envoie rien. En cas d’échec, d’appel d’outil ou d’interruption (`Échap` en plein écran, `Ctrl+C` en mode texte pendant l’inférence), Maki garde le contexte et les mesures précédents sans relancer.
 
 ### Activer le compactage automatique
 
-Au démarrage, le compactage automatique est désactivé. Tape `/autocompact`, vérifie le fournisseur et le modèle affichés, puis confirme avec `Ctrl+Y` en plein écran ou `oui` en mode texte. Cet accord autorise au plus un renvoi de l’historique actif entier par tour, y compris les résultats de `read` présents dans le contexte. Il n’est pas mémorisé et prend fin quand tu retapes `/autocompact`, que tu fermes Maki ou que tu sélectionnes un autre destinataire. Une nouvelle connexion au même fournisseur et modèle demande aussi un nouvel accord. `/clear` laisse l’accord en place et `/compact` demande toujours sa propre confirmation.
+Au démarrage, le compactage automatique est désactivé. Tape `/autocompact`, vérifie le fournisseur et le modèle affichés, puis confirme avec `Ctrl+Y` en plein écran ou `oui` en mode texte. Cet accord autorise au plus un renvoi de l’historique actif entier par tour, y compris les résultats d’outils présents dans le contexte. Il n’est pas mémorisé et prend fin quand tu retapes `/autocompact`, que tu fermes Maki ou que tu sélectionnes un autre destinataire. Une nouvelle connexion au même fournisseur et modèle demande aussi un nouvel accord. `/clear` laisse l’accord en place et `/compact` demande toujours sa propre confirmation.
 
 Après une réponse finale réussie, Maki tente le compactage si l’occupation estimée atteint **75 %** de la fenêtre avant arrondi, cache inclus, et qu’il reste au moins **1 024 tokens estimés** pour la consigne et le résumé. En dessous du seuil, il ne fait rien. Si l’occupation ou la fenêtre est inconnue, ou si la marge manque, il indique la raison et n’envoie rien. La marge n’est pas une limite de génération et ne garantit pas que la requête tiendra.
 
@@ -216,11 +217,11 @@ Maki annonce le compactage après la réponse et ne tente pas de compacter le r�
 
 ### Choisir les outils proposés
 
-`-tools` fixe l’état initial : sans l’option, tous les outils natifs sont activés (`read` actuellement). `-tools read` active seulement `read` au démarrage ; pour plusieurs outils, sépare leurs noms par des virgules. `-tools=` les désactive tous au démarrage. Un nom inconnu arrête le lancement avant tout contact fournisseur.
+`-tools` fixe l’état initial : sans l’option, tous les outils natifs sont activés (`read` et `ls`). `-tools ls` active seulement `ls` au démarrage ; pour plusieurs outils, sépare leurs noms par des virgules. `-tools=` les désactive tous au démarrage. Un nom inconnu arrête le lancement avant tout contact fournisseur.
 
 Tape `/tools` pour voir les états. `/tools disable read` désactive `read` pour le prochain envoi et `/tools enable read` l’active, même après un lancement avec `-tools=`. Les choix survivent à `/clear` et au changement de fournisseur ou de modèle, mais pas à une relance. La commande fonctionne aussi en mode texte interactif et avec `-debug`, où les outils restent indisponibles.
 
-`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Avec `read` actif, la lecture et l’envoi de l’extrait au modèle sont automatiques.
+`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Lorsque `read` ou `ls` est proposé, Maki exécute les appels valides et transmet le résultat au modèle sans confirmation.
 
 Pour ajouter un outil natif depuis les sources, suis la [procédure de développement](DEVELOPPEMENT.md#ajouter-un-outil-natif).
 
@@ -238,13 +239,23 @@ Pour ajouter un outil natif depuis les sources, suis la [procédure de développ
 
 Le modèle choisit s’il appelle l’outil. Pour garder l’inférence sur ta machine avec Ollama, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
 
-1. Lance Maki dans un dossier d’essai ne contenant que des données fictives, dont `docs/fictif.txt` avec trois lignes distinctes. Demande « Utilise read pour lire docs/fictif.txt ». Seul `path` est obligatoire. Sans autre argument, Maki lit jusqu’à 200 lignes à partir de la première.
-2. Demande ensuite « Lis uniquement la deuxième ligne de docs/fictif.txt avec read ». Si le modèle appelle l’outil avec cette plage, le fil affiche `Outil · read(line_count=1, path="docs/fictif.txt", start_line=2) · exécuté`. Le statut décrit l’exécution locale, même si la relance échoue. La trace ne recopie pas l’extrait ; la réponse du modèle peut le citer.
+1. Lance Maki dans un dossier d’essai ne contenant que des données fictives, dont `docs/fictif.txt` avec trois lignes distinctes. Demande « Utilise read pour lire docs/fictif.txt en indiquant seulement le chemin ». Si le modèle n’envoie que `path`, le fil affiche `✓ read  docs/fictif.txt · départ 1 · limite 200 lignes` avant la réponse.
+2. Demande ensuite « Lis uniquement la deuxième ligne de docs/fictif.txt avec read ». Si le modèle demande cette plage, le fil affiche `✓ read  docs/fictif.txt · départ 2 · limite 1 ligne`. La plage indique la demande effective, pas le nombre de lignes lues. La trace ne recopie pas l’extrait ; la réponse du modèle peut le citer.
 3. Après la réponse finale, ouvre `/context` pour voir l’appel original, le résultat et les mesures des deux inférences. Au changement de fournisseur, le contexte suit le prochain envoi, extraits et résumés compris.
+
+Le symbole et le nom de l’outil indiquent le statut local : `✓ read` en vert après un succès, `× read` en rouge si la lecture échoue, `– read` en gris si la demande n’est pas exécutée. Avec `NO_COLOR`, les symboles restent visibles sans couleur. Le motif d’un problème figure sous la trace. Une demande non exécutée montre les arguments reçus sans ajouter de valeurs par défaut. Un succès local reste affiché même si la relance échoue ou est interrompue.
 
 Maki accepte les fichiers ordinaires UTF-8 `.txt` ou `.md` par chemin relatif. Les noms peuvent contenir des lettres ASCII, des chiffres, des espaces ou `._-`. Maki refuse les composants cachés, `..`, les liens symboliques, les fichiers à plusieurs liens physiques et les changements de périphérique. Le filtrage des noms sensibles ne détecte pas les secrets dans le texte. Une lecture est limitée à 200 lignes, 32 Kio de résultat et 1 Mio parcouru. Une troncature par ces limites est signalée. Si la première ligne demandée n’est pas atteinte, Maki n’envoie pas d’extrait.
 
+Maki refuse aussi les chemins ignorés par les `.gitignore` entre le dossier de lancement et le dossier du fichier, même si Git les suit. Il évalue les motifs avec la casse exacte des noms, sans consulter la configuration de Git, son index, `.git/info/exclude` ni les exclusions globales. Il lit au plus 64 Kio par fichier de règles et 256 Kio au total par appel. Si les règles ou le nom exact de la cible ne peuvent pas être vérifiés dans les limites du contrôle, Maki refuse la lecture. Ni les règles ni un extrait refusé ne sont envoyés.
+
 Maki n’autorise qu’une lecture et une relance par question. Un refus, une erreur, une interruption ou une seconde demande d’outil laisse le contexte précédent intact. Interrompre la relance ou taper `/clear` n’annule pas un envoi déjà effectué.
+
+### Observer une liste de répertoire
+
+**Avec `ls` actif, Maki transmet la liste sans confirmation, même à un modèle distant.** Pour empêcher de nouvelles listes, tape `/tools disable ls` avant ta question. Pour essayer uniquement `ls`, lance Maki avec `-tools ls` dans un dossier de données fictives et demande « Utilise `ls` sur `.` ». Le chemin est relatif au dossier de lancement.
+
+La liste contient uniquement les noms et types d’entrées immédiates, y compris les noms masqués et ignorés par Git. Les liens sont signalés sans être suivis. Aucun fichier n’est ouvert et aucun sous-répertoire n’est parcouru. Voir un nom dans la liste ne donne pas le droit de lire le fichier : `read` continue de refuser les chemins cachés ou exclus par `.gitignore`. Maki examine au plus 501 entrées et renvoie au plus 500 noms triés dans 50 Kio de résultat. Au-delà d’un plafond, il signale la troncature ; un répertoire vide est signalé séparément. Après un tour réussi, `/context` montre le résultat réutilisé sans nouvel accès au disque. `/clear` le retire des prochains envois.
 
 ### Lire les compteurs
 
@@ -264,6 +275,18 @@ Maki ne cumule ni les inférences ni les tours pour l’occupation et ne soustra
 Après chaque réponse interactive réussie, Maki lit la fenêtre du modèle chargé dans [`GET /api/ps`](https://docs.ollama.com/api/ps) pour Ollama (`context_length`) ou [`GET /v1/models`](https://github.com/jundot/omlx/blob/main/omlx/server.py) pour oMLX (`max_model_len`). Cette lecture ne relance pas le modèle. Si elle échoue ou dépasse 500 ms, la réponse reste acquise. Pour [OpenAI avec ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), Maki laisse la fenêtre inconnue sans appel supplémentaire. Pour OpenCode, Maki utilise `limit.context` du modèle vérifié et les compteurs standard de Responses, sans utiliser les compteurs de facturation OpenCode.
 
 Maki ne sauvegarde pas la conversation sur disque. Le compactage doit pouvoir envoyer le contexte entier au modèle : si la requête est déjà trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
+
+### Lire le coût estimé
+
+En plein écran, `≈$0.05` en haut à gauche estime en dollars le total depuis le lancement de Maki. Le montant s’actualise entre les inférences, y compris avant une relance après outil. Seul le bandeau arrondit au centime supérieur : un cumul de `$0.043` s’affiche `≈$0.05`. Si le montant ne tient pas à côté du modèle, il est masqué et `/cost` reste disponible avec le détail précis.
+
+`Local` indique une session constituée uniquement d’inférences locales confirmées. `—` signifie qu’il n’y a pas encore d’estimation. Dans `/cost` uniquement, `*` signale un sous-total partiel, un équivalent API pour un abonnement, ou les deux. La vue indique lesquelles de ces raisons s’appliquent, sans contacter de service ni afficher la conversation. Utilise `Échap` pour revenir et `Page précédente` ou `Page suivante` pour faire défiler le détail.
+
+Le relevé ventile les inférences par fournisseur et modèle : entrée hors cache, lecture et écriture du cache et sortie. L’économie compare la même entrée sans cache aux montants ventilés, surcoût d’écriture compris. Si une mesure ou un tarif manque, ou si une condition tarifaire ne peut pas être résolue, Maki ne chiffre que les catégories connues. Une requête interrompue peut donc compter alors qu’elle ne figure pas dans `/context`.
+
+Le cumul comprend les relances après outil et les compactages. L’exécution locale d’un outil ne compte pas comme inférence. Un compactage manuel constitue son propre tour ; un compactage automatique est rattaché au tour qui le déclenche. `/clear` et les changements de modèle ou de fournisseur conservent le cumul. Rien n’est écrit sur disque et un nouveau lancement repart de zéro.
+
+OpenCode à l’usage fournit ses tarifs dans le catalogue déjà consulté par Maki. Pour les abonnements, Maki utilise un équivalent API identifiable dans un [instantané embarqué de models.dev](DEVELOPPEMENT.md#actualiser-les-tarifs-de-référence), sans le télécharger à l’exécution. Ce tarif standard peut être périmé et ne dit rien du débit réel ni des quotas du forfait. Pour la facture ou l’imputation d’une requête, consulte le fournisseur.
 
 ### Comparer le préfixe lors d’une lecture
 

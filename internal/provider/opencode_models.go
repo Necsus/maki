@@ -9,8 +9,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/pricing"
 )
 
 var openCodeModelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]*$`)
@@ -28,6 +30,7 @@ type openCodeModel struct {
 	} `json:"modalities"`
 	Limit        json.RawMessage `json:"limit"`
 	Capabilities json.RawMessage `json:"capabilities"`
+	Cost         json.RawMessage `json:"cost"`
 }
 
 func (m openCodeModel) textChat() bool {
@@ -35,23 +38,22 @@ func (m openCodeModel) textChat() bool {
 }
 
 func (p openCode) decodeModel(raw json.RawMessage) (openCodeModel, bool) {
+	var entry openCodeModel
+	if err := json.Unmarshal(raw, &entry); err != nil {
+		return entry, false
+	}
 	if p.goPlan {
-		var entry openCodeModel
-		err := json.Unmarshal(raw, &entry)
-		return entry, err == nil
+		return entry, true
 	}
-	var entry struct {
-		openCodeModel
-		Cost struct {
-			Text struct {
-				Input  openCodePrice `json:"input"`
-				Output openCodePrice `json:"output"`
-			} `json:"text"`
-		} `json:"cost"`
+	var cost struct {
+		Text struct {
+			Input  openCodePrice `json:"input"`
+			Output openCodePrice `json:"output"`
+		} `json:"text"`
 	}
-	err := json.Unmarshal(raw, &entry)
-	in, out := entry.Cost.Text.Input.Price, entry.Cost.Text.Output.Price
-	return entry.openCodeModel, err == nil && in != nil && out != nil && *in >= 0 && *out >= 0 && (*in > 0 || *out > 0)
+	err := json.Unmarshal(entry.Cost, &cost)
+	in, out := cost.Text.Input.Price, cost.Text.Output.Price
+	return entry, err == nil && in != nil && out != nil && *in >= 0 && *out >= 0 && (*in > 0 || *out > 0)
 }
 
 func (m openCodeModel) window() int {
@@ -100,6 +102,7 @@ func (p openCode) models(ctx context.Context) (map[string]agent.ModelCapabilitie
 	if err := json.Unmarshal(data, &catalog); err != nil || catalog.Data == nil {
 		return nil, fmt.Errorf("%s : catalogue invalide", p.label())
 	}
+	date := time.Now().UTC().Format(time.DateOnly)
 	models := make(map[string]agent.ModelCapabilities)
 	ambiguous := make(map[string]bool)
 	for _, raw := range catalog.Data {
@@ -112,7 +115,11 @@ func (p openCode) models(ctx context.Context) (map[string]agent.ModelCapabilitie
 			ambiguous[entry.ID] = true // Entrée ambiguë, même si une autre du même ID est valide.
 			continue
 		}
-		models[entry.ID] = entry.capabilities()
+		caps := entry.capabilities()
+		if !p.goPlan {
+			caps.Tariff = pricing.Decode(entry.Cost, openCodeOrigin+"/inference"+openCodeModels, date, "", false)
+		}
+		models[entry.ID] = caps
 	}
 	if len(models) == 0 {
 		if p.goPlan {

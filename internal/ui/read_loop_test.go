@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider/responses"
@@ -42,7 +44,7 @@ func newReadLoopWithModel(t *testing.T, show string, streams ...string) (*tui, *
 		t.Fatal(err)
 	}
 	tr := &localTransport{show: show, streams: streams}
-	return newTUI(t.Context(), readAgent(t, "ollama", tr), SessionInfo{Provider: "ollama", Model: "test", Tools: selectNativeTools(t)}, false), tr
+	return newTUI(t.Context(), readAgent(t, "ollama", tr), SessionInfo{Provider: "ollama", Model: "test", Tools: selectReadTool(t)}, false), tr
 }
 
 func TestReadWithoutRange(t *testing.T) {
@@ -58,10 +60,106 @@ func TestReadWithoutRange(t *testing.T) {
 			if input[1].Arguments != args || input[2].Output == nil || !strings.HasSuffix(*input[2].Output, "AVANT\nextrait autorisé\nAPRÈS\n") {
 				t.Fatalf("appel ou extrait incorrect : %+v", input)
 			}
-			if trace := m.current().beforeTool; !strings.Contains(trace, `read(line_count=200, path="docs/fictif.txt", start_line=1) · exécuté`) || strings.Contains(trace, "extrait autorisé") {
+			if trace := transcript(m); !strings.Contains(trace, `✓ read  docs/fictif.txt · départ 1 · limite 200 lignes`) || strings.Contains(trace, "extrait autorisé") {
 				t.Fatalf("trace locale : %q", trace)
 			}
 		})
+	}
+}
+
+func TestReadTraceColors(t *testing.T) {
+	defer lipgloss.SetColorProfile(lipgloss.ColorProfile())
+	lipgloss.SetColorProfile(0) // termenv.TrueColor
+	const args = `{"path":"docs/fictif.txt"}`
+	const second = `data: {"type":"response.output_item.done","item":{"id":"fc_2","type":"function_call","call_id":"call_2","name":"read","arguments":"{\"path\":\"docs/autre.txt\"}"}}` + "\n\n"
+	for _, tc := range []struct {
+		name, stream, retry, sgr string
+		labels, details          []string
+	}{
+		{"succès", toolCallStream("read", args), answeredRead, "105;181;120",
+			[]string{"✓ read"}, []string{"  docs/fictif.txt · départ 1 · limite 200 lignes"}},
+		{"échec local", toolCallStream("read", `{"path":"../fictif.txt"}`), "", "224;90;90",
+			[]string{"× read", ""}, []string{"  ../fictif.txt · départ 1 · limite 200 lignes", "  └─ lecture refusée : chemin ou plage hors périmètre"}},
+		{"demandes multiples", second + toolCallStream("read", args), "", "144;144;144",
+			[]string{"– read", "– read", ""}, []string{`  {"path":"docs/autre.txt"}`, `  ` + args, "  └─ Demandes multiples"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("NO_COLOR", "")
+			if err := os.Unsetenv("NO_COLOR"); err != nil {
+				t.Fatal(err)
+			}
+			var colored string
+			for _, noColor := range []bool{false, true} {
+				if noColor {
+					t.Setenv("NO_COLOR", "")
+				}
+				m, tr := newReadLoop(t, tc.stream, tc.retry)
+				m.styles = newPalette(colorsEnabled(true))
+				finishModelTurn(t, m, "Lis le fichier.")
+				got := m.response(m.current())
+				lines := strings.Split(strings.Trim(got, "\n"), "\n")
+				if len(lines) < len(tc.labels) {
+					t.Fatalf("trace incomplète : %q", got)
+				}
+				for i, label := range tc.labels {
+					if !noColor && label != "" {
+						label = "\x1b[38;2;" + tc.sgr + "m" + label + "\x1b[0m"
+					}
+					if want := "  " + label + tc.details[i]; lines[i] != want {
+						t.Fatalf("ligne %d : %q, attendu %q", i, lines[i], want)
+					}
+				}
+				if noColor && got != ansi.Strip(colored) {
+					t.Fatalf("NO_COLOR a changé le contenu : %q", got)
+				}
+				colored = got
+				wire, err := json.Marshal(tr.requests)
+				if err != nil || strings.ContainsAny(string(wire), "✓×└") || strings.Contains(string(wire), "départ") || strings.Contains(got, "extrait autorisé") {
+					t.Fatalf("mélange des rendus : %q, %s (%v)", got, wire, err)
+				}
+			}
+		})
+	}
+}
+
+func TestReadTraceSurvivesInterrupt(t *testing.T) {
+	m, _ := newReadLoop(t, readOneLine(), answeredRead)
+	submitModelTest(m, "Lis la ligne 2.")
+	turn := m.turn
+	if msg := nextTranscriptFragment(m); msg.tool == nil {
+		t.Fatalf("statut local attendu avant la relance : %+v", msg)
+	} else {
+		key(m, tea.KeyEsc)
+		m.Update(msg)
+	}
+	for m.turn != nil {
+		m.Update(turn.next())
+	}
+	if text := transcript(m); !strings.Contains(text, "✓ read") || strings.Contains(text, "× read") || !strings.Contains(text, "Génération interrompue.") {
+		t.Fatalf("trace après interruption : %q", text)
+	}
+}
+
+func TestReadIgnoredWithoutSendingResult(t *testing.T) {
+	m, tr := newReadLoop(t, plainStream, readOneLine())
+	if err := os.WriteFile("docs/.gitignore", []byte("/fictif.txt\n# marqueur de règle\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	finishModelTurn(t, m, "Bonjour ?")
+	before := m.conversation
+	finishModelTurn(t, m, "Lis la ligne 2.")
+	if len(tr.requests) != 2 || m.conversation != before {
+		t.Fatalf("le refus a relancé le fournisseur ou modifié le contexte : %d requêtes", len(tr.requests))
+	}
+	wire, err := json.Marshal(tr.requests[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(wire), "extrait autorisé") || strings.Contains(string(wire), "marqueur de règle") {
+		t.Fatal("le contenu du fichier ou des règles a été transmis")
+	}
+	if text := transcript(m); !strings.Contains(text, "chemin ignoré par .gitignore") || strings.Contains(text, "marqueur de règle") {
+		t.Fatalf("refus local absent ou fuite : %s", text)
 	}
 }
 
@@ -75,19 +173,22 @@ func TestReadLoopSuccess(t *testing.T) {
 	finishModelTurn(t, m, "Bonjour ?")
 	previous := m.conversation
 	submitModelTest(m, "Lis la ligne 2.")
-	m.Update(m.turn.next())
-	if m.conversation != previous || !strings.Contains(m.current().beforeTool, `read(line_count=1, path="docs/fictif.txt", start_line=2) · exécuté`) || m.current().answer.Len() != 0 {
+	m.Update(nextTranscriptFragment(m))
+	if m.conversation != previous || !strings.Contains(transcript(m), `✓ read  docs/fictif.txt · départ 2 · limite 1 ligne`) || m.current().answer.Len() != 0 {
 		t.Fatalf("trace attendue avant la réponse finale : %s", transcript(m))
 	}
 	for m.turn != nil {
 		m.Update(m.turn.next())
 	}
 	m.resize(120, 24)
-	if text := transcript(m); !strings.Contains(text, "Outil · read(") || strings.Contains(text, "extrait autorisé") || strings.Index(text, "Outil · read(") > strings.Index(text, "La réponse finale.") {
+	if text := transcript(m); !strings.Contains(text, "✓ read") || strings.Contains(text, "extrait autorisé") || strings.Index(text, "✓ read") > strings.Index(text, "La réponse finale.") {
 		t.Fatalf("ordre ou confidentialité de la trace : %s", text)
 	}
 	if len(tr.requests) != 3 || !slices.Equal(tr.lookups, []int{1, 3}) {
 		t.Fatalf("inférences : %d, mesures de fenêtre après %v", len(tr.requests), tr.lookups)
+	}
+	if m.cost.session.inferences != 3 || m.cost.last.inferences != 2 || m.cost.session.label(true) != "Local" {
+		t.Fatal(m.cost.detail())
 	}
 	first, next := tr.requests[1], tr.requests[2]
 	wire, err := json.MarshalIndent(tr.requests[1:3], "", "  ")
@@ -208,7 +309,7 @@ func TestCopilotSwitchKeepsReadAndDerivedSummary(t *testing.T) {
 				len(local.requests) != sends || len(remote.checked)+len(remote.requests) != 0 {
 				t.Fatal("sélection a modifié l’historique ou effectué une requête")
 			}
-			if strings.Contains(m.history, "Contexte conservé, données de lecture comprises") != (mode != "/clear") {
+			if strings.Contains(m.history, "Contexte conservé, résultats d’outils compris") != (mode != "/clear") {
 				t.Fatal(m.history)
 			}
 			const question = "Première question à Copilot"
@@ -310,12 +411,12 @@ func TestCancelAfterReadBeforeRetry(t *testing.T) {
 	m, tr := newReadLoop(t, readOneLine(), answeredRead)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	next, err := m.agent.AskWithTools(ctx, m.conversation, "Lis la ligne 2.", io.Discard, m.session.Tools, func(event agent.ToolExecution) {
-		if !event.Succeeded || event.Name != "read" {
+	next, err := m.agent.AskWithTools(ctx, m.conversation, "Lis la ligne 2.", io.Discard, m.session.Tools, agent.ToolHooks{Observe: func(event agent.ToolExecution) {
+		if event.Err != nil || event.Name != "read" {
 			t.Fatalf("exécution : %+v", event)
 		}
 		cancel()
-	})
+	}})
 	if !errors.Is(err, context.Canceled) || next != nil || len(tr.requests) != 1 || len(m.conversation.Messages) != 0 {
 		t.Fatalf("relance ou mémorisation malgré l’annulation : %+v, %v", tr.requests, err)
 	}
@@ -342,18 +443,24 @@ func TestReadLoopStopsWithoutSaving(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			m.resize(120, 24)
 			finishModelTurn(t, m, "Lis la ligne 2.")
-			wantRequests, status := 2, "échec"
+			wantRequests, status := 2, "× read"
 			if tc.response != "" {
-				wantRequests, status = 3, "exécuté"
+				wantRequests, status = 3, "✓ read"
 			}
-			if !strings.Contains(m.current().beforeTool, " · "+status) {
-				t.Fatalf("trace d’exécution : %q", m.current().beforeTool)
+			text := transcript(m)
+			if !strings.Contains(text, status) || strings.Contains(text, "extrait autorisé") ||
+				!strings.Contains(text, tc.notice) || strings.Index(text, status) >= strings.Index(text, tc.notice) {
+				t.Fatalf("trace d’exécution : %q", text)
+			}
+			if tc.name == "second appel" && (!strings.Contains(text, `– read  {"path":"docs/fictif.txt","start_line":2,"line_count":1}`) ||
+				strings.Index(text, "– read") <= strings.Index(text, status)) {
+				t.Fatalf("demande de relance ignorée : %q", text)
 			}
 			if len(tr.requests) != wantRequests || !slices.Equal(tr.lookups, []int{1}) || m.conversation != previous ||
-				contextCommand(m.conversation, "/context", m.session.Tools.Definitions(m.agent)) != inspection ||
-				!strings.Contains(m.current().notice, tc.notice) || strings.Contains(m.current().notice, "extrait autorisé") {
-				t.Fatalf("inférences : %d, mesures : %v, avis : %q", len(tr.requests), tr.lookups, m.current().notice)
+				contextCommand(m.conversation, "/context", m.session.Tools.Definitions(m.agent)) != inspection {
+				t.Fatalf("inférences : %d, mesures : %v, trace : %q", len(tr.requests), tr.lookups, text)
 			}
 			if tc.response == "" {
 				wire, err := json.Marshal(tr.requests)

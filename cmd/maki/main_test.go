@@ -51,20 +51,22 @@ func TestParseOptions(t *testing.T) {
 
 func TestParseToolOptions(t *testing.T) {
 	for _, tc := range []struct {
-		args     []string
-		disabled bool
+		args                     []string
+		readDisabled, lsDisabled bool
 	}{
-		{nil, false},
-		{[]string{"-tools=read"}, false},
-		{[]string{"-tools", "read,read"}, false},
-		{[]string{"-tools="}, true},
+		{nil, false, false},
+		{[]string{"-tools=read"}, false, true},
+		{[]string{"-tools", "read,read"}, false, true},
+		{[]string{"-tools=ls"}, true, false},
+		{[]string{"-tools="}, true, true},
 	} {
 		opt, err := parseOptions(tc.args)
 		if err != nil {
 			t.Fatalf("%q : %v", tc.args, err)
 		}
 		status := opt.session.Tools.Status(nil, "")
-		if len(status) != 1 || strings.HasPrefix(status[0], "read : désactivé") != tc.disabled {
+		if len(status) != 2 || strings.HasPrefix(status[0], "read : désactivé") != tc.readDisabled ||
+			strings.HasPrefix(status[1], "ls : désactivé") != tc.lsDisabled {
 			t.Fatalf("%q : état initial inattendu : %v", tc.args, status)
 		}
 	}

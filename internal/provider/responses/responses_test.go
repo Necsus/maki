@@ -71,6 +71,16 @@ func TestOptionalUsage(t *testing.T) {
 	}
 }
 
+func TestUsageSurvivesFailedResponse(t *testing.T) {
+	stream := `data: {"type":"response.in_progress","response":{"usage":{"input_tokens":20,"input_tokens_details":{"cached_tokens":5,"cache_write_tokens":6}}}}` + "\n\n" +
+		`data: {"type":"response.incomplete","response":{"usage":{"output_tokens":2}}}` + "\n\n"
+	u, err := ReadStream(t.Context(), strings.NewReader(stream), io.Discard, nil)
+	if err == nil || u.Input == nil || *u.Input != 20 || u.Cached == nil || *u.Cached != 5 ||
+		u.CacheWrite == nil || *u.CacheWrite != 6 || u.Output == nil || *u.Output != 2 {
+		t.Fatalf("mesures partielles perdues : %+v (%v)", u, err)
+	}
+}
+
 func TestStreamLimits(t *testing.T) {
 	t.Run("réponse cumulée", func(t *testing.T) {
 		full := delta(strings.Repeat("a", maxAnswer))

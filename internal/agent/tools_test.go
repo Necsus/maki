@@ -34,7 +34,7 @@ func TestToolCatalogRejectsAmbiguousDefinitions(t *testing.T) {
 }
 
 func TestToolSelectionKeepsCompiledContractAndSnapshot(t *testing.T) {
-	tools := NativeTools()
+	tools := []Tool{readDefinition()}
 	tools[0].Unavailable = ""
 	s, err := SelectTools(tools, nil)
 	if err != nil {
