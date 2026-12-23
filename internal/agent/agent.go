@@ -56,6 +56,7 @@ type ToolUsage struct {
 	Name  string // Premier outil ; utilisé pour une demande individuelle.
 	Calls int
 	Usage
+	mutation bool
 }
 
 func countToolResults(usages []ToolUsage) int {
@@ -71,7 +72,8 @@ type Estimate struct {
 	Occupied, Window *int
 }
 
-// Conversation ne contient que les tours terminés, dans l’ordre d’envoi.
+// Conversation conserve les tours terminés et les statuts des écritures traitées,
+// même si leur réponse finale a échoué.
 type Conversation struct {
 	Messages         []Message
 	Usage            Usage // Dernière inférence du dernier tour réussi.
@@ -172,6 +174,7 @@ func (a *Agent) Ask(ctx context.Context, current *Conversation, question string,
 }
 
 // AskWithTools sépare les interactions locales du texte produit par le modèle.
+// Une écriture traitée peut rendre un contexte à conserver en plus d’une erreur de relance.
 func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, question string, out io.Writer, selection *ToolSelection, hooks ToolHooks) (*Conversation, error) {
 	if err := a.prepare(ctx); err != nil {
 		return nil, err
@@ -189,10 +192,10 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
 	usage, beforeTools, err := a.generateTurn(ctx, &prompt, offered, selection.all(), hooks, out, &answer)
 	if err != nil {
-		return nil, err
+		return current.afterUnansweredMutation(prompt, beforeTools), err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, (ToolTransfer{Confirmed: countToolResults(beforeTools)}).wrap(err)
+		return current.afterUnansweredMutation(prompt, beforeTools), (ToolTransfer{Confirmed: countToolResults(beforeTools)}).wrap(err)
 	}
 	if current == nil {
 		return nil, nil
@@ -210,7 +213,7 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		cancel()
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, (ToolTransfer{Confirmed: countToolResults(beforeTools)}).wrap(err)
+		return current.afterUnansweredMutation(prompt, beforeTools), (ToolTransfer{Confirmed: countToolResults(beforeTools)}).wrap(err)
 	}
 	return &Conversation{
 		Messages:         append(prompt.Messages, Message{Role: "assistant", Content: answer.String()}),
@@ -221,6 +224,16 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		hasSummary:       current.hasSummary,
 		sessionID:        prompt.SessionID,
 	}, nil
+}
+
+func (c *Conversation) afterUnansweredMutation(prompt Prompt, beforeTools []ToolUsage) *Conversation {
+	if c == nil || len(beforeTools) == 0 || !beforeTools[len(beforeTools)-1].mutation {
+		return nil
+	}
+	return &Conversation{
+		Messages: prompt.Messages, UsageBeforeTools: beforeTools,
+		hasToolData: true, hasSummary: c.hasSummary, sessionID: prompt.SessionID,
+	}
 }
 
 func historyPrompt(current *Conversation, tools []ToolDefinition) Prompt {

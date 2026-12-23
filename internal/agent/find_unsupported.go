@@ -4,6 +4,6 @@ package agent
 
 import "context"
 
-func findFiles(context.Context, struct{}, string, string) (string, error) {
+func findFiles(context.Context, readRoot, string, string) (string, error) {
 	return "", errFindDenied
 }

@@ -99,12 +99,39 @@ type ToolExecution struct {
 	ReceivedArguments string
 	Err               error
 	Refused           bool
+	ApprovalReused    bool
+	Mutation          *MutationResult // Aperçu local : jamais copié dans un ToolExchange.
 }
+
+// ToolScope identifie l’exception et les arguments exacts autorisés.
+type ToolScope struct {
+	Tool, Path, Pattern string
+	Operation           string
+	OldText, NewText    string
+	Start, Count        int
+	Outside             bool
+}
+
+type ToolConsent struct {
+	Warning string
+	Scope   ToolScope // Zéro si l’accord ne peut valoir que pour l’appel.
+}
+
+type ToolRun func(context.Context, map[string]any, ToolAuthorize) (string, error)
+type ToolAuthorize func(ToolConsent) error
+
+type ToolDecision uint8
+
+const (
+	ToolRefused ToolDecision = iota
+	ToolApproved
+	ToolApprovalReused
+)
 
 // Sans Approve, un outil soumis à confirmation ne peut pas s’exécuter.
 type ToolHooks struct {
 	Observe func(ToolExecution)
-	Approve func(warning string) bool
+	Approve func(ToolConsent) ToolDecision
 }
 
 func checkCall(call ToolCall, offered, known []catalogTool) (Tool, map[string]any, string) {
@@ -135,6 +162,7 @@ func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known
 	var beforeTools []ToolUsage
 	var transfer ToolTransfer
 	var pending int
+	var finalOnly bool
 	for ctx.Err() == nil {
 		usage, attempted, err := a.chat(ctx, prompt.forTransport(), out)
 		var requests *ToolRequests
@@ -150,6 +178,14 @@ func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known
 		if err == nil {
 			return usage, beforeTools, nil
 		}
+		if finalOnly {
+			if requested {
+				// Conserver les définitions pour les protocoles qui les exigent avec
+				// un historique natif, mais n’autoriser aucun appel à la relance.
+				_, err = planToolBatch(prompt.Messages, requests, nil, known)
+			}
+			return Usage{}, beforeTools, transfer.wrap(err)
+		}
 		if !requested {
 			return Usage{}, nil, transfer.wrap(err)
 		}
@@ -164,12 +200,13 @@ func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known
 		}
 		prompt.Messages = append(prompt.Messages, Message{Batch: &ToolBatch{Exchanges: exchanges}})
 		pending = len(exchanges)
+		finalOnly = plan[0].tool.mutate != nil
 		// Seule la réponse sans appel rejoint le contexte comme texte assistant.
 		answer.Reset()
-		beforeTools = append(beforeTools, ToolUsage{Name: requests.Calls[0].Name, Calls: pending, Usage: usage})
+		beforeTools = append(beforeTools, ToolUsage{Name: requests.Calls[0].Name, Calls: pending, Usage: usage, mutation: finalOnly})
 	}
 	transfer.Unsent = pending
-	return Usage{}, nil, transfer.wrap(ctx.Err())
+	return Usage{}, beforeTools, transfer.wrap(ctx.Err())
 }
 
 type plannedTool struct {
@@ -191,7 +228,7 @@ func planToolBatch(history []Message, requests *ToolRequests, offered, known []c
 			switch {
 			case seen[call.CallID] || hasToolCall(history, call.CallID):
 				problem = "identifiant d’appel déjà utilisé"
-			case n > 1 && tool.preflight == nil:
+			case n > 1 && (tool.mutate != nil || tool.preflight == nil):
 				problem = "outil non autorisé dans un lot"
 			case n > 1:
 				if err := tool.preflight(args); err != nil {
@@ -243,20 +280,37 @@ func runTool(ctx context.Context, tool Tool, args map[string]any, received strin
 			hooks.Observe(event)
 		}()
 	}
-	if tool.Consent != nil {
-		warning, err := tool.Consent(args)
-		if err != nil {
-			return "", err
-		}
-		approved := hooks.Approve != nil && hooks.Approve(warning)
+	authorize := func(consent ToolConsent) error {
 		if err := ctx.Err(); err != nil {
 			event.Refused = true
-			return "", err
+			return err
 		}
-		if !approved {
+		decision := ToolRefused
+		if hooks.Approve != nil {
+			decision = hooks.Approve(consent)
+		}
+		if err := ctx.Err(); err != nil {
 			event.Refused = true
-			return "", errors.New("Accord refusé : aucun accès ni résultat transmis.")
+			return err
 		}
+		reused := decision == ToolApprovalReused && consent.Scope.Tool != ""
+		if decision != ToolApproved && !reused {
+			event.Refused = true
+			return errors.New("Accord refusé : aucun accès à la cible ni résultat transmis pour cet appel.")
+		}
+		event.ApprovalReused = event.ApprovalReused || reused
+		return nil
 	}
-	return tool.Run(ctx, args)
+	if tool.mutate == nil {
+		return tool.Run(ctx, args, authorize)
+	}
+	result, err := tool.mutate(ctx, args, authorize)
+	if err != nil {
+		return "", err
+	}
+	event.Mutation = &result
+	if result.status == "" {
+		return mutationUnchanged, nil
+	}
+	return result.status, nil
 }

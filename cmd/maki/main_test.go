@@ -51,26 +51,30 @@ func TestParseOptions(t *testing.T) {
 
 func TestParseToolOptions(t *testing.T) {
 	for _, tc := range []struct {
-		args                                                 []string
-		readDisabled, lsDisabled, findDisabled, grepDisabled bool
+		args                                                                              []string
+		readDisabled, lsDisabled, findDisabled, grepDisabled, editDisabled, writeDisabled bool
 	}{
-		{nil, false, false, false, false},
-		{[]string{"-tools=read"}, false, true, true, true},
-		{[]string{"-tools", "read,read"}, false, true, true, true},
-		{[]string{"-tools=ls"}, true, false, true, true},
-		{[]string{"-tools=find"}, true, true, false, true},
-		{[]string{"-tools=grep"}, true, true, true, false},
-		{[]string{"-tools="}, true, true, true, true},
+		{nil, false, false, false, false, false, false},
+		{[]string{"-tools=read"}, false, true, true, true, true, true},
+		{[]string{"-tools", "read,read"}, false, true, true, true, true, true},
+		{[]string{"-tools=ls"}, true, false, true, true, true, true},
+		{[]string{"-tools=find"}, true, true, false, true, true, true},
+		{[]string{"-tools=grep"}, true, true, true, false, true, true},
+		{[]string{"-tools=edit"}, true, true, true, true, false, true},
+		{[]string{"-tools=write"}, true, true, true, true, true, false},
+		{[]string{"-tools="}, true, true, true, true, true, true},
 	} {
 		opt, err := parseOptions(tc.args)
 		if err != nil {
 			t.Fatalf("%q : %v", tc.args, err)
 		}
 		status := opt.session.Tools.Status(nil, "")
-		if len(status) != 4 || strings.HasPrefix(status[0], "read : désactivé") != tc.readDisabled ||
+		if len(status) != 6 || strings.HasPrefix(status[0], "read : désactivé") != tc.readDisabled ||
 			strings.HasPrefix(status[1], "ls : désactivé") != tc.lsDisabled ||
 			strings.HasPrefix(status[2], "find : désactivé") != tc.findDisabled ||
-			strings.HasPrefix(status[3], "grep : désactivé") != tc.grepDisabled {
+			strings.HasPrefix(status[3], "grep : désactivé") != tc.grepDisabled ||
+			strings.HasPrefix(status[4], "edit : désactivé") != tc.editDisabled ||
+			strings.HasPrefix(status[5], "write : désactivé") != tc.writeDisabled {
 			t.Fatalf("%q : état initial inattendu : %v", tc.args, status)
 		}
 	}

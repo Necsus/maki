@@ -14,7 +14,7 @@ import (
 func runIgnoredRead(t *testing.T, path string) (string, error) {
 	t.Helper()
 	tool := readDefinition()
-	return tool.Run(t.Context(), tool.parseArguments(`{"path":"`+path+`"}`))
+	return tool.Run(t.Context(), tool.parseArguments(`{"path":"`+path+`"}`), nil)
 }
 
 func TestReadUsesScopedGitignore(t *testing.T) {

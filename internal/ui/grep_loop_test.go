@@ -90,9 +90,9 @@ func TestGrepRefusalAndCancellationDoNotSendResults(t *testing.T) {
 				tools := agent.NativeTools()
 				for i, tool := range tools {
 					if tool.Name == "grep" {
-						tools[i].Run = func(ctx context.Context, args map[string]any) (string, error) {
+						tools[i].Run = func(ctx context.Context, args map[string]any, authorize agent.ToolAuthorize) (string, error) {
 							cancel()
-							return tool.Run(ctx, args)
+							return tool.Run(ctx, args, authorize)
 						}
 					}
 				}

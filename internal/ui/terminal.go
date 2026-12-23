@@ -163,6 +163,9 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 		if output.conversation != nil && local == "" {
 			local = output.session.toolsCommand(a, text, false)
 		}
+		if output.conversation != nil && permissionsCommand(text) != nil {
+			local = "Les accords d’outils sont disponibles dans l’interface plein écran."
+		}
 		if output.conversation != nil && text == "/update" {
 			local = "Utilisez maki update dans le terminal."
 		}

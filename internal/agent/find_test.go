@@ -11,7 +11,7 @@ func TestFindRejectsInvalidRequest(t *testing.T) {
 			t.Errorf("motif %q accepté", pattern)
 		}
 	}
-	for _, start := range []string{"", "/", "..", "docs/../ailleurs", "docs//guide"} {
+	for _, start := range []string{"", "//", "..", "docs/../ailleurs", "docs//guide"} {
 		if err := checkFindRequest(start, "*.go"); err != errFindDenied {
 			t.Errorf("départ %q : erreur inattendue %v", start, err)
 		}

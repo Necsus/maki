@@ -19,9 +19,9 @@ func TestReadFilename(t *testing.T) {
 		{"docs/.cache/note.txt", false}, {"docs/Secrets/note.md", false}, {"../note.md", false},
 		{"docs//note.txt", false}, {`docs\note.md`, false}, {"C:/docs/note.txt", false},
 		{"maki-read/access-TOKEN.md", false}, {"maki-read/id_ed25519.txt", false},
-		{"maki-read/fichier.pem", false}, {"maki-read/invisible\u202e.txt", false},
+		{"maki-read/main.go", true}, {"Makefile", true}, {"maki-read/invisible\u202e.txt", false},
 	} {
-		if ok := validReadPath(tc.path); ok != tc.want {
+		if ok := validReadName(tc.path); ok != tc.want {
 			t.Errorf("%q : autorisé = %v", tc.path, ok)
 		}
 	}

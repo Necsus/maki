@@ -17,7 +17,7 @@ var (
 	errFindInterrupted = errors.New("recherche interrompue : aucun résultat transmis")
 )
 
-func findFiles(ctx context.Context, root unix.Stat_t, start, pattern string) (string, error) {
+func findFiles(ctx context.Context, root readRoot, start, pattern string) (string, error) {
 	if err := checkFindRequest(start, pattern); err != nil {
 		return "", err
 	}
@@ -27,7 +27,7 @@ func findFiles(ctx context.Context, root unix.Stat_t, start, pattern string) (st
 			return treeDescend, nil
 		}
 		matched, _ := path.Match(pattern, path.Base(relative)) // Motif validé avant le parcours.
-		if matched && !result.add(relative) {
+		if matched && !result.add(root.resultPath(relative)) {
 			return treeStop, nil
 		}
 		return treeSkip, nil
@@ -47,7 +47,7 @@ const (
 	treeStop
 )
 
-func searchTree(ctx context.Context, root unix.Stat_t, start string, visit treeVisit) (bool, error) {
+func searchTree(ctx context.Context, root readRoot, start string, visit treeVisit) (bool, error) {
 	dir, original, err := openListPath(ctx, root, start)
 	if err != nil {
 		return false, findPathError(err)
@@ -85,7 +85,7 @@ func findPathError(err error) error {
 type treeVisit func(context.Context, string, unix.Stat_t) (treeAction, error)
 
 type treeWalk struct {
-	root       unix.Stat_t
+	root       readRoot
 	visit      treeVisit
 	examined   int
 	incomplete bool

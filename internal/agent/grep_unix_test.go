@@ -48,10 +48,10 @@ func TestGrepUsesReadPerimeter(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := grepHeader + "\"docs/guide/exemple.MD\":2: \"préfixe a.b a.b\"\n\"docs/guide/exemple.MD\":4: \"a.b final\"\n"
-	if got, err := grepFiles(t.Context(), root, "docs/guide", "a.b"); err != nil || got != want {
+	if got, err := grepFiles(t.Context(), root, "docs/guide", "a.b", ""); err != nil || got != want {
 		t.Fatalf("résultat %q, erreur %v", got, err)
 	}
-	if got, err := grepFiles(t.Context(), root, "docs/guide/cache", "a.b"); got != "" || !errors.Is(err, errReadIgnored) {
+	if got, err := grepFiles(t.Context(), root, "docs/guide/cache", "a.b", ""); got != "" || !errors.Is(err, errReadIgnored) {
 		t.Fatalf("départ ignoré : %q, %v", got, err)
 	}
 }
@@ -63,11 +63,11 @@ func TestGrepBudgetCountsRulesAndFileReads(t *testing.T) {
 	for i := range maxGrepRead / maxGrepFile {
 		writeReadFile(t, fmt.Sprintf("%d.txt", i), text)
 	}
-	if got, err := grepFiles(t.Context(), root, ".", "absent"); err != nil || got != grepEmpty {
+	if got, err := grepFiles(t.Context(), root, ".", "absent", ""); err != nil || got != grepEmpty {
 		t.Fatalf("lecture complète à la limite : %q, %v", got, err)
 	}
 	writeReadFile(t, ".gitignore", "# règle sans exclusion\n")
-	if got, err := grepFiles(t.Context(), root, ".", "absent"); err != nil || got != grepIncomplete {
+	if got, err := grepFiles(t.Context(), root, ".", "absent", ""); err != nil || got != grepIncomplete {
 		t.Fatalf("les règles n’ont pas consommé le budget : %q, %v", got, err)
 	}
 }
@@ -81,7 +81,7 @@ func TestGrepOversizeAndUnverifiableReadAreIncomplete(t *testing.T) {
 			t.Chdir(t.TempDir())
 			writeReadFile(t, "visible.txt", "absent\na.b visible\n")
 			writeReadFile(t, tc.path, tc.text)
-			got, err := grepFiles(t.Context(), findTestRoot(t), ".", "a.b")
+			got, err := grepFiles(t.Context(), findTestRoot(t), ".", "a.b", "")
 			if err != nil || !strings.HasSuffix(got, grepIncomplete) || strings.Contains(got, tc.path) {
 				t.Fatalf("omission non signalée ou contenu exclu : %q, %v", got, err)
 			}

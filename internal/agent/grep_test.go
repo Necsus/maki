@@ -11,7 +11,7 @@ func TestGrepRequestRejectsInvalidInput(t *testing.T) {
 			t.Errorf("motif accepté : %q", pattern)
 		}
 	}
-	for _, path := range []string{"", "..", "./docs", "/docs", "docs/../autre", "docs/.cache", "docs/secret"} {
+	for _, path := range []string{"", "..", "./docs", "/docs/", "docs/../autre", "docs//guide"} {
 		if err := checkGrepRequest(path, "a.b"); err == nil {
 			t.Errorf("départ accepté : %q", path)
 		}

@@ -54,8 +54,20 @@ func (p palette) executionTrace(event agent.ToolExecution) []traceLine {
 		line = traceLine{"✓ " + event.Name, traceArguments(event), p.green}
 	}
 	lines := []traceLine{line}
+	if event.ApprovalReused {
+		lines = append(lines, traceReason("Accord de session réutilisé."))
+	}
 	if event.Err != nil {
 		lines = append(lines, traceReason(event.Err.Error()))
+	}
+	if event.Mutation != nil {
+		if event.Mutation.Preview == "" {
+			lines = append(lines, traceReason("Aucun changement."))
+		} else {
+			for part := range strings.SplitSeq(event.Mutation.Preview, "\n") {
+				lines = append(lines, traceLine{detail: "    " + part})
+			}
+		}
 	}
 	return lines
 }
@@ -76,7 +88,12 @@ func traceArguments(event agent.ToolExecution) string {
 				return fmt.Sprintf("  %s · départ %d · limite %d %s", path, start, count, unit)
 			}
 		}
-		if event.Name == "ls" && len(args) == 1 {
+		if event.Name == "write" {
+			operation, _ := args["operation"].(string)
+			content, _ := args["content"].(string)
+			return "  " + path + " · " + writeOperation(operation, content)
+		}
+		if event.Name == "edit" || event.Name == "ls" && len(args) == 1 {
 			return "  " + path
 		}
 	}
@@ -92,6 +109,17 @@ func traceArguments(event agent.ToolExecution) string {
 		return ""
 	}
 	return "  " + strings.Join(parts, " · ")
+}
+
+func writeOperation(operation, content string) string {
+	if content == "" {
+		return strconv.QuoteToASCII(operation) + " · contenu vide (0 octet)"
+	}
+	unit := "octets"
+	if len(content) == 1 {
+		unit = "octet"
+	}
+	return fmt.Sprintf("%s · %d %s", strconv.QuoteToASCII(operation), len(content), unit)
 }
 
 func (p palette) skippedCall(name, received string) traceLine {

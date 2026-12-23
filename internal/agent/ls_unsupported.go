@@ -4,6 +4,6 @@ package agent
 
 import "context"
 
-func listDirectory(context.Context, struct{}, string) (string, error) {
+func listDirectory(context.Context, readRoot, string) (string, error) {
 	return "", errListDenied
 }

@@ -26,7 +26,9 @@ func syntheticTool(run func(context.Context, map[string]any) (string, error)) ag
 			Name: "echo_test", Description: "Répète un mot synthétique.",
 			Parameters: map[string]agent.ToolParameter{"word": {Type: "string"}},
 		},
-		Run: run,
+		Run: func(ctx context.Context, args map[string]any, _ agent.ToolAuthorize) (string, error) {
+			return run(ctx, args)
+		},
 	}
 }
 

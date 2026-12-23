@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func findTestRoot(t *testing.T) unix.Stat_t {
+func findTestRoot(t *testing.T) readRoot {
 	t.Helper()
 	root, err := captureReadRoot()
 	if err != nil {

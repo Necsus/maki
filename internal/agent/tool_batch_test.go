@@ -20,7 +20,10 @@ func batchReads(n int) []ToolCall {
 func simulatedBatchRead(t *testing.T, run func(context.Context, map[string]any) (string, error)) *ToolSelection {
 	t.Helper()
 	tool := readDefinition()
-	tool.Unavailable, tool.Run = "", run
+	tool.Unavailable = ""
+	tool.Run = func(ctx context.Context, args map[string]any, _ ToolAuthorize) (string, error) {
+		return run(ctx, args)
+	}
 	only := readName
 	selection, err := SelectTools([]Tool{tool, lsDefinition()}, &only)
 	if err != nil {

@@ -46,7 +46,7 @@ func TestCopilotToolRoundTripAllProtocols(t *testing.T) {
 				"count": {Type: "integer", Minimum: &one, Maximum: &maxCount, DefaultInt: &one},
 			},
 		},
-		Run: func(_ context.Context, args map[string]any) (string, error) {
+		Run: func(_ context.Context, args map[string]any, _ agent.ToolAuthorize) (string, error) {
 			return fmt.Sprintf("%s×%d", args["word"].(string), args["count"].(int)), nil
 		},
 	}

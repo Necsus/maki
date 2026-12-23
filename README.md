@@ -29,7 +29,7 @@ Le binaire publié vérifie les mises à jour sur GitHub au démarrage en plein 
 
 ### Lancer depuis les sources
 
-**En plein écran, `read`, `ls`, `find` et `grep` sont activés par défaut et s’exécutent sans confirmation quand le modèle peut les appeler.** `ls` et [`find`](GUIDE.md#retrouver-des-fichiers-par-nom) peuvent transmettre des noms ou des chemins, y compris ceux des fichiers masqués ou ignorés par Git, même à un modèle distant. `read` transmet des extraits de fichiers `.txt` et `.md` autorisés ; [`grep`](GUIDE.md#rechercher-du-texte) transmet les lignes correspondantes de ces fichiers. Ajoute `-tools=` pour démarrer sans outils.
+**En plein écran, les outils compatibles sont activés par défaut.** Dans le dossier de lancement, `ls` et `find` peuvent transmettre des noms cachés ou ignorés sans confirmation ; `read` et `grep` peuvent transmettre des extraits admissibles, même à un modèle distant. [`edit` peut modifier un passage](GUIDE.md#modifier-un-passage) et [`write` peut créer ou réécrire un fichier texte](GUIDE.md#creer-ou-reecrire-un-fichier), sans confirmation dans leur périmètre. Maki demande un [accord pour les exceptions](GUIDE.md#autoriser-un-accès-hors-périmètre). Ajoute `-tools=` pour démarrer sans outils.
 
 Avec **Go 1.24 ou plus récent**, à la racine du dépôt :
 

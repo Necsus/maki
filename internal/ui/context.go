@@ -113,11 +113,19 @@ func writeContextUsage(b *strings.Builder, c *agent.Conversation) {
 		b.WriteString("Contexte estimé : — (en attente d’un tour sur le contexte résumé)")
 		return
 	}
-	b.WriteString("Dernier tour réussi (tokens)\n")
+	unfinished := c.Messages[len(c.Messages)-1].Batch != nil
+	if unfinished {
+		b.WriteString("Dernier tour : statut d’écriture conservé, réponse finale non confirmée (tokens)\n")
+	} else {
+		b.WriteString("Dernier tour réussi (tokens)\n")
+	}
 	for i, before := range c.UsageBeforeTools {
 		fmt.Fprintf(b, "Inférence %d (demande de %s)\n", i+1, toolUsageLabel(before))
 		writeUsage(b, before.Usage)
 		b.WriteByte('\n')
+	}
+	if unfinished {
+		return
 	}
 	fmt.Fprintf(b, "Inférence %d", len(c.UsageBeforeTools)+1)
 	if n := len(c.UsageBeforeTools); n > 0 {

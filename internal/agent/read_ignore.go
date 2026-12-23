@@ -16,7 +16,10 @@ const (
 	maxIgnoreWork = 32 << 20
 )
 
-var errReadIgnoreRules = errors.New("lecture refusée : règles .gitignore non vérifiables")
+var (
+	errReadIgnoreRules = errors.New("lecture refusée : règles .gitignore non vérifiables")
+	errReadIgnored     = errors.New("lecture refusée : chemin ignoré par .gitignore")
+)
 
 type readIgnoreRule struct {
 	base                     int

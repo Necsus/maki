@@ -38,25 +38,31 @@ func TestListOutputByteLimit(t *testing.T) {
 func TestToolRequiringConsentFailsClosed(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		approve  func(context.CancelFunc) func(string) bool
+		approve  func(context.CancelFunc) func(ToolConsent) ToolDecision
 		wantRuns int
 	}{
 		{name: "absence de décision"},
-		{name: "refus", approve: func(context.CancelFunc) func(string) bool { return func(string) bool { return false } }},
-		{name: "annulation", approve: func(cancel context.CancelFunc) func(string) bool {
-			return func(string) bool { cancel(); return true }
+		{name: "refus", approve: func(context.CancelFunc) func(ToolConsent) ToolDecision {
+			return func(ToolConsent) ToolDecision { return ToolRefused }
 		}},
-		{name: "accord", approve: func(context.CancelFunc) func(string) bool { return func(string) bool { return true } }, wantRuns: 1},
+		{name: "annulation", approve: func(cancel context.CancelFunc) func(ToolConsent) ToolDecision {
+			return func(ToolConsent) ToolDecision { cancel(); return ToolApproved }
+		}},
+		{name: "accord", approve: func(context.CancelFunc) func(ToolConsent) ToolDecision {
+			return func(ToolConsent) ToolDecision { return ToolApproved }
+		}, wantRuns: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			calls := 0
-			tool := Tool{Consent: func(map[string]any) (string, error) { return "Accord requis", nil }}
-			tool.Run = func(context.Context, map[string]any) (string, error) {
+			tool := Tool{Run: func(_ context.Context, _ map[string]any, authorize ToolAuthorize) (string, error) {
+				if err := authorize(ToolConsent{Warning: "Accord requis"}); err != nil {
+					return "", err
+				}
 				calls++
 				return "résultat fictif", nil
-			}
+			}}
 			hooks := ToolHooks{}
 			if tc.approve != nil {
 				hooks.Approve = tc.approve(cancel)
@@ -71,12 +77,13 @@ func TestToolRequiringConsentFailsClosed(t *testing.T) {
 
 func TestListRejectsInvalidPathsWithoutConsent(t *testing.T) {
 	tool := lsDefinition()
-	if tool.Consent != nil {
-		t.Fatal("ls ne doit pas demander de confirmation")
-	}
-	for _, path := range []string{"", "/tmp", "..", "a/../b", "a//b", "./a", "a/", "a\x00b", strings.Repeat("x", 256)} {
-		_, err := runTool(t.Context(), tool, map[string]any{"path": path}, "", ToolHooks{})
-		if !errors.Is(err, errListDenied) {
+	for _, path := range []string{"", "/tmp/", "..", "a/../b", "a//b", "./a", "a/", "a\x00b", strings.Repeat("x", 256)} {
+		asked := false
+		_, err := runTool(t.Context(), tool, map[string]any{"path": path}, "", ToolHooks{Approve: func(ToolConsent) ToolDecision {
+			asked = true
+			return ToolRefused
+		}})
+		if asked || !errors.Is(err, errListDenied) {
 			t.Fatalf("%q : %v", path, err)
 		}
 	}

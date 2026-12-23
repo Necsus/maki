@@ -14,9 +14,8 @@ import (
 type Tool struct {
 	ToolDefinition
 	Unavailable string // Restriction locale, jamais envoyée au modèle.
-	// Consent prépare sans accès aux données le texte d’un accord par appel.
-	Consent func(map[string]any) (string, error)
-	Run     func(context.Context, map[string]any) (string, error)
+	Run         ToolRun
+	mutate      func(context.Context, map[string]any, ToolAuthorize) (MutationResult, error)
 	// Seuls les outils natifs en lecture ayant cette validation sans accès acceptent les lots.
 	preflight func(map[string]any) error
 }
@@ -46,7 +45,7 @@ type catalogTool struct {
 type ToolSelection struct{ entries []catalogTool }
 
 func NativeTools() []Tool {
-	return []Tool{readDefinition(), lsDefinition(), findDefinition(), grepDefinition()}
+	return []Tool{readDefinition(), lsDefinition(), findDefinition(), grepDefinition(), editDefinition(), writeDefinition()}
 }
 
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
@@ -86,7 +85,7 @@ func SelectTools(tools []Tool, option *string) (*ToolSelection, error) {
 }
 
 func compileTool(tool Tool) (catalogTool, error) {
-	if !toolName.MatchString(tool.Name) || strings.TrimSpace(tool.Description) == "" || tool.Run == nil || tool.Parameters == nil {
+	if !toolName.MatchString(tool.Name) || strings.TrimSpace(tool.Description) == "" || (tool.Run == nil) == (tool.mutate == nil) || tool.Parameters == nil {
 		return catalogTool{}, fmt.Errorf("catalogue : définition incomplète ou invalide pour %q", tool.Name)
 	}
 	for name, p := range tool.Parameters {

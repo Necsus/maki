@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -17,11 +18,11 @@ const (
 
 var errGrepFileLimit = errors.New("fichier au-delà de la limite de lecture")
 
-func grepFiles(ctx context.Context, root unix.Stat_t, start, pattern string) (string, error) {
+func grepFiles(ctx context.Context, root readRoot, start, pattern, exception string) (string, error) {
 	if err := checkGrepRequest(start, pattern); err != nil {
 		return "", err
 	}
-	walk := grepWalk{root: root, pattern: pattern, remaining: maxGrepRead}
+	walk := grepWalk{root: root, pattern: pattern, exception: exception, remaining: maxGrepRead}
 	if start != "." {
 		if err := walk.checkDirectory(ctx, start); err != nil {
 			return "", err
@@ -36,8 +37,9 @@ func grepFiles(ctx context.Context, root unix.Stat_t, start, pattern string) (st
 }
 
 type grepWalk struct {
-	root      unix.Stat_t
+	root      readRoot
 	pattern   string
+	exception string
 	remaining int
 	result    grepResult
 }
@@ -45,6 +47,7 @@ type grepWalk struct {
 func (w *grepWalk) policy(path string) readIgnorePolicy {
 	policy := newReadIgnorePolicy(path)
 	policy.total = &w.remaining
+	policy.exception = w.exception
 	return policy
 }
 
@@ -60,7 +63,7 @@ func (w *grepWalk) checkDirectory(ctx context.Context, path string) error {
 
 func (w *grepWalk) visit(ctx context.Context, path string, entry unix.Stat_t) (treeAction, error) {
 	if entry.Mode&unix.S_IFMT == unix.S_IFDIR {
-		if !validReadName(path) {
+		if !validExceptionName(path, w.exception) {
 			return treeSkip, nil
 		}
 		if err := w.checkDirectory(ctx, path); err != nil {
@@ -68,14 +71,14 @@ func (w *grepWalk) visit(ctx context.Context, path string, entry unix.Stat_t) (t
 		}
 		return treeDescend, nil
 	}
-	if entry.Nlink != 1 || !validReadPath(path) {
+	if entry.Nlink != 1 || !grepTextFileName(path) || !validExceptionName(path, w.exception) {
 		return treeSkip, nil
 	}
 	stop := false
 	err := inspectReadFile(ctx, w.root, w.policy(path), &entry, func(r io.Reader, size int64) error {
 		text, err := w.read(ctx, r, size)
 		if err == nil {
-			stop, err = w.result.match(ctx, path, w.pattern, text)
+			stop, err = w.result.match(ctx, w.root.resultPath(path), w.pattern, text)
 		}
 		return err
 	})
@@ -86,6 +89,11 @@ func (w *grepWalk) visit(ctx context.Context, path string, entry unix.Stat_t) (t
 		return treeStop, nil
 	}
 	return treeSkip, nil
+}
+
+func grepTextFileName(path string) bool {
+	lower := strings.ToLower(path)
+	return strings.HasSuffix(lower, ".txt") || strings.HasSuffix(lower, ".md")
 }
 
 func (w *grepWalk) omit(err error) (treeAction, error) {

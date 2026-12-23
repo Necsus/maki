@@ -26,6 +26,13 @@ func (x *exchange) addTools(lines []traceLine) {
 	x.answer.Reset()
 }
 
+func (x *exchange) appendNotice(text string) {
+	if x.notice != "" {
+		x.notice += "\n"
+	}
+	x.notice += text
+}
+
 func (m *tui) addLocalNotice(text string) {
 	m.inspection = ""
 	m.exchanges = append(m.exchanges, &exchange{local: true, question: text})

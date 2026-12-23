@@ -70,6 +70,7 @@ type tui struct {
 	turn             *turn
 	compactConsent   compactConsent
 	toolConsent      *toolConsent
+	toolApprovals    toolApprovals
 	autoCompact      *agent.Agent // Accord en mémoire pour cette instance du destinataire.
 	activity         activity
 	quitting         bool
@@ -354,6 +355,12 @@ func (m *tui) submit() tea.Cmd {
 			return nil
 		}
 		return m.chooseModel(m.session.Provider, false)
+	}
+	if words := permissionsCommand(question); words != nil {
+		m.editor.Reset()
+		m.layout(false)
+		m.inspect("Accords d’outils · Échap pour revenir\n\n" + m.managePermissions(words))
+		return nil
 	}
 	if text := m.session.toolsCommand(m.agent, question, true); text != "" {
 		m.editor.Reset()

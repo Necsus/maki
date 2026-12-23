@@ -9,8 +9,19 @@ import (
 
 const readSupported = false
 
-func captureReadRoot() (struct{}, error) { return struct{}{}, nil }
+type readRoot struct {
+	path     string
+	external bool
+}
 
-func readFile(context.Context, struct{}, ReadRequest) (string, error) {
-	return "", errors.New("plateforme sans prise en charge de read")
+var errReadUnsupported = errors.New("plateforme sans prise en charge de read")
+
+func captureReadRoot() (readRoot, error) { return readRoot{}, errReadUnsupported }
+
+func captureExternalRoot(context.Context, string) (readRoot, error) {
+	return readRoot{}, errReadUnsupported
+}
+
+func readFile(context.Context, readRoot, ReadRequest, bool) (string, error) {
+	return "", errReadUnsupported
 }

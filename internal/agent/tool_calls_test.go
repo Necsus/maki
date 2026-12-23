@@ -38,7 +38,7 @@ func TestToolLoopAccessAndSendOrder(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var events []string
-			run := func(_ context.Context, args map[string]any) (string, error) {
+			run := func(_ context.Context, args map[string]any, _ ToolAuthorize) (string, error) {
 				path := args["path"].(string)
 				events = append(events, path)
 				if path == "b.txt" && tc.fault != nil {

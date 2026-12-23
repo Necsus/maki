@@ -264,6 +264,11 @@ func (m *tui) applySelection(a *agent.Agent) {
 	s := m.selection
 	changedProvider := m.agent != nil && s.provider != m.session.Provider
 	changedDestination := m.agent != a
+	resetApprovals := len(m.toolApprovals.entries) > 0 &&
+		(changedDestination || changedProvider || m.session.Model != s.chosen || s.explicit)
+	if resetApprovals {
+		m.toolApprovals.entries = nil
+	}
 	resetAutoCompact := m.autoCompact != nil && changedDestination
 	if resetAutoCompact {
 		m.autoCompact = nil
@@ -286,6 +291,9 @@ func (m *tui) applySelection(a *agent.Agent) {
 		m.addLocalNotice("Fournisseur changé : " + m.session.providerLabel() + ". Contexte conservé.")
 	} else {
 		m.reflow()
+	}
+	if resetApprovals {
+		m.addLocalNotice("Accords d’outils révoqués. Le contexte est conservé.")
 	}
 	if resetAutoCompact {
 		m.addLocalNotice(autoCompactDeactivated + " Confirmez à nouveau avec /autocompact si nécessaire.")

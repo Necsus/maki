@@ -27,26 +27,15 @@ var (
 
 type readParentCheck func(ctx context.Context, dir, base int, rest string) error
 
-func captureReadRoot() (unix.Stat_t, error) {
-	var root unix.Stat_t
-	err := unix.Stat(".", &root)
-	return root, err
-}
-
 // O_NOFOLLOW ne protège que le dernier composant. Ouvrir chaque dossier
 // relativement au précédent, sans traverser de lien ni changer de périphérique.
-func readParent(ctx context.Context, root unix.Stat_t, path string, check readParentCheck) (int, string, error) {
-	if !validReadName(path) {
+func readParent(ctx context.Context, root readRoot, path string, check readParentCheck) (int, string, error) {
+	if path == "." || !validListPath(path) {
 		return -1, "", errReadDenied
 	}
-	dir, err := unix.Open(".", readDirectoryFlags, 0)
+	dir, current, err := root.open(ctx)
 	if err != nil {
-		return -1, "", errReadDenied
-	}
-	var current unix.Stat_t
-	if unix.Fstat(dir, &current) != nil || current.Dev != root.Dev || current.Ino != root.Ino {
-		unix.Close(dir)
-		return -1, "", errReadChanged
+		return -1, "", err
 	}
 	for base := 0; ; {
 		if err := ctx.Err(); err != nil {
@@ -77,9 +66,13 @@ func readParent(ctx context.Context, root unix.Stat_t, path string, check readPa
 	}
 }
 
-func readFile(ctx context.Context, root unix.Stat_t, request ReadRequest) (string, error) {
+func readFile(ctx context.Context, root readRoot, request ReadRequest, exception bool) (string, error) {
+	policy := newReadIgnorePolicy(request.Path)
+	if exception {
+		policy.exception = request.Path
+	}
 	var text string
-	err := inspectReadFile(ctx, root, newReadIgnorePolicy(request.Path), nil, func(r io.Reader, size int64) error {
+	err := inspectReadFile(ctx, root, policy, nil, func(r io.Reader, size int64) error {
 		var err error
 		text, err = readExcerpt(ctx, r, size, request)
 		return err
@@ -91,11 +84,11 @@ func readFile(ctx context.Context, root unix.Stat_t, request ReadRequest) (strin
 }
 
 // Le consommateur garde son résultat local jusqu’à la seconde vérification.
-func inspectReadFile(ctx context.Context, root unix.Stat_t, policy readIgnorePolicy, expected *unix.Stat_t, consume func(io.Reader, int64) error) error {
+func inspectReadFile(ctx context.Context, root readRoot, policy readIgnorePolicy, expected *unix.Stat_t, consume func(io.Reader, int64) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !validReadPath(policy.path) {
+	if !validExceptionName(policy.path, policy.exception) {
 		return errReadDenied
 	}
 	dir, name, err := readParent(ctx, root, policy.path, policy.collect)
@@ -110,7 +103,7 @@ func inspectReadFile(ctx context.Context, root unix.Stat_t, policy readIgnorePol
 	if expected != nil && !sameReadFile(*expected, original) {
 		return errReadChanged
 	}
-	if original.Mode&unix.S_IFMT != unix.S_IFREG || original.Nlink != 1 || original.Dev != root.Dev {
+	if !ordinaryReadFile(original, root) {
 		return errReadDenied
 	}
 	fd, err := unix.Openat(dir, name, readRegularFlags, 0)
@@ -131,7 +124,7 @@ func inspectReadFile(ctx context.Context, root unix.Stat_t, policy readIgnorePol
 	return verifyReadTarget(ctx, root, policy.path, opened, policy.recheck)
 }
 
-func verifyReadTarget(ctx context.Context, root unix.Stat_t, path string, file unix.Stat_t, check readParentCheck) error {
+func verifyReadTarget(ctx context.Context, root readRoot, path string, file unix.Stat_t, check readParentCheck) error {
 	dir, name, err := readParent(ctx, root, path, check)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -145,6 +138,10 @@ func verifyReadTarget(ctx context.Context, root unix.Stat_t, path string, file u
 		return errReadChanged
 	}
 	return ctx.Err()
+}
+
+func ordinaryReadFile(file unix.Stat_t, root readRoot) bool {
+	return file.Mode&unix.S_IFMT == unix.S_IFREG && file.Nlink == 1 && file.Dev == root.Dev
 }
 
 func sameReadFile(a, b unix.Stat_t) bool {

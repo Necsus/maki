@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/necsus/maki/internal/agent"
 )
 
 func newNativeToolLoop(t *testing.T, streams ...string) (*tui, *localTransport) {
@@ -98,7 +100,13 @@ func TestToolRefusalKeepsPreviousContext(t *testing.T) {
 		t.Error("outil exécuté sans accord")
 		return "", nil
 	})
-	tool.Consent = func(map[string]any) (string, error) { return "Action fictive", nil }
+	run := tool.Run
+	tool.Run = func(ctx context.Context, args map[string]any, authorize agent.ToolAuthorize) (string, error) {
+		if err := authorize(agent.ToolConsent{Warning: "Action fictive"}); err != nil {
+			return "", err
+		}
+		return run(ctx, args, authorize)
+	}
 	m.session.Tools = selectTestTools(t, nil, tool)
 	finishModelTurn(t, m, "Tour précédent")
 	before := m.conversation
@@ -110,8 +118,9 @@ func TestToolRefusalKeepsPreviousContext(t *testing.T) {
 		m.Update(msg)
 	}
 	m.Update(nextTranscriptFragment(m))
+	view := strings.Join(strings.Fields(m.View()), " ")
 	for _, want := range []string{"Action fictive", `Ollama / "test"`, "changement de fournisseur", "/clear", "Ctrl+Y"} {
-		if !strings.Contains(m.View(), want) {
+		if !strings.Contains(view, want) {
 			t.Fatalf("%q absent de : %s", want, m.View())
 		}
 	}
@@ -128,6 +137,37 @@ func TestToolRefusalKeepsPreviousContext(t *testing.T) {
 	finishToolTurnWithoutPrompt(t, m)
 	m.resize(100, 25)
 	checkAbortedToolTurn(t, m, tr, before, `– echo_test  {"word":"test"}`, "Accord refusé")
+}
+
+func TestListVisibilityDoesNotAuthorizeRead(t *testing.T) {
+	m, tr := newNativeToolLoop(t,
+		toolCallStream("ls", `{"path":"."}`), answeredRead,
+		numberedToolCall(2, "read", `{"path":"visible.txt"}`), answeredRead,
+		numberedToolCall(3, "read", `{"path":".cache.txt"}`), numberedToolCall(4, "read", `{"path":"ignore.txt"}`),
+	)
+	for _, name := range []string{"visible.txt", ".cache.txt", "ignore.txt"} {
+		writeToolFixture(t, name, "Témoin "+name+"\n")
+	}
+	writeToolFixture(t, ".gitignore", "ignore.txt\n")
+	submitModelTest(m, "Liste les entrées")
+	finishToolTurnWithoutPrompt(t, m)
+	checkReadInspection(t, m, `Appel "ls"`, `".cache.txt"`, `"ignore.txt"`, `"visible.txt"`)
+	submitModelTest(m, "Lis visible.txt")
+	finishToolTurnWithoutPrompt(t, m)
+	checkReadInspection(t, m, "Témoin visible.txt")
+	before := m.conversation
+	for _, name := range []string{".cache.txt", "ignore.txt"} {
+		submitModelTest(m, "Lis "+name)
+		awaitToolConsent(t, m, "read")
+		key(m, tea.KeyEsc)
+		finishToolTurnWithoutPrompt(t, m)
+		if m.conversation != before || !strings.Contains(m.response(m.current()), "Accord refusé") {
+			t.Fatalf("lecture de %s non refusée : %s", name, transcript(m))
+		}
+	}
+	if len(tr.requests) != 6 || len(m.toolApprovals.entries) != 0 {
+		t.Fatal("lecture refusée transmise ou accord créé par ls/read")
+	}
 }
 
 func TestAutomaticListRejectsLink(t *testing.T) {

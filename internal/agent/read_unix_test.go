@@ -32,10 +32,10 @@ func writeReadFile(t *testing.T, path, text string) {
 func TestReadFromLaunchDirectory(t *testing.T) {
 	makeReadRoot(t)
 	tool := readDefinition()
-	for _, path := range []string{"essai.txt", readDir + "/essai.md"} {
+	for _, path := range []string{"essai.txt", readDir + "/source.go", "Makefile"} {
 		writeReadFile(t, path, "ligne 1\nligne 2")
 		args := tool.parseArguments(`{"path":"` + path + `"}`)
-		got, err := tool.Run(t.Context(), args)
+		got, err := tool.Run(t.Context(), args, nil)
 		if err != nil || got != readHeader+"ligne 1\nligne 2" {
 			t.Fatalf("%s : %q, %v", path, got, err)
 		}
@@ -43,12 +43,12 @@ func TestReadFromLaunchDirectory(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	args := tool.parseArguments(`{"path":"essai.txt"}`)
-	if got, err := tool.Run(ctx, args); got != "" || !errors.Is(err, context.Canceled) {
+	if got, err := tool.Run(ctx, args, nil); got != "" || !errors.Is(err, context.Canceled) {
 		t.Fatalf("lecture annulée : %q, %v", got, err)
 	}
 	t.Chdir(t.TempDir())
 	writeReadFile(t, "essai.txt", "autre dossier")
-	if got, err := tool.Run(t.Context(), args); got != "" || !errors.Is(err, errReadChanged) {
+	if got, err := tool.Run(t.Context(), args, nil); got != "" || !errors.Is(err, errReadChanged) {
 		t.Fatalf("changement de racine : %q, %v", got, err)
 	}
 }
@@ -88,7 +88,7 @@ func TestReadRejectsUnexpectedFileTypes(t *testing.T) {
 				t.Fatal(err)
 			}
 			tool := readDefinition()
-			got, err := tool.Run(t.Context(), tool.parseArguments(`{"path":"`+path+`"}`))
+			got, err := tool.Run(t.Context(), tool.parseArguments(`{"path":"`+path+`"}`), nil)
 			if got != "" || err == nil || strings.Contains(err.Error(), "marqueur") {
 				t.Fatalf("cible non refusée ou fuite : %q, %v", got, err)
 			}

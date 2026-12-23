@@ -4,7 +4,6 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
 	"slices"
@@ -18,8 +17,6 @@ const (
 	maxIgnoreNameLookups = 16 << 10
 )
 
-var errReadIgnored = errors.New("lecture refusée : chemin ignoré par .gitignore")
-
 type readIgnoreStamp struct {
 	dir, file unix.Stat_t
 	present   bool
@@ -27,11 +24,14 @@ type readIgnoreStamp struct {
 
 type readIgnorePolicy struct {
 	path       string
+	exception  string // Cible explicite ; les exclusions sous ce préfixe restent actives.
 	stamps     map[int]readIgnoreStamp
 	rules      []readIgnoreRule
 	scan, work int
 	names      int
 	exclusions bool
+	exactNames bool // L’écriture refuse aussi les alias sans règle d’exclusion.
+	newLeaf    bool // Une création n’exige pas que le dernier composant existe.
 	directory  bool
 	total      *int // Budget partagé facultatif, compté avant chaque lecture de règles.
 }
@@ -74,18 +74,21 @@ func (p *readIgnorePolicy) collect(ctx context.Context, dir, base int, rest stri
 			p.exclusions = p.exclusions || !rule.include
 		}
 	}
-	if !p.exclusions {
-		return nil
-	}
 	name, _, more := strings.Cut(rest, "/")
-	ignored, err := ignoredReadPath(ctx, p.rules, p.path[:base+len(name)], name, more || p.directory, &p.work)
-	if err != nil {
-		return err
+	if p.exclusions {
+		prefix := p.path[:base+len(name)]
+		ignored, err := ignoredReadPath(ctx, p.rules, prefix, name, more || p.directory, &p.work)
+		if err != nil {
+			return err
+		}
+		if ignored && p.exception != prefix && !strings.HasPrefix(p.exception, prefix+"/") {
+			return errReadIgnored
+		}
 	}
-	if ignored {
-		return errReadIgnored
+	if (p.exclusions || p.exactNames) && (!p.newLeaf || more) {
+		return checkReadName(ctx, dir, name, &p.names)
 	}
-	return checkReadName(ctx, dir, name, &p.names)
+	return nil
 }
 
 func (p *readIgnorePolicy) recheck(_ context.Context, dir, base int, _ string) error {

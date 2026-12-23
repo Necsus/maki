@@ -97,7 +97,7 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 			m.refresh()
 		} else if t.ctx.Err() == nil {
 			if msg.consent != nil {
-				m.toolConsent = msg.consent
+				m.receiveToolConsent(msg.consent)
 			} else {
 				x.answer.WriteString(terminalSafe(msg.text))
 			}
@@ -121,6 +121,12 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 	if errors.As(err, &failed) {
 		err, transfer = failed.Cause, failed.Transfer
 	}
+	mutationProcessed := t.tool != nil && t.tool.Mutation != nil
+	if mutationProcessed && t.result != nil {
+		// Le disque a déjà été traité. Conserver l’appel et le statut, même
+		// si la réponse finale n’a pas pu être adoptée.
+		m.conversation = t.result
+	}
 	if t.ctx.Err() != nil {
 		message := "Génération interrompue."
 		if t.compact {
@@ -141,16 +147,16 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 		}
 	} else {
 		m.conversation = t.result
-		completedQuestion = !t.compact
+		completedQuestion = !t.compact && !mutationProcessed
 		if t.compact {
 			x.notice = m.styles.gray.paint(compactDone)
 		}
 	}
+	if mutationProcessed && t.tool.Mutation.Preview != "" && (err != nil || t.ctx.Err() != nil) {
+		x.appendNotice(m.styles.gray.paint("La modification reste sur disque. Aucun réessai ni annulation implicite."))
+	}
 	if notice := transfer.Notice(); notice != "" {
-		if x.notice != "" {
-			x.notice += "\n"
-		}
-		x.notice += m.styles.gray.paint(notice)
+		x.appendNotice(m.styles.gray.paint(notice))
 	}
 	t.cancel()
 	m.turn = nil

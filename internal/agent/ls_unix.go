@@ -18,7 +18,7 @@ var (
 	errListInterrupted = errors.New("liste interrompue : aucun résultat transmis")
 )
 
-func listDirectory(ctx context.Context, root unix.Stat_t, path string) (string, error) {
+func listDirectory(ctx context.Context, root readRoot, path string) (string, error) {
 	dir, original, err := openListPath(ctx, root, path)
 	if err != nil {
 		return "", err
@@ -39,21 +39,19 @@ func listDirectory(ctx context.Context, root unix.Stat_t, path string) (string, 
 
 // O_NOFOLLOW ne protège que le dernier composant : ouvrir chaque dossier
 // depuis son parent et conserver sa signature pour revalider le parcours.
-func openListPath(ctx context.Context, root unix.Stat_t, path string) (*os.File, []unix.Stat_t, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
+func openListPath(ctx context.Context, root readRoot, path string) (*os.File, []unix.Stat_t, error) {
 	if !validListPath(path) {
 		return nil, nil, errListDenied
 	}
-	fd, err := unix.Open(".", readDirectoryFlags, 0)
+	fd, current, err := root.open(ctx)
 	if err != nil {
-		return nil, nil, errListDenied
-	}
-	var current unix.Stat_t
-	if unix.Fstat(fd, &current) != nil || current.Dev != root.Dev || current.Ino != root.Ino {
-		unix.Close(fd)
-		return nil, nil, errListChanged
+		switch err {
+		case errReadChanged:
+			err = errListChanged
+		case errReadDenied:
+			err = errListDenied
+		}
+		return nil, nil, err
 	}
 	chain := []unix.Stat_t{current}
 	if path != "." {
@@ -78,7 +76,7 @@ func openListPath(ctx context.Context, root unix.Stat_t, path string) (*os.File,
 	return os.NewFile(uintptr(fd), path), chain, nil
 }
 
-func verifyListPath(ctx context.Context, root unix.Stat_t, path string, original []unix.Stat_t) error {
+func verifyListPath(ctx context.Context, root readRoot, path string, original []unix.Stat_t) error {
 	dir, chain, err := openListPath(ctx, root, path)
 	if err != nil {
 		if ctx.Err() != nil {

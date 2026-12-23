@@ -150,7 +150,10 @@ func TestReadIgnoredWithoutSendingResult(t *testing.T) {
 	}
 	finishModelTurn(t, m, "Bonjour ?")
 	before := m.conversation
-	finishModelTurn(t, m, "Lis la ligne 2.")
+	submitModelTest(m, "Lis la ligne 2.")
+	awaitToolConsent(t, m, "read")
+	key(m, tea.KeyEsc)
+	finishToolTurnWithoutPrompt(t, m)
 	if len(tr.requests) != 2 || m.conversation != before {
 		t.Fatalf("le refus a relancé le fournisseur ou modifié le contexte : %d requêtes", len(tr.requests))
 	}
@@ -161,7 +164,7 @@ func TestReadIgnoredWithoutSendingResult(t *testing.T) {
 	if strings.Contains(string(wire), "extrait autorisé") || strings.Contains(string(wire), "marqueur de règle") {
 		t.Fatal("le contenu du fichier ou des règles a été transmis")
 	}
-	if text := transcript(m); !strings.Contains(text, "chemin ignoré par .gitignore") || strings.Contains(text, "marqueur de règle") {
+	if text := transcript(m); !strings.Contains(text, "Accord refusé") || strings.Contains(text, "marqueur de règle") {
 		t.Fatalf("refus local absent ou fuite : %s", text)
 	}
 }
