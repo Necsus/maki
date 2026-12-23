@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -46,6 +47,28 @@ func TestStreamConfirmation(t *testing.T) {
 		_, err := ReadStream(t.Context(), strings.NewReader(tc.stream), &text, nil)
 		if text.String() != tc.text || (err == nil) != (tc.want == "") || (err != nil && !strings.Contains(err.Error(), tc.want)) {
 			t.Errorf("attendu %q (%s), obtenu %q (%v)", tc.text, tc.want, text.String(), err)
+		}
+	}
+}
+
+func TestHTTPContextError(t *testing.T) {
+	const body = `{"error":{"code":"context_length_exceeded","message":"donnée non fiable"}}`
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   bool
+	}{
+		{400, body, true},
+		{413, body, true},
+		{422, body, true},
+		{401, body, false},
+		{400, `{"error":{"code":"invalid_request_error"}}`, false},
+		{400, strings.Repeat(" ", 64<<10) + body, false},
+	} {
+		r := &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}
+		err := ReadHTTPContextError(r)
+		if tc.want && !errors.Is(err, agent.ErrContextWindowExceeded) || !tc.want && err != nil {
+			t.Errorf("HTTP %d : %v", tc.status, err)
 		}
 	}
 }

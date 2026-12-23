@@ -106,19 +106,25 @@ func writeContextUsage(b *strings.Builder, c *agent.Conversation) {
 		return
 	}
 	b.WriteString("Dernier tour réussi (tokens)\n")
-	if before := c.UsageBeforeTool; before != nil {
-		label := before.Name
-		if label == "read" {
-			label = "lecture"
-		}
-		fmt.Fprintf(b, "Inférence 1 (demande de %s)\n", label)
+	for i, before := range c.UsageBeforeTools {
+		fmt.Fprintf(b, "Inférence %d (demande de %s)\n", i+1, toolUsageLabel(before.Name))
 		writeUsage(b, before.Usage)
-		fmt.Fprintf(b, "\nInférence 2 (après %s)\n", label)
-	} else {
-		b.WriteString("Inférence 1\n")
+		b.WriteByte('\n')
 	}
+	fmt.Fprintf(b, "Inférence %d", len(c.UsageBeforeTools)+1)
+	if n := len(c.UsageBeforeTools); n > 0 {
+		fmt.Fprintf(b, " (après %s)", toolUsageLabel(c.UsageBeforeTools[n-1].Name))
+	}
+	b.WriteByte('\n')
 	writeUsage(b, c.Usage)
 	b.WriteString(estimateDetails(c.Estimate))
+}
+
+func toolUsageLabel(name string) string {
+	if name == "read" {
+		return "lecture"
+	}
+	return name
 }
 
 func writeUsage(b *strings.Builder, u agent.Usage) {

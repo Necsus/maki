@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -18,6 +19,7 @@ func (t *turn) observeTool(event agent.ToolExecution) {
 	select {
 	case t.fragments <- fragmentMsg{turn: t, tool: &event}:
 	case <-t.ctx.Done():
+		t.toolUnposted = true
 	}
 }
 
@@ -135,6 +137,9 @@ func (p palette) skippedTrace(requests *agent.ToolRequests, reason string) []tra
 	}
 	if requests.Cause != nil {
 		lines = append(lines, traceReason("Flux non confirmé."))
+		if errors.Is(requests, agent.ErrContextWindowExceeded) {
+			lines = append(lines, traceReason(agent.ErrContextWindowExceeded.Error()))
+		}
 	}
 	return lines
 }

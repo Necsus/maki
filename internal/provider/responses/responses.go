@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 
 	"github.com/necsus/maki/internal/agent"
 )
@@ -18,7 +19,34 @@ type Failure struct {
 	Message json.RawMessage `json:"message"`
 }
 
-func (*Failure) Error() string { return "échec de la génération" }
+func (f *Failure) Error() string {
+	if err := f.Unwrap(); err != nil {
+		return err.Error()
+	}
+	return "échec de la génération"
+}
+
+func (f *Failure) Unwrap() error {
+	if f.Code == "context_length_exceeded" {
+		return agent.ErrContextWindowExceeded
+	}
+	return nil
+}
+
+// ReadHTTPContextError reconnaît une erreur de fenêtre codifiée, sans exposer
+// le texte distant ni confondre toutes les requêtes refusées avec un dépassement.
+func ReadHTTPContextError(r *http.Response) error {
+	if r.StatusCode != http.StatusBadRequest && r.StatusCode != http.StatusRequestEntityTooLarge && r.StatusCode != http.StatusUnprocessableEntity {
+		return nil
+	}
+	var problem struct {
+		Error Failure `json:"error"`
+	}
+	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&problem) != nil {
+		return nil
+	}
+	return problem.Error.Unwrap()
+}
 
 type event struct {
 	Type      string          `json:"type"`

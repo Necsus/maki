@@ -225,6 +225,12 @@ Tape `/tools` pour voir les états. `/tools disable read` désactive `read` pour
 
 Pour ajouter un outil natif depuis les sources, suis la [procédure de développement](DEVELOPPEMENT.md#ajouter-un-outil-natif).
 
+### Enchaîner des outils
+
+Maki accepte un seul appel d’outil complet par inférence et refuse les demandes multiples. Après chaque succès, il renvoie le préfixe avec la nouvelle paire appel/résultat pour que le modèle décide de la suite. Les appels s’enchaînent sans plafond par tour ; chaque outil conserve ses propres limites. Une réponse finale sans appel termine le tour. `/context` montre alors les paires dans l’ordre et les mesures de chaque inférence.
+
+Appuie sur `Échap` pour interrompre la chaîne. En cas d’interruption, de refus ou d’erreur, notamment si le fournisseur signale une fenêtre de contexte dépassée, Maki ne relance pas le modèle et ne compacte pas le tour en cours. Le dernier contexte réussi reste intact. Le fil indique combien de résultats ont déjà été transmis et si l’envoi du résultat suivant est incertain. Ni l’interruption ni `/clear` n’annulent un envoi déjà effectué.
+
 <a id="autoriser-une-lecture-dessai"></a>
 
 ### Observer une lecture
@@ -241,15 +247,13 @@ Le modèle choisit s’il appelle l’outil. Pour garder l’inférence sur ta m
 
 1. Lance Maki dans un dossier d’essai ne contenant que des données fictives, dont `docs/fictif.txt` avec trois lignes distinctes. Demande « Utilise read pour lire docs/fictif.txt en indiquant seulement le chemin ». Si le modèle n’envoie que `path`, le fil affiche `✓ read  docs/fictif.txt · départ 1 · limite 200 lignes` avant la réponse.
 2. Demande ensuite « Lis uniquement la deuxième ligne de docs/fictif.txt avec read ». Si le modèle demande cette plage, le fil affiche `✓ read  docs/fictif.txt · départ 2 · limite 1 ligne`. La plage indique la demande effective, pas le nombre de lignes lues. La trace ne recopie pas l’extrait ; la réponse du modèle peut le citer.
-3. Après la réponse finale, ouvre `/context` pour voir l’appel original, le résultat et les mesures des deux inférences. Au changement de fournisseur, le contexte suit le prochain envoi, extraits et résumés compris.
+3. Après la réponse finale, ouvre `/context` pour voir l’appel original, le résultat et les mesures de chaque inférence. Au changement de fournisseur, le contexte suit le prochain envoi, extraits et résumés compris.
 
 Le symbole et le nom de l’outil indiquent le statut local : `✓ read` en vert après un succès, `× read` en rouge si la lecture échoue, `– read` en gris si la demande n’est pas exécutée. Avec `NO_COLOR`, les symboles restent visibles sans couleur. Le motif d’un problème figure sous la trace. Une demande non exécutée montre les arguments reçus sans ajouter de valeurs par défaut. Un succès local reste affiché même si la relance échoue ou est interrompue.
 
 Maki accepte les fichiers ordinaires UTF-8 `.txt` ou `.md` par chemin relatif. Les noms peuvent contenir des lettres ASCII, des chiffres, des espaces ou `._-`. Maki refuse les composants cachés, `..`, les liens symboliques, les fichiers à plusieurs liens physiques et les changements de périphérique. Le filtrage des noms sensibles ne détecte pas les secrets dans le texte. Une lecture est limitée à 200 lignes, 32 Kio de résultat et 1 Mio parcouru. Une troncature par ces limites est signalée. Si la première ligne demandée n’est pas atteinte, Maki n’envoie pas d’extrait.
 
 Maki refuse aussi les chemins ignorés par les `.gitignore` entre le dossier de lancement et le dossier du fichier, même si Git les suit. Il évalue les motifs avec la casse exacte des noms, sans consulter la configuration de Git, son index, `.git/info/exclude` ni les exclusions globales. Il lit au plus 64 Kio par fichier de règles et 256 Kio au total par appel. Si les règles ou le nom exact de la cible ne peuvent pas être vérifiés dans les limites du contrôle, Maki refuse la lecture. Ni les règles ni un extrait refusé ne sont envoyés.
-
-Maki n’autorise qu’une lecture et une relance par question. Un refus, une erreur, une interruption ou une seconde demande d’outil laisse le contexte précédent intact. Interrompre la relance ou taper `/clear` n’annule pas un envoi déjà effectué.
 
 ### Observer une liste de répertoire
 

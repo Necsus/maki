@@ -117,7 +117,12 @@ func (o omlx) request(ctx context.Context, method, path string, payload any) (*h
 	if response.StatusCode == http.StatusOK {
 		return response, nil
 	}
-	response.Body.Close()
+	defer response.Body.Close()
+	if path == "/v1/responses" {
+		if err := responses.ReadHTTPContextError(response); err != nil {
+			return nil, fmt.Errorf("oMLX : %w", err)
+		}
+	}
 	switch response.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return nil, fmt.Errorf("oMLX : accès refusé (HTTP %d), vérifier OMLX_API_KEY", response.StatusCode)

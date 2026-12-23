@@ -142,6 +142,9 @@ func (o ollama) Chat(ctx context.Context, model string, prompt agent.Prompt, out
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
+		if err := responses.ReadHTTPContextError(response); err != nil {
+			return agent.Usage{}, fmt.Errorf("Ollama : %w", err)
+		}
 		return agent.Usage{}, fmt.Errorf("Ollama : HTTP %d sur /v1/responses", response.StatusCode)
 	}
 	usage, err := responses.ReadStream(ctx, response.Body, out, o.api.trace)

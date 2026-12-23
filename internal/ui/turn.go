@@ -20,10 +20,11 @@ type turn struct {
 	compact     bool
 	costStarted bool // Lu et modifié uniquement par la boucle TUI.
 	// Ces champs ne sont lus qu’après fermeture du canal.
-	result   *agent.Conversation
-	err      error
-	tool     *agent.ToolExecution // Reste disponible si l’annulation a empêché l’envoi du statut.
-	unposted []agent.Inference    // Au plus deux, si l’annulation empêche leur livraison immédiate.
+	result       *agent.Conversation
+	err          error
+	tool         *agent.ToolExecution // Dernier statut local, même si sa livraison a été annulée.
+	toolUnposted bool
+	unposted     []agent.Inference
 }
 
 func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string, compact bool, tools *agent.ToolSelection) *turn {
@@ -104,21 +105,35 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 		}
 		return t.next
 	}
+	return m.finishTurn(t, x)
+}
+
+func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 	for _, inference := range t.unposted {
 		m.addInference(t, inference)
 	}
 	m.toolConsent = nil
 	completedQuestion := false
 	observed := m.finishToolTrace(t, x)
+	err := t.err
+	var failed *agent.ToolTurnError
+	var transfer agent.ToolTransfer
+	if errors.As(err, &failed) {
+		err, transfer = failed.Cause, failed.Transfer
+	}
 	if t.ctx.Err() != nil {
 		message := "Génération interrompue."
 		if t.compact {
 			message = "Compactage interrompu."
 		}
 		x.notice = m.styles.gray.paint(message)
-	} else if t.err != nil {
+		if t.result != nil {
+			// Échap a été pris en compte après la réponse et avant son adoption.
+			transfer.Confirmed = len(t.result.UsageBeforeTools)
+		}
+	} else if err != nil {
 		if !observed {
-			message := terminalSafe(t.err.Error())
+			message := terminalSafe(err.Error())
 			if x.answer.Len() > 0 {
 				message = "Réponse partielle : " + message
 			}
@@ -130,6 +145,12 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 		if t.compact {
 			x.notice = m.styles.gray.paint(compactDone)
 		}
+	}
+	if notice := transfer.Notice(); notice != "" {
+		if x.notice != "" {
+			x.notice += "\n"
+		}
+		x.notice += m.styles.gray.paint(notice)
 	}
 	t.cancel()
 	m.turn = nil
@@ -163,23 +184,18 @@ func (m *tui) addInference(t *turn, inference agent.Inference) {
 // Rapporte les demandes que la boucle n’a pas exécutées et indique si
 // l’erreur de fin est déjà expliquée dans la trace.
 func (m *tui) finishToolTrace(t *turn, x *exchange) bool {
-	if t.tool != nil && len(x.tools) == 0 {
+	if t.toolUnposted {
 		x.addTools(m.styles.executionTrace(*t.tool))
 	}
 	var requests *agent.ToolRequests
-	var retry *agent.ToolRetryRequests
-	switch {
-	case errors.As(t.err, &requests):
-		reason := ""
-		if t.compact {
-			reason = "Le compactage n’exécute pas d’outil."
-		}
-		x.addTools(m.styles.skippedTrace(requests, reason))
-	case errors.As(t.err, &retry):
-		x.addTools(m.styles.skippedTrace(retry.Requests, retry.Error()))
-	default:
+	if !errors.As(t.err, &requests) {
 		return t.tool != nil && t.tool.Err != nil
 	}
+	reason := ""
+	if t.compact {
+		reason = "Le compactage n’exécute pas d’outil."
+	}
+	x.addTools(m.styles.skippedTrace(requests, reason))
 	return true
 }
 

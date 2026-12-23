@@ -151,7 +151,7 @@ func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, 
 func apiFailure(status int, code string) error {
 	switch {
 	case code == "context_length_exceeded":
-		return errors.New("ChatGPT : fenêtre de contexte dépassée")
+		return fmt.Errorf("ChatGPT : %w", agent.ErrContextWindowExceeded)
 	case code == "subscription_sharing_usage_limit_exceeded" || status == http.StatusTooManyRequests:
 		return errors.New("limite d’utilisation ChatGPT atteinte : https://chatgpt.com/settings/usage")
 	case code == "subscription_sharing_usage_unavailable" || status == http.StatusServiceUnavailable:

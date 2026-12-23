@@ -121,10 +121,14 @@ func TestCopilotToolRoundTripAllProtocols(t *testing.T) {
 				}
 				bodies = append(bodies, body)
 				initiators = append(initiators, r.Header.Get("X-Initiator"))
-				if len(bodies) == 1 {
+				switch len(bodies) {
+				case 1:
 					return reply(200, tc.first)
+				case 2:
+					return reply(200, strings.NewReplacer("call_1", "call_2", "fc_1", "fc_2").Replace(tc.first))
+				default:
+					return reply(200, tc.second)
 				}
-				return reply(200, tc.second)
 			})
 			a, err := agent.New(t.Context(), p, tc.model)
 			if err != nil {
@@ -135,19 +139,26 @@ func TestCopilotToolRoundTripAllProtocols(t *testing.T) {
 			conv, err := a.AskWithTools(t.Context(), agent.NewConversation(), "Répète abricot", &out, selection, agent.ToolHooks{Observe: func(e agent.ToolExecution) {
 				observed = append(observed, e)
 			}})
-			if err != nil || out.String() != "Fini" || len(bodies) != 2 || len(observed) != 1 || observed[0].Err != nil {
+			if err != nil || out.String() != "Fini" || len(bodies) != 3 || len(observed) != 2 || observed[0].Err != nil || observed[1].Err != nil {
 				t.Fatalf("tour échoué : %q, %d requêtes, %+v, err=%v", out.String(), len(bodies), observed, err)
 			}
-			if initiators[0] != "user" || initiators[1] != "agent" {
+			if initiators[0] != "user" || initiators[1] != "agent" || initiators[2] != "agent" {
 				t.Fatalf("X-Initiator inattendus : %v", initiators)
 			}
-			if conv.UsageBeforeTool == nil || conv.UsageBeforeTool.Name != "echo" ||
-				conv.UsageBeforeTool.Input == nil || *conv.UsageBeforeTool.Input != 10 ||
-				conv.UsageBeforeTool.Output == nil || *conv.UsageBeforeTool.Output != 3 ||
-				conv.Usage.Input == nil || *conv.Usage.Input != 20 || conv.Usage.Output == nil || *conv.Usage.Output != 4 {
-				t.Fatalf("mesures : before=%+v, after=%+v", conv.UsageBeforeTool, conv.Usage)
+			if len(conv.UsageBeforeTools) != 2 || conv.Usage.Input == nil || *conv.Usage.Input != 20 || conv.Usage.Output == nil || *conv.Usage.Output != 4 {
+				t.Fatalf("mesures : avant=%+v, finale=%+v", conv.UsageBeforeTools, conv.Usage)
+			}
+			for _, u := range conv.UsageBeforeTools {
+				if u.Name != "echo" || u.Input == nil || *u.Input != 10 || u.Output == nil || *u.Output != 3 {
+					t.Fatalf("mesures d’une demande : %+v", u)
+				}
 			}
 			tc.checkSecond(t, bodies[1])
+			tc.checkSecond(t, bodies[2])
+			final := string(bodies[2])
+			if strings.Count(final, `"call_2"`) != 2 || strings.LastIndex(final, `"call_1"`) >= strings.Index(final, `"call_2"`) {
+				t.Fatalf("ordre des paires : %s", final)
+			}
 		})
 	}
 }

@@ -19,6 +19,9 @@ const SystemInstructions = "Tu es Maki, un assistant de programmation dans le te
 // ErrModelUnavailable distingue un modèle absent d’un échec d’accès au catalogue.
 var ErrModelUnavailable = errors.New("modèle indisponible")
 
+// ErrContextWindowExceeded signale un dépassement déclaré par le fournisseur.
+var ErrContextWindowExceeded = errors.New("fenêtre de contexte dépassée")
+
 // Message contient soit du texte, soit un appel ou un résultat d’outil.
 type Message struct {
 	Role, Content string
@@ -49,7 +52,7 @@ type Usage struct {
 	Uncached              *int // Reported directly by Messages, not inferred from Input.
 }
 
-// ToolUsage associe la première inférence d’un tour réussi à l’outil demandé.
+// ToolUsage associe une inférence d’un tour réussi à l’outil qu’elle a demandé.
 type ToolUsage struct {
 	Name string
 	Usage
@@ -62,13 +65,13 @@ type Estimate struct {
 
 // Conversation ne contient que les tours terminés, dans l’ordre d’envoi.
 type Conversation struct {
-	Messages        []Message
-	Usage           Usage // Dernière inférence du dernier tour réussi.
-	UsageBeforeTool *ToolUsage
-	Estimate        *Estimate
-	hasToolData     bool // Inclut un résumé dérivé d’un résultat d’outil.
-	hasSummary      bool // Le premier message est le résumé généré.
-	sessionID       string
+	Messages         []Message
+	Usage            Usage // Dernière inférence du dernier tour réussi.
+	UsageBeforeTools []ToolUsage
+	Estimate         *Estimate
+	hasToolData      bool // Inclut un résumé dérivé d’un résultat d’outil.
+	hasSummary       bool // Le premier message est le résumé généré.
+	sessionID        string
 }
 
 func NewConversation() *Conversation {
@@ -165,34 +168,21 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 	}
 	var prompt Prompt
 	var answer strings.Builder
-	var hasToolData bool
 	var offered []catalogTool
 	if current == nil {
 		prompt.SessionID = current.session()
 	} else {
 		offered = selection.offered(a)
 		prompt = historyPrompt(current, definitions(offered))
-		hasToolData = current.hasToolData
 		out = io.MultiWriter(out, &answer)
 	}
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
-	usage, err := a.chat(ctx, prompt.forTransport(), out)
-	var beforeTool *ToolUsage
-	var requests *ToolRequests
-	if errors.As(err, &requests) {
-		answer.Reset()
-		first := usage
-		usage, err = a.completeTool(ctx, &prompt, requests, offered, selection.all(), hooks, out)
-		if err == nil {
-			beforeTool = &ToolUsage{Name: requests.Calls[0].Name, Usage: first}
-			hasToolData = true
-		}
-	}
+	usage, beforeTools, err := a.generateTurn(ctx, &prompt, offered, selection.all(), hooks, out, &answer)
 	if err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, (ToolTransfer{Confirmed: len(beforeTools)}).wrap(err)
 	}
 	if current == nil {
 		return nil, nil
@@ -208,18 +198,18 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		lookup, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 		estimate.Window = p.ContextWindow(lookup, a.model)
 		cancel()
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, (ToolTransfer{Confirmed: len(beforeTools)}).wrap(err)
 	}
 	return &Conversation{
-		Messages:        append(prompt.Messages, Message{Role: "assistant", Content: answer.String()}),
-		Usage:           usage,
-		UsageBeforeTool: beforeTool,
-		Estimate:        estimate,
-		hasToolData:     hasToolData,
-		hasSummary:      current.hasSummary,
-		sessionID:       prompt.SessionID,
+		Messages:         append(prompt.Messages, Message{Role: "assistant", Content: answer.String()}),
+		Usage:            usage,
+		UsageBeforeTools: beforeTools,
+		Estimate:         estimate,
+		hasToolData:      current.hasToolData || len(beforeTools) != 0,
+		hasSummary:       current.hasSummary,
+		sessionID:        prompt.SessionID,
 	}, nil
 }
 

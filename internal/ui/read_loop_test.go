@@ -219,7 +219,7 @@ func TestReadLoopSuccess(t *testing.T) {
 		t.Fatalf("historique rejoué : %+v, lectures de fenêtre après %v", tr.requests, tr.lookups)
 	}
 	checkReadInspection(t, m, "Inférence 1\nEntrée : —   Sortie : 1\nCache : 7   Taux de cache : —   Hors cache : —", "Contexte estimé : —")
-	if strings.Contains(m.inspection, "Inférence 2") || m.conversation.UsageBeforeTool != nil || len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{1, 3, 4}) {
+	if strings.Contains(m.inspection, "Inférence 2") || len(m.conversation.UsageBeforeTools) != 0 || len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{1, 3, 4}) {
 		t.Fatalf("mesures du tour précédent conservées ou requête supplémentaire : %s", m.inspection)
 	}
 }
@@ -260,7 +260,7 @@ func TestCompactKeepsReadHistory(t *testing.T) {
 		t.Fatalf("préfixe, paire appel/résultat ou consigne : %+v", request)
 	}
 	compact := m.conversation
-	if !compact.HasToolData() || compact.UsageBeforeTool != nil || compact.Estimate != nil || !strings.HasSuffix(m.footer(), emptyStats) ||
+	if !compact.HasToolData() || len(compact.UsageBeforeTools) != 0 || compact.Estimate != nil || !strings.HasSuffix(m.footer(), emptyStats) ||
 		!strings.Contains(transcript(m), "Lis la ligne 2.") || !strings.Contains(transcript(m), "La réponse finale.") {
 		t.Fatalf("contexte, compteurs ou affichage : %+v / %s / %s", compact, m.footer(), transcript(m))
 	}
@@ -395,13 +395,13 @@ func TestAutoCompactAfterRead(t *testing.T) {
 func TestReadLoopClear(t *testing.T) {
 	m, tr := newReadLoop(t, readOneLine(), answeredRead)
 	finishModelTurn(t, m, "Lis la ligne 2.")
-	if m.conversation.UsageBeforeTool == nil {
+	if len(m.conversation.UsageBeforeTools) != 1 {
 		t.Fatal("première inférence non mémorisée")
 	}
 	submitModelTest(m, "/clear")
 	submitModelTest(m, "/context")
 	if !strings.Contains(m.inspection, "Aucun échange en mémoire.") || strings.Contains(m.inspection, "Inférence") ||
-		!strings.HasSuffix(m.footer(), emptyStats) || m.conversation.UsageBeforeTool != nil || m.conversation.HasToolData() ||
+		!strings.HasSuffix(m.footer(), emptyStats) || len(m.conversation.UsageBeforeTools) != 0 || m.conversation.HasToolData() ||
 		len(tr.requests) != 2 || !slices.Equal(tr.lookups, []int{2}) {
 		t.Fatalf("/clear : %s / %s, %d inférences, mesures après %v", m.inspection, m.footer(), len(tr.requests), tr.lookups)
 	}
@@ -426,7 +426,8 @@ func TestReadLoopStopsWithoutSaving(t *testing.T) {
 	for _, tc := range []struct{ name, response, notice string }{
 		{"hors racine", "", "lecture refusée"},
 		{"ligne absente", "", "la première ligne demandée n’a pas été atteinte"},
-		{"second appel", readOneLine(), "redemandé un outil"},
+		{"identifiant répété", readOneLine(), "identifiant d’appel déjà utilisé"},
+		{"fenêtre dépassée", `data: {"type":"response.failed","response":{"error":{"code":"context_length_exceeded"}}}` + "\n\n", "fenêtre de contexte dépassée"},
 		{"échec après envoi", `data: {"type":"response.failed"}` + "\n\n", "échec de la génération"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -454,9 +455,13 @@ func TestReadLoopStopsWithoutSaving(t *testing.T) {
 				!strings.Contains(text, tc.notice) || strings.Index(text, status) >= strings.Index(text, tc.notice) {
 				t.Fatalf("trace d’exécution : %q", text)
 			}
-			if tc.name == "second appel" && (!strings.Contains(text, `– read  {"path":"docs/fictif.txt","start_line":2,"line_count":1}`) ||
-				strings.Index(text, "– read") <= strings.Index(text, status)) {
+			if tc.name == "identifiant répété" && (!strings.Contains(text, `– read  {"path":"docs/fictif.txt","start_line":2,"line_count":1}`) ||
+				strings.Index(text, "– read") <= strings.Index(text, status) || !strings.Contains(text, "Résultats d’outils transmis : 1.")) {
 				t.Fatalf("demande de relance ignorée : %q", text)
+			}
+			if tc.response != "" && tc.name != "identifiant répété" &&
+				(!strings.Contains(text, "Résultats d’outils transmis : 0.") || !strings.Contains(text, "n’a pas pu être confirmé")) {
+				t.Fatalf("envoi incertain non signalé : %q", text)
 			}
 			if len(tr.requests) != wantRequests || !slices.Equal(tr.lookups, []int{1}) || m.conversation != previous ||
 				contextCommand(m.conversation, "/context", m.session.Tools.Definitions(m.agent)) != inspection {

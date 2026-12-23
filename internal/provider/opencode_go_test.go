@@ -20,7 +20,8 @@ func TestOpenCodeGoFailures(t *testing.T) {
 	}{
 		{"accès", 403, refused, "OpenCode Go subscription required."},
 		{"limite temporaire", 429, `{"error":{"message":"Too many requests. Try again shortly."}}`, "Too many requests. Try again shortly."},
-		{"quota", 429, `{"error":{"message":"Monthly Go allowance exhausted."}}`, "Monthly Go allowance exhausted."},
+		{"quota", 429, `{"error":{"code":429,"message":"Monthly Go allowance exhausted."}}`, "Monthly Go allowance exhausted."},
+		{"fenêtre dépassée", 400, `{"error":{"code":"context_length_exceeded","message":"réponse brute"}}`, "fenêtre de contexte dépassée (HTTP 400)"},
 		{"sans motif", 429, `réponse brute`, "limite de requêtes atteinte (HTTP 429)"},
 		{"clé et session", 403, `{"error":{"message":"Authorization: Bearer ` + fakeOpenCodeKey + ` / ` + fakeSession + `"}}`, "accès interdit (HTTP 403)"},
 		{"contrôle terminal", 403, `{"error":{"message":"\u001b[0mréponse brute"}}`, "accès interdit (HTTP 403)"},

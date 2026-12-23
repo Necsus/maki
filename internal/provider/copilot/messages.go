@@ -149,6 +149,8 @@ func (p *Provider) consumeMessages(stream *responses.SSEStream, state *messageSt
 				state.stopped = true
 			case "tool_use":
 				state.stopped, state.toolStop = true, true
+			case "model_context_window_exceeded":
+				return state.calls.result(agent.ErrContextWindowExceeded)
 			case "":
 			default:
 				return state.calls.result(errIncomplete)

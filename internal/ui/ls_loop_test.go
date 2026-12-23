@@ -93,17 +93,22 @@ func checkToolResultAcrossProviders(t *testing.T, m *tui, result string) {
 }
 
 func TestToolRefusalKeepsPreviousContext(t *testing.T) {
-	m, tr := newNativeToolLoop(t, plainStream, toolCallStream("echo_test", `{"word":"test"}`))
+	m, tr := newNativeToolLoop(t, answeredRead, toolCallStream("ls", `{"path":"."}`), numberedToolCall(2, "echo_test", `{"word":"test"}`), answeredRead)
 	tool := syntheticTool(func(context.Context, map[string]any) (string, error) {
 		t.Error("outil exécuté sans accord")
 		return "", nil
 	})
 	tool.Consent = func(map[string]any) (string, error) { return "Action fictive", nil }
 	m.session.Tools = selectTestTools(t, nil, tool)
-	finishModelTurn(t, m, "Bonjour")
+	finishModelTurn(t, m, "Tour précédent")
 	before := m.conversation
-	submitModelTest(m, "Utilise echo_test.")
+	submitModelTest(m, "Utilise ls puis echo_test.")
 	t.Cleanup(m.turn.cancel)
+	if msg := nextTranscriptFragment(m); msg.tool == nil || msg.tool.Name != "ls" {
+		t.Fatal("premier statut absent")
+	} else {
+		m.Update(msg)
+	}
 	m.Update(nextTranscriptFragment(m))
 	for _, want := range []string{"Action fictive", `Ollama / "test"`, "changement de fournisseur", "/clear", "Ctrl+Y"} {
 		if !strings.Contains(m.View(), want) {
@@ -111,7 +116,7 @@ func TestToolRefusalKeepsPreviousContext(t *testing.T) {
 		}
 	}
 	key(m, tea.KeyEnter)
-	if m.toolConsent == nil || len(tr.requests) != 2 {
+	if m.toolConsent == nil || len(tr.requests) != 3 {
 		t.Fatal("une validation implicite a déclenché l’accès")
 	}
 	m.resize(15, 3)
@@ -122,9 +127,7 @@ func TestToolRefusalKeepsPreviousContext(t *testing.T) {
 	key(m, tea.KeyEsc)
 	finishToolTurnWithoutPrompt(t, m)
 	m.resize(100, 25)
-	if len(tr.requests) != 2 || m.conversation != before || !strings.Contains(transcript(m), `– echo_test  {"word":"test"}`) {
-		t.Fatalf("refus : %d requêtes, %q", len(tr.requests), transcript(m))
-	}
+	checkAbortedToolTurn(t, m, tr, before, `– echo_test  {"word":"test"}`, "Accord refusé")
 }
 
 func TestAutomaticListRejectsLink(t *testing.T) {

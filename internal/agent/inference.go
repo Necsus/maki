@@ -39,16 +39,13 @@ func InferenceRelayed(ctx context.Context) {
 	}
 }
 
-func (a *Agent) chat(ctx context.Context, prompt Prompt, out io.Writer) (Usage, error) {
+func (a *Agent) chat(ctx context.Context, prompt Prompt, out io.Writer) (Usage, bool, error) {
 	observe, _ := ctx.Value(inferenceObserverKey{}).(func(Inference))
-	if observe == nil {
-		return a.provider.Chat(ctx, a.model, prompt, out)
-	}
 	var sent dispatch
 	usage, err := a.provider.Chat(context.WithValue(ctx, dispatchedKey{}, &sent), a.model, prompt, out)
-	if sent.attempted || err == nil || usage != (Usage{}) {
+	if observe != nil && (sent.attempted || err == nil || usage != (Usage{})) {
 		caps := a.capabilities.Load()
 		observe(Inference{Usage: usage, Local: caps.Local && !sent.relayed, Tariff: caps.Tariff})
 	}
-	return usage, err
+	return usage, sent.attempted, err
 }

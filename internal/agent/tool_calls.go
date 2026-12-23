@@ -10,7 +10,7 @@ import (
 	"unicode"
 )
 
-// ToolRequests signale un tour sans résultat d’outil, qui ne peut pas rejoindre l’historique.
+// ToolRequests signale les demandes d’outil d’une inférence. Cause indique un flux non confirmé.
 // Les champs Name et Arguments proviennent du modèle et ne sont pas fiables.
 type ToolRequests struct {
 	Calls    []ToolCall
@@ -30,19 +30,44 @@ type ToolCall struct {
 	Problem    string // Motif local, jamais fourni par le modèle.
 }
 
-// ToolRetryRequests conserve les appels ignorés après la relance, sans
-// les présenter comme des candidats à une nouvelle exécution.
-type ToolRetryRequests struct{ Requests *ToolRequests }
-
-func (*ToolRetryRequests) Error() string {
-	return "tour arrêté : le modèle a redemandé un outil après l’envoi du résultat"
+// ToolTransfer décrit la transmission des résultats dans l’ordre des appels.
+// Une réponse confirmée atteste l’envoi ; un passage au transport seul ne suffit pas.
+type ToolTransfer struct {
+	Confirmed   int
+	Unconfirmed bool // Le résultat suivant a pu être transmis.
 }
+
+func (t ToolTransfer) Notice() string {
+	if t == (ToolTransfer{}) {
+		return ""
+	}
+	message := fmt.Sprintf("Résultats d’outils transmis : %d.", t.Confirmed)
+	if t.Unconfirmed {
+		message += " L’envoi du résultat suivant n’a pas pu être confirmé."
+	}
+	return message
+}
+
+func (t ToolTransfer) wrap(err error) error {
+	if t == (ToolTransfer{}) {
+		return err
+	}
+	return &ToolTurnError{Transfer: t, Cause: err}
+}
+
+type ToolTurnError struct {
+	Transfer ToolTransfer
+	Cause    error
+}
+
+func (e *ToolTurnError) Error() string { return e.Cause.Error() + "\n" + e.Transfer.Notice() }
+func (e *ToolTurnError) Unwrap() error { return e.Cause }
 
 type ToolResult struct {
 	CallID, Output string
 }
 
-// ToolExecution décrit le traitement local, pas la réussite de la relance.
+// ToolExecution décrit le traitement local, pas la transmission du résultat.
 // Le résultat de l’outil n’est pas recopié dans la trace.
 type ToolExecution struct {
 	Name              string
@@ -82,7 +107,37 @@ func checkCall(call ToolCall, offered, known []catalogTool) (Tool, map[string]an
 	return Tool{}, nil, "outil inconnu"
 }
 
-func (a *Agent) completeTool(ctx context.Context, prompt *Prompt, requests *ToolRequests, offered, known []catalogTool, hooks ToolHooks, out io.Writer) (Usage, error) {
+func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known []catalogTool, hooks ToolHooks, out io.Writer, answer *strings.Builder) (Usage, []ToolUsage, error) {
+	var beforeTools []ToolUsage
+	var transfer ToolTransfer
+	for ctx.Err() == nil {
+		usage, attempted, err := a.chat(ctx, prompt.forTransport(), out)
+		var requests *ToolRequests
+		requested := errors.As(err, &requests)
+		if len(beforeTools) != 0 {
+			if err == nil || requested && requests.Cause == nil {
+				transfer = ToolTransfer{Confirmed: len(beforeTools)}
+			} else {
+				transfer.Unconfirmed = attempted
+			}
+		}
+		if err == nil {
+			return usage, beforeTools, nil
+		}
+		if !requested {
+			return Usage{}, nil, transfer.wrap(err)
+		}
+		if err := appendToolResult(ctx, prompt, requests, offered, known, hooks); err != nil {
+			return Usage{}, nil, transfer.wrap(err)
+		}
+		// Seule la réponse sans appel rejoint le contexte comme texte assistant.
+		answer.Reset()
+		beforeTools = append(beforeTools, ToolUsage{Name: requests.Calls[0].Name, Usage: usage})
+	}
+	return Usage{}, nil, transfer.wrap(ctx.Err())
+}
+
+func appendToolResult(ctx context.Context, prompt *Prompt, requests *ToolRequests, offered, known []catalogTool, hooks ToolHooks) error {
 	rejected := *requests
 	rejected.Calls = slices.Clone(requests.Calls)
 	var tool Tool
@@ -91,36 +146,27 @@ func (a *Agent) completeTool(ctx context.Context, prompt *Prompt, requests *Tool
 		tool, args, rejected.Calls[i].Problem = checkCall(call, offered, known)
 	}
 	if requests.Cause != nil || requests.Overflow || len(requests.Calls) != 1 || args == nil {
-		return Usage{}, &rejected
+		return &rejected
 	}
 	call := requests.Calls[0]
 	if slices.ContainsFunc(prompt.Messages, func(m Message) bool { return m.Call != nil && m.Call.CallID == call.CallID }) {
 		rejected.Calls[0].Problem = "identifiant d’appel déjà utilisé"
-		return Usage{}, &rejected
+		return &rejected
 	}
 	if err := ctx.Err(); err != nil {
-		return Usage{}, err
+		return err
 	}
 	result, err := runTool(ctx, tool, args, call.Arguments, hooks)
 	if err != nil {
-		return Usage{}, err
+		return err
 	}
 	if err := ctx.Err(); err != nil {
-		return Usage{}, err
+		return err
 	}
 	prompt.Messages = append(prompt.Messages,
 		Message{Call: &call},
 		Message{Result: &ToolResult{CallID: call.CallID, Output: result}})
-	// Garder le préfixe transmis, sans exécuter de nouvelle demande d’outil.
-	usage, err := a.chat(ctx, *prompt, out)
-	var more *ToolRequests
-	if errors.As(err, &more) {
-		return Usage{}, &ToolRetryRequests{Requests: more}
-	}
-	if err != nil {
-		return Usage{}, fmt.Errorf("relance après outil (le résultat a pu être transmis) : %w", err)
-	}
-	return usage, nil
+	return nil
 }
 
 func runTool(ctx context.Context, tool Tool, args map[string]any, received string, hooks ToolHooks) (_ string, err error) {

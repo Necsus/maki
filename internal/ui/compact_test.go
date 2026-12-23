@@ -64,7 +64,7 @@ func TestCompactFailedStreamKeepsContext(t *testing.T) {
 		{"vide", `data: {"type":"response.completed"}` + "\n\n", "réponse vide"},
 		{"outil", partial + readStream, "Le compactage n’exécute pas d’outil."},
 		{"flux interrompu", partial, "flux interrompu avant confirmation"},
-		{"fenêtre dépassée", `data: {"type":"response.failed","response":{"error":{"code":"context_length_exceeded"}}}` + "\n\n", "échec de la génération"},
+		{"fenêtre dépassée", `data: {"type":"response.failed","response":{"error":{"code":"context_length_exceeded"}}}` + "\n\n", "fenêtre de contexte dépassée"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tr := &localTransport{streams: []string{compactStream, tc.stream}}

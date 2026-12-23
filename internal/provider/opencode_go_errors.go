@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"unicode"
+
+	"github.com/necsus/maki/internal/provider/responses"
 )
 
 func (p openCode) goHTTPError(response *http.Response, session string) error {
@@ -26,24 +28,33 @@ func (p openCode) goHTTPError(response *http.Response, session string) error {
 	if status < 400 || status >= 500 {
 		return fmt.Errorf("OpenCode Go : HTTP %d", status)
 	}
-	if reason := p.goHTTPReason(response.Body, session); reason != "" {
+	problem := goHTTPFailure(response.Body)
+	if err := problem.Unwrap(); err != nil {
+		return fmt.Errorf("OpenCode Go : %w (HTTP %d)", err, status)
+	}
+	if reason := p.goReason(problem.Message, session); reason != "" {
 		fallback = reason
 	}
 	return fmt.Errorf("OpenCode Go : %s (HTTP %d)", fallback, status)
 }
 
-func (p openCode) goHTTPReason(body io.Reader, session string) string {
+func goHTTPFailure(body io.Reader) responses.Failure {
 	const maxErrorBody = 8 << 10
 	var envelope struct {
 		Error struct {
+			Code    json.RawMessage `json:"code"`
 			Message json.RawMessage `json:"message"`
 		} `json:"error"`
 	}
 	data, err := io.ReadAll(io.LimitReader(body, maxErrorBody+1))
 	if err != nil || len(data) > maxErrorBody || json.Unmarshal(data, &envelope) != nil {
-		return ""
+		return responses.Failure{}
 	}
-	return p.goReason(envelope.Error.Message, session)
+	var code string
+	if json.Unmarshal(envelope.Error.Code, &code) != nil {
+		code = ""
+	}
+	return responses.Failure{Code: code, Message: envelope.Error.Message}
 }
 
 // Ne retenir qu’un motif court et imprimable, jamais le corps ou le code distant.

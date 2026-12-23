@@ -112,6 +112,9 @@ func (p openCode) request(ctx context.Context, method, path string, body []byte,
 		}
 		return nil, err
 	}
+	if err := responses.ReadHTTPContextError(response); err != nil {
+		return nil, fmt.Errorf("%s : %w", p.label(), err)
+	}
 	return nil, openCodeHTTPError(response.StatusCode)
 }
 
@@ -198,6 +201,9 @@ func (p openCode) containsSecret(text, session string) bool {
 func (p openCode) plainStreamError(err error, session string) error {
 	var failure *responses.Failure
 	if errors.As(err, &failure) {
+		if err := failure.Unwrap(); err != nil {
+			return fmt.Errorf("%s : %w", p.label(), err)
+		}
 		if p.goPlan {
 			if reason := p.goReason(failure.Message, session); reason != "" {
 				return fmt.Errorf("OpenCode Go : erreur de flux : %s", reason)

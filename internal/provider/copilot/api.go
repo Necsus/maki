@@ -48,6 +48,14 @@ func (p *Provider) do(req *http.Request) (*http.Response, error) {
 			}
 			return nil, err
 		}
+		if req.Method == http.MethodPost {
+			switch req.URL.Path {
+			case responsesPath, completionsPath, messagesPath:
+				if err := responses.ReadHTTPContextError(resp); err != nil {
+					return nil, fmt.Errorf("GitHub Copilot : %w", err)
+				}
+			}
+		}
 		return nil, failure(resp.StatusCode, "")
 	}
 	return resp, nil
@@ -308,6 +316,8 @@ func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, 
 
 func failure(status int, code string) error {
 	switch {
+	case code == "context_length_exceeded":
+		return fmt.Errorf("GitHub Copilot : %w", agent.ErrContextWindowExceeded)
 	case status == http.StatusUnauthorized:
 		return errors.New("GitHub Copilot : session expirée ou refusée ; utiliser -provider copilot -logout puis se reconnecter")
 	case status == http.StatusForbidden:
