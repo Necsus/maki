@@ -17,7 +17,8 @@ func newNativeToolLoop(t *testing.T, streams ...string) (*tui, *localTransport) 
 	t.Helper()
 	t.Chdir(t.TempDir())
 	tr := &localTransport{show: `{"capabilities":["tools"]}`, streams: streams}
-	m := newTUI(t.Context(), readAgent(t, "ollama", tr), SessionInfo{Provider: "ollama", Model: "test", Tools: selectTestTools(t, nil)}, false)
+	files := "read,ls,find,grep,edit,write"
+	m := newTUI(t.Context(), readAgent(t, "ollama", tr), SessionInfo{Provider: "ollama", Model: "test", Tools: selectTestTools(t, &files)}, false)
 	m.resize(100, 25)
 	return m, tr
 }
@@ -96,7 +97,8 @@ func TestToolRefusalKeepsPreviousContext(t *testing.T) {
 		}
 		return run(ctx, args, authorize)
 	}
-	m.session.Tools = selectTestTools(t, nil, tool)
+	option := "ls,echo_test"
+	m.session.Tools = selectTestTools(t, &option, tool)
 	finishModelTurn(t, m, "Tour précédent")
 	before := m.conversation
 	submitModelTest(m, "Utilise ls puis echo_test.")

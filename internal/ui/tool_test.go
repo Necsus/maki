@@ -133,9 +133,10 @@ func TestReadToolNotAdvertised(t *testing.T) {
 			t.Fatal("exécution inattendue")
 			return "", nil
 		})
-		tools := selectTestTools(t, nil, fake)
+		option := "echo_test"
+		tools := selectTestTools(t, &option, fake)
 		session := SessionInfo{Tools: tools}
-		if status := session.toolsCommand(a, "/tools", true); !strings.Contains(status, "echo_test: unavailable ("+tc.reason+")") {
+		if status := session.toolsCommand(a, "/tools", true); !strings.Contains(status, "echo_test: enabled · unavailable ("+tc.reason+")") {
 			t.Errorf("%s %s : %s", tc.provider, tc.show, status)
 		}
 		if _, err := a.AskWithTools(t.Context(), initialContext(true), "bonjour", io.Discard, tools, agent.ToolHooks{}); err != nil || len(tools.Definitions(a)) != 0 || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {

@@ -51,9 +51,12 @@ func (m *tui) inset() int {
 
 // Ne pas remettre en forme les tours précédents à chaque fragment.
 func (m *tui) reflow() {
+	m.rows = nil
 	if m.inspection != "" {
 		if m.inspectedContext != nil {
-			m.viewport.SetContent(m.styles.contextView(m.inspectedContext, m.width))
+			content, rows := m.styles.contextView(m.inspectedContext, m.width)
+			m.rows = rows
+			m.viewport.SetContent(content)
 		} else {
 			text := lipgloss.NewStyle().Width(m.width).Render(m.inspection)
 			m.viewport.SetContent(m.styles.command.paint(text))
@@ -70,6 +73,11 @@ func (m *tui) reflow() {
 	var content strings.Builder
 	content.WriteString(welcome)
 	content.WriteString("\n\n")
+	// La première question commence sur la dernière ligne de ce préambule.
+	m.rows = make(textRows, strings.Count(content.String(), "\n"))
+	if m.exchanges[0].question == "" {
+		m.rows.blank()
+	}
 	padding := m.inset()
 	if m.styles.question == "" {
 		// Sans fond ni préfixe, le retrait distingue la question de la réponse.
@@ -78,7 +86,7 @@ func (m *tui) reflow() {
 	question := lipgloss.NewStyle().Width(m.width).Padding(1, padding)
 	for i, x := range m.exchanges {
 		if i > 0 {
-			content.WriteString(m.response(m.exchanges[i-1]))
+			content.WriteString(m.renderResponse(m.exchanges[i-1], &m.rows))
 		}
 		// Un envoi bloqué affiche seulement l’avertissement, sans bulle de question.
 		if x.question == "" {
@@ -88,12 +96,13 @@ func (m *tui) reflow() {
 			content.WriteByte('\n')
 		}
 		block := question.Render(x.question)
+		m.rows.wrapped(x.question, block, padding, questionWrap)
 		if x.local {
 			block = m.styles.command.paint(block)
 		}
 		content.WriteString(m.styles.question.paint(block))
 	}
-	m.history = content.String()
+	m.history, m.historyRows = content.String(), len(m.rows)
 	m.refresh()
 }
 
@@ -102,7 +111,8 @@ func (m *tui) refresh() {
 		return
 	}
 	follow := m.viewport.AtBottom()
-	m.viewport.SetContent(m.history + m.response(m.current()))
+	m.rows = m.rows[:m.historyRows]
+	m.viewport.SetContent(m.history + m.renderResponse(m.current(), &m.rows))
 	m.layoutViewport(follow)
 }
 
@@ -119,7 +129,7 @@ func (m *tui) layoutViewport(follow bool) {
 	}
 }
 
-func (m *tui) response(x *exchange) string {
+func (m *tui) renderResponse(x *exchange, rows *textRows) string {
 	if x.answer.Len() == 0 && len(x.tools) == 0 && len(x.liveTool) == 0 && x.notice == "" {
 		return ""
 	}
@@ -127,18 +137,27 @@ func (m *tui) response(x *exchange) string {
 	// Cinq lignes pour l’éditeur et ses deux barres, trois pour le texte et ses marges.
 	vertical := m.height >= 8
 	var block strings.Builder
-	if vertical {
+	blank := func() {
 		block.WriteByte('\n')
+		rows.blank()
 	}
-	width := m.width - 2*m.inset()
+	if vertical {
+		blank()
+	}
+	inset := m.inset()
+	width := m.width - 2*inset
 	style := lipgloss.NewStyle().Width(width)
-	prefix := "\n" + strings.Repeat(" ", m.inset())
+	prefix := "\n" + strings.Repeat(" ", inset)
 	writeText := func(text string) {
 		for line := range strings.SplitSeq(text, "\n") {
 			block.WriteString(prefix)
 			// Seules les lignes à replier ont besoin du remplissage de Lip Gloss.
 			if strings.ContainsRune(line, '\t') || lipgloss.Width(line) > width {
-				line = strings.ReplaceAll(style.Render(line), "\n", prefix)
+				wrapped := style.Render(line)
+				rows.wrapped(line, wrapped, inset, answerWrap)
+				line = strings.ReplaceAll(wrapped, "\n", prefix)
+			} else {
+				rows.add(inset, line, "\n")
 			}
 			block.WriteString(line)
 		}
@@ -146,21 +165,21 @@ func (m *tui) response(x *exchange) string {
 	for i, tool := range x.tools {
 		if tool.before != "" {
 			if i > 0 {
-				block.WriteByte('\n')
+				blank()
 			}
 			writeText(tool.before)
-			block.WriteByte('\n')
+			blank()
 		}
 		for _, line := range tool.lines {
-			line.write(&block, prefix, width)
+			line.writeRows(&block, prefix, width, rows)
 		}
 	}
 	for _, line := range x.liveTool {
-		line.write(&block, prefix, width)
+		line.writeRows(&block, prefix, width, rows)
 	}
 	if x.answer.Len() > 0 {
 		if len(x.tools) > 0 || len(x.liveTool) > 0 {
-			block.WriteByte('\n')
+			blank()
 		}
 		writeText(x.answer.String())
 	}
@@ -168,7 +187,7 @@ func (m *tui) response(x *exchange) string {
 		writeText(x.notice)
 	}
 	if vertical {
-		block.WriteByte('\n')
+		blank()
 	}
 	return block.String()
 }

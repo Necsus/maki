@@ -59,7 +59,7 @@ func TestParseToolOptions(t *testing.T) {
 		args                                                                                             []string
 		readDisabled, shellDisabled, lsDisabled, findDisabled, grepDisabled, editDisabled, writeDisabled bool
 	}{
-		{nil, false, false, false, false, false, false, false},
+		{nil, false, false, true, true, true, false, false},
 		{[]string{"-tools=read"}, false, true, true, true, true, true, true},
 		{[]string{"-tools", "read,read"}, false, true, true, true, true, true, true},
 		{[]string{"-tools=" + shellTool}, true, false, true, true, true, true, true},

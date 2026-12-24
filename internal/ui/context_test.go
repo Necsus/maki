@@ -243,7 +243,7 @@ func TestContextRoles(t *testing.T) {
 		{Role: "assistant", Content: "Une réponse"},
 	}}
 	blocks := contextBlocks(c, []agent.ToolDefinition{{Name: "read", Description: "Lire"}})
-	view := p.contextView(blocks, 80)
+	view, _ := p.contextView(blocks, 80)
 	for _, want := range []string{
 		p.gray.paint("Last successful turn (tokens)"),
 		p.salmon.paint("SYSTEM · Maki instructions"),
@@ -261,8 +261,8 @@ func TestContextRoles(t *testing.T) {
 		t.Fatal("le contenu d’un résultat a modifié la présentation")
 	}
 	for _, width := range []int{1, 4, 17, 80} {
-		view := p.contextView(blocks, width)
-		if plain := (palette{}).contextView(blocks, width); plain != ansi.Strip(view) || lipgloss.Width(view) > width {
+		view, _ := p.contextView(blocks, width)
+		if plain, _ := (palette{}).contextView(blocks, width); plain != ansi.Strip(view) || lipgloss.Width(view) > width {
 			t.Fatalf("affichage différent sans couleur ou trop large à %d colonnes : %q", width, view)
 		}
 	}

@@ -20,11 +20,11 @@ func writeDefinition() Tool {
 	tool := Tool{
 		ToolDefinition: ToolDefinition{
 			Name:        writeName,
-			Description: "Create or replace an entire text file. Use create for a new file and replace for an existing file. Does not create directories. Within the automatic scope, writes proceed without confirmation. Call write on its own, then respond without making any further calls.",
+			Description: "Write a whole text file in an existing directory. Call alone, then answer without further calls.",
 			Parameters: map[string]ToolParameter{
-				"path":      {Type: "string", Description: "Text file with or without an extension in an existing directory. Use a path relative to the launch directory or an absolute path for an exception."},
-				"operation": {Type: "string", Description: "create to create without overwriting, or replace to replace an existing file in full."},
-				"content":   {Type: "string", Description: "Entire file contents as UTF-8 without NUL bytes. An empty string produces an empty file."},
+				"path":      {Type: "string", Description: filePathDescription},
+				"operation": {Type: "string", Description: "create for a new file, replace for an existing one."},
+				"content":   {Type: "string", Description: "Full UTF-8 content, possibly empty, without NUL."},
 			},
 		},
 		mutate: func(ctx context.Context, args map[string]any, authorize ToolAuthorize) (MutationResult, error) {

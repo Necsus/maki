@@ -70,6 +70,64 @@ func TestTUIEditor(t *testing.T) {
 	}
 }
 
+func TestTUICtrlCClearsInput(t *testing.T) {
+	a, p := contextAgent(t)
+	m := newTUI(t.Context(), a, SessionInfo{}, false)
+	const question = "un\ndeux"
+	finishModelTurn(t, m, question)
+	before := slices.Clone(m.conversation.Messages)
+	typeKeys(m, "brouillon")
+	checkRecall(t, m, tea.KeyUp, question)
+	if cmd := key(m, tea.KeyCtrlC); cmd != nil || m.quitting || m.editor.Value() != "" {
+		t.Fatal("le premier Ctrl+C doit vider l’éditeur sans quitter")
+	}
+	checkLayout(t, m, 1)
+	checkRecall(t, m, tea.KeyDown, "")
+	checkRecall(t, m, tea.KeyUp, question)
+	checkRecall(t, m, tea.KeyDown, "")
+	if len(p.inputs) != 1 || !slices.Equal(m.conversation.Messages, before) {
+		t.Fatal("Ctrl+C a envoyé une requête ou changé le contexte")
+	}
+}
+
+func TestTUIQuitDelay(t *testing.T) {
+	m := newTUI(t.Context(), nil, SessionInfo{}, false)
+	start := time.Now()
+	if cmd := m.clearOrQuit(start); cmd != nil || m.quitting {
+		t.Fatal("un éditeur déjà vide demande aussi deux pressions")
+	}
+	typeKeys(m, "/")
+	if rows, _ := m.commandMenuSize(); rows == 0 {
+		t.Fatal("menu de commandes absent")
+	}
+	if cmd := m.clearOrQuit(start.Add(500 * time.Millisecond)); cmd != nil || m.quitting || m.editor.Value() != "" {
+		t.Fatal("une pression à 500 ms doit vider la saisie sans quitter")
+	}
+	if rows, _ := m.commandMenuSize(); rows != 0 {
+		t.Fatal("le menu ne doit pas survivre à l’effacement")
+	}
+	cmd := m.clearOrQuit(start.Add(999 * time.Millisecond))
+	if cmd == nil || !m.quitting {
+		t.Fatal("une seconde pression à 499 ms doit quitter")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("commande de sortie absente")
+	}
+}
+
+func TestTUICtrlCDoesNotInterrupt(t *testing.T) {
+	m := newConversation(t, func(ctx context.Context, _ io.Writer) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	turn := m.turn
+	if cmd := key(m, tea.KeyCtrlC); cmd != nil || m.quitting || m.turn != turn || turn.ctx.Err() != nil {
+		t.Fatal("une seule pression ne doit pas interrompre le tour")
+	}
+	key(m, tea.KeyEsc)
+	checkFinalText(t, m, "Generation interrupted.")
+}
+
 func newConversation(t *testing.T, f chatFunc) *tui {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -209,6 +267,10 @@ func TestTUIErrors(t *testing.T) {
 		}
 		checkFinalText(t, m, want)
 	}
+}
+
+func (m *tui) response(x *exchange) string {
+	return m.renderResponse(x, &textRows{})
 }
 
 func transcript(m *tui) string {
@@ -445,8 +507,9 @@ func (s scenario) Init() tea.Cmd {
 func (s scenario) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	_, cmd := s.tui.Update(msg)
 	if part, ok := msg.(fragmentMsg); ok {
-		if s.interrupt && !part.done {
-			return s, tea.Batch(cmd, func() tea.Msg { return tea.KeyMsg{Type: tea.KeyCtrlC} })
+		if s.interrupt && part.text != "" {
+			ctrlC := func() tea.Msg { return tea.KeyMsg{Type: tea.KeyCtrlC} }
+			return s, tea.Batch(cmd, tea.Sequence(ctrlC, ctrlC))
 		}
 		if !s.interrupt && part.done {
 			return s, tea.Sequence(cmd, tea.Quit)
@@ -537,7 +600,7 @@ func TestTUIFullScreen(t *testing.T) {
 		log := transcript(m)
 		if interrupt {
 			if !m.quitting || !strings.Contains(log, "  inachevé") {
-				t.Fatalf("Ctrl+C : %q", log)
+				t.Fatalf("double Ctrl+C : %q", log)
 			}
 			continue
 		}

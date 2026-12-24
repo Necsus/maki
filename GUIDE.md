@@ -186,12 +186,20 @@ En plein écran, saisis ta question entre les deux traits. Le fournisseur et le 
 
 | Touche ou geste | Action |
 | --- | --- |
-| Flèches | Déplacer le curseur dans le brouillon. |
+| `←` et `→` | Déplacer le curseur dans la ligne. |
+| `↑` et `↓` | Changer de ligne dans le brouillon. Sur la première ligne, `↑` rappelle les questions précédentes. Sur la dernière, `↓` revient aux plus récentes, puis au brouillon initial. |
 | `Ctrl+J` | Insérer une nouvelle ligne. |
 | `Entrée` | Envoyer la question. |
 | `Échap` | Interrompre la génération, quitter `/context` ou annuler une sélection. |
+| Clic-glisser sur macOS | Sélectionner le texte visible dans la conversation ou `/context`. Relâcher pour le copier. |
 | Molette, pavé tactile, `Page précédente` ou `Page suivante` | Faire défiler la conversation. |
-| `Ctrl+C` | Quitter Maki, même pendant une génération. |
+| `Ctrl+C` | Vider le brouillon. Une seconde pression à moins de 500 ms quitte Maki, même si le brouillon était vide ou si une génération est en cours. |
+
+Sur macOS, fais glisser la souris **sans `Maj`** pour limiter la sélection au panneau Maki, même sous Herdr. Le texte reste fixe pendant le geste. Au relâchement, Maki remplace le contenu du presse-papiers via `pbcopy`, sans `Cmd+C`. La copie conserve les retours à la ligne et l’indentation du texte, sans les coupures dues à la largeur du panneau ni les barres ajoutées par `/context`. Un clic simple ou un glissement limité à la marge ne copie rien. Si tu fais défiler le texte pendant le geste, la sélection est annulée.
+
+Le premier `Ctrl+C` ne touche ni au contexte ni aux questions déjà envoyées. Les écrans modaux gardent leurs propres raccourcis.
+
+Tu peux modifier une question rappelée sans changer l’original. Seule `Entrée` l’envoie. Maki garde tes questions en mémoire jusqu’à sa fermeture, même après une interruption ou `/clear`. Le rappel ne rétablit pas les échanges effacés dans le contexte du modèle. Les commandes locales ne figurent pas dans cet historique.
 
 Un dégradé orange parcourt le trait supérieur de la saisie en aller-retour pendant le tour, de l’attente à la fin de la réponse. Avec `NO_COLOR`, une courte encoche suit le même trajet sans couleur. `Échap` interrompt la génération et le trait redevient continu. La réponse apparaît progressivement. Remonte pour relire un passage sans que les nouveaux fragments déplacent le texte. Reviens en bas pour reprendre le suivi. En cas d’échec après le premier fragment, Maki signale que la réponse est partielle. À la sortie, le terminal précédent réapparaît sans que Maki y réimprime la conversation.
 
@@ -220,9 +228,11 @@ Maki annonce le compactage après la réponse et ne tente pas de compacter le r�
 
 ### Choisir les outils proposés
 
-`-tools` fixe l’état initial : sans l’option, les sept outils natifs sont sélectionnés (`read`, `bash` ou `powershell` selon le système, `ls`, `find`, `grep`, `edit` et `write`). Seuls les outils disponibles sur la machine et la route choisie sont proposés au modèle. `-tools ls` active seulement `ls` au démarrage ; pour plusieurs outils, sépare leurs noms par des virgules. `-tools=` les désactive tous au démarrage. Un nom inconnu arrête le lancement avant tout contact fournisseur.
+Par défaut, Maki sélectionne `read`, le shell natif (`bash` sur macOS/Linux, `powershell` sur Windows), `edit` et `write`. Le catalogue comprend aussi `ls`, `find` et `grep`, désactivés au démarrage. Seuls les outils sélectionnés et compatibles avec la machine, le mode et la route sont proposés au modèle. Si le shell manque, Maki ne le remplace pas.
 
-Tape `/tools` pour voir les états. `/tools disable read` désactive `read` pour le prochain envoi et `/tools enable read` l’active, même après un lancement avec `-tools=`. Les choix survivent à `/clear` et au changement de fournisseur ou de modèle, mais pas à une relance. La commande fonctionne aussi en mode texte interactif et avec `-debug`, où les outils restent indisponibles.
+`-tools` remplace la sélection initiale. Par exemple, `-tools ls,grep` ne sélectionne que ces deux outils et `-tools=` démarre sans outils. Un nom inconnu arrête le lancement avant tout contact fournisseur.
+
+Tape `/tools` pour voir la sélection (`enabled` ou `disabled`) et les motifs d’indisponibilité (`unavailable`). Pour ajouter `grep` au prochain envoi, tape `/tools enable grep`, même après un démarrage sans outils. Retire-le avec `/tools disable grep`. Ces choix survivent à `/clear` et au changement de fournisseur ou de modèle, mais pas à un redémarrage. La commande fonctionne aussi en mode texte interactif et avec `-debug`, où les outils restent indisponibles.
 
 `/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Les [accords ponctuels](#autoriser-un-accès-hors-périmètre) concernent les outils de fichiers. Le shell n’est pas soumis à ces contrôles. Pour n’autoriser que les outils de lecture dédiés, démarre avec `-tools read,ls,find,grep`.
 
@@ -310,7 +320,7 @@ Une recherche couvre au plus 8 niveaux de sous-dossiers depuis le départ et 2�
 
 ### Rechercher du texte
 
-Dans un dossier de données fictives, crée `exemple.txt` avec `axb` puis `a.b` sur la ligne suivante. Lance Maki, avec `-tools grep` si tu veux isoler cet outil, et demande « Utilise `grep` avec le motif `a.b` dans `.` ». Si le modèle appelle l’outil et termine son tour, `/context` montre `"exemple.txt":2: "a.b"`, sans la première ligne. Le motif est littéral, sensible à la casse, non vide et limité à 255 octets sur une seule ligne. `path` désigne le dossier de lancement (`.`) ou un sous-dossier relatif.
+Dans un dossier de données fictives, crée `exemple.txt` avec `axb` puis `a.b` sur la ligne suivante. Lance Maki avec `-tools grep` ou tape `/tools enable grep` en cours de session, puis demande « Utilise `grep` avec le motif `a.b` dans `.` ». Si le modèle appelle l’outil et termine son tour, `/context` montre `"exemple.txt":2: "a.b"`, sans la première ligne. Le motif est littéral, sensible à la casse, non vide et limité à 255 octets sur une seule ligne. `path` désigne le dossier de lancement (`.`) ou un sous-dossier relatif.
 
 Dans le périmètre automatique, `grep` lit plusieurs fichiers et peut transmettre chaque ligne correspondante sans confirmation, même à un modèle distant. La ligne peut contenir des données sensibles en plus de la chaîne cherchée. Tape `/tools disable grep` pour empêcher de nouveaux parcours. Après un tour réussi, les extraits restent dans `/context` et suivent le prochain envoi, même après un changement de fournisseur, sans rouvrir les fichiers. `/clear` les retire du contexte mais n’annule pas un envoi déjà effectué. La trace du fil montre la demande et son statut, sans recopier les lignes.
 
@@ -354,6 +364,14 @@ Le relevé ventile les inférences par fournisseur et modèle : entrée hors cac
 Le cumul comprend les relances après outil et les compactages. L’exécution locale d’un outil ne compte pas comme inférence. Un compactage manuel constitue son propre tour ; un compactage automatique est rattaché au tour qui le déclenche. `/clear` et les changements de modèle ou de fournisseur conservent le cumul. Rien n’est écrit sur disque et un nouveau lancement repart de zéro.
 
 OpenCode à l’usage fournit ses tarifs dans le catalogue déjà consulté par Maki. Pour les abonnements, Maki utilise un équivalent API identifiable dans un [instantané embarqué de models.dev](DEVELOPPEMENT.md#actualiser-les-tarifs-de-référence), sans le télécharger à l’exécution. Ce tarif standard peut être périmé et ne dit rien du débit réel ni des quotas du forfait. Pour la facture ou l’imputation d’une requête, consulte le fournisseur.
+
+### Mesurer le volume des outils
+
+```sh
+go test ./internal/ui -run '^TestToolContextVolume$' -v
+```
+
+Le test compare la sélection par défaut au catalogue complet sur la même route Responses simulée, avec la même question et deux sorties fictives de `bash`. Il mesure en octets JSON la valeur de `instructions`, le tableau `tools` et la somme des deux valeurs `output` à la relance. Chaque sortie garde son avertissement même si tu désactives le shell. Ces tailles ne mesurent ni les tokens facturés ni la réutilisation du cache.
 
 ### Comparer le préfixe lors d’une lecture
 

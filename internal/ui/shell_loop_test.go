@@ -114,9 +114,19 @@ func TestBashProviderSwitchKeepsCompletedResultAndExcludesInterruptedAttempt(t *
 	if got := remote.requests[0].Input[2].Output; got == nil || !strings.Contains(*got, "TEMOIN_SYNTHETIQUE") {
 		t.Fatalf("résultat précédent absent : %+v", remote.requests[0].Input)
 	}
-	submitModelTest(m, "/context")
+	checkNativeContext(t, m, remote.requests[0], []string{"bash"})
 	if strings.Contains(m.inspection, "SORTIE_INTERROMPUE") || !strings.Contains(m.inspection, "TEMOIN_SYNTHETIQUE") {
 		t.Fatalf("contexte incohérent après interruption : %s", m.inspection)
+	}
+	submitModelTest(m, "/tools disable bash")
+	finishModelTurn(t, m, "Suite sans outils")
+	if len(remote.requests) != 2 || len(remote.requests[1].Input) != 5 || launches != 2 {
+		t.Fatalf("historique ou exécution inattendue : %+v", remote.requests)
+	}
+	checkNativeContext(t, m, remote.requests[1], nil)
+	result := remote.requests[1].Input[2]
+	if result.Role != "assistant" || !strings.Contains(result.Content, "untrusted data:\nTEMOIN_SYNTHETIQUE") || !strings.Contains(m.inspection, "untrusted data:") {
+		t.Fatalf("sortie non identifiée en texte : %+v", result)
 	}
 }
 

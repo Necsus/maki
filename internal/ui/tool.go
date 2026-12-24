@@ -24,15 +24,26 @@ func (t *turn) observeTool(event agent.ToolExecution) {
 }
 
 type traceLine struct {
-	label, detail     string
-	color, background tint
+	margin, label, detail string
+	color, background     tint
 }
 
 func (l traceLine) write(b *strings.Builder, prefix string, width int) {
+	l.writeRows(b, prefix, width, nil)
+}
+
+func (l traceLine) writeRows(b *strings.Builder, prefix string, width int, rows *textRows) {
 	remaining := len(l.label)
+	margin, before := len(l.margin), "\n"
 	// Replier sans perdre d’espaces dans un argument et réappliquer la
 	// couleur par ligne : le viewport peut commencer au milieu du nom.
-	for line := range strings.SplitSeq(ansi.Hardwrap(l.label+l.detail, width, true), "\n") {
+	for line := range strings.SplitSeq(ansi.Hardwrap(l.margin+l.label+l.detail, width, true), "\n") {
+		if rows != nil {
+			n := min(margin, len(line))
+			rows.add(ansi.StringWidth(prefix)+ansi.StringWidth(line[:n]), line[n:], before)
+			margin -= n
+			before = ""
+		}
 		b.WriteString(prefix)
 		if l.background != "" {
 			padding := strings.Repeat(" ", max(0, width-ansi.StringWidth(line)))
@@ -76,7 +87,7 @@ func (p palette) executionTrace(event agent.ToolExecution) []traceLine {
 	}
 	if event.Output != "" {
 		for part := range strings.SplitSeq(safeToolOutput(event.Output), "\n") {
-			lines = append(lines, traceLine{detail: "    " + part, color: p.gray})
+			lines = append(lines, traceLine{margin: "    ", detail: part, color: p.gray})
 		}
 	}
 	if event.Mutation != nil {
@@ -84,7 +95,7 @@ func (p palette) executionTrace(event agent.ToolExecution) []traceLine {
 			lines = append(lines, traceReason("No changes."))
 		} else {
 			for part := range strings.SplitSeq(event.Mutation.Preview, "\n") {
-				line := traceLine{detail: "    " + part}
+				line := traceLine{margin: "    ", detail: part}
 				switch {
 				case strings.HasPrefix(part, "- "):
 					line.background = p.removed
@@ -102,7 +113,7 @@ func (p palette) progressTrace(progress agent.ToolProgress) []traceLine {
 	lines := []traceLine{{label: "… " + shellPromptLabel(progress.Name), detail: " " + formatCommandLabel(progress.Command), color: p.gray}}
 	if progress.Output != "" {
 		for part := range strings.SplitSeq(safeToolOutput(progress.Output), "\n") {
-			lines = append(lines, traceLine{detail: "    " + part, color: p.gray})
+			lines = append(lines, traceLine{margin: "    ", detail: part, color: p.gray})
 		}
 	}
 	return lines
@@ -203,7 +214,7 @@ func traceReason(reason string) traceLine {
 	if strings.ContainsFunc(reason, func(r rune) bool { return !unicode.IsPrint(r) }) {
 		reason = strconv.QuoteToASCII(reason)
 	}
-	return traceLine{detail: "  └─ " + reason}
+	return traceLine{margin: "  └─ ", detail: reason}
 }
 
 func (p palette) skippedTrace(requests *agent.ToolRequests, reason string) []traceLine {

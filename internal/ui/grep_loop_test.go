@@ -97,7 +97,8 @@ func TestGrepRefusalAndCancellationDoNotSendResults(t *testing.T) {
 					}
 				}
 				var err error
-				if m.session.Tools, err = agent.SelectTools(tools, nil); err != nil {
+				option := "grep"
+				if m.session.Tools, err = agent.SelectTools(tools, &option); err != nil {
 					t.Fatal(err)
 				}
 			}

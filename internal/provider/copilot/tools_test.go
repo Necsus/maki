@@ -50,7 +50,7 @@ func TestCopilotToolRoundTripAllProtocols(t *testing.T) {
 			return fmt.Sprintf("%s×%d", args["word"].(string), args["count"].(int)), nil
 		},
 	}
-	selection, err := agent.SelectTools([]agent.Tool{echoTool}, nil)
+	selection, err := agent.SelectTools([]agent.Tool{echoTool}, &echoTool.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +126,8 @@ func TestCopilotToolRoundTripAllProtocols(t *testing.T) {
 					return reply(200, tc.first)
 				case 2:
 					return reply(200, strings.NewReplacer("call_1", "call_2", "fc_1", "fc_2").Replace(tc.first))
+				case 4:
+					return reply(200, strings.ReplaceAll(tc.first, "word", "extra"))
 				default:
 					return reply(200, tc.second)
 				}
@@ -153,11 +155,21 @@ func TestCopilotToolRoundTripAllProtocols(t *testing.T) {
 					t.Fatalf("mesures d’une demande : %+v", u)
 				}
 			}
+			for _, part := range []string{`"count":{"type":"integer","minimum":1,"maximum":5,"default":1}`, `"additionalProperties":false`} {
+				if !strings.Contains(string(bodies[0]), part) {
+					t.Errorf("contrat incomplet : %s absent de %s", part, bodies[0])
+				}
+			}
 			tc.checkSecond(t, bodies[1])
 			tc.checkSecond(t, bodies[2])
 			final := string(bodies[2])
 			if strings.Count(final, `"call_2"`) != 2 || strings.LastIndex(final, `"call_1"`) >= strings.Index(final, `"call_2"`) {
 				t.Fatalf("ordre des paires : %s", final)
+			}
+			_, err = a.AskWithTools(t.Context(), agent.NewConversation(), "Appel invalide", io.Discard, selection, agent.ToolHooks{})
+			var rejected *agent.ToolRequests
+			if !errors.As(err, &rejected) || len(rejected.Calls) != 1 || rejected.Calls[0].Problem != "invalid arguments" || len(bodies) != 4 {
+				t.Fatalf("arguments hors contrat non rejetés : %+v (%v)", rejected, err)
 			}
 		})
 	}

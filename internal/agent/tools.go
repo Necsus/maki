@@ -48,38 +48,42 @@ func NativeTools() []Tool {
 	return []Tool{readDefinition(), shellDefinition(), lsDefinition(), findDefinition(), grepDefinition(), editDefinition(), writeDefinition()}
 }
 
+const (
+	filePathDescription      = "Relative to launch directory or absolute if external. No symlinks or .. traversal."
+	directoryPathDescription = "Directory (. for launch directory). " + filePathDescription
+)
+
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
+
+func selectedByDefault(name string) bool {
+	return name == readName || IsShellTool(name) || name == editName || name == writeName
+}
 
 func SelectTools(tools []Tool, option *string) (*ToolSelection, error) {
 	var selection ToolSelection
-	known := make(map[string]bool, len(tools))
-	for _, tool := range tools {
-		if known[tool.Name] {
+	known := make(map[string]int, len(tools))
+	for i, tool := range tools {
+		if _, ok := known[tool.Name]; ok {
 			return nil, fmt.Errorf("catalog: tool %q defined more than once", tool.Name)
 		}
 		entry, err := compileTool(tool)
 		if err != nil {
 			return nil, err
 		}
-		known[tool.Name] = true
+		known[tool.Name] = i
+		entry.enabled = option == nil && selectedByDefault(tool.Name)
 		selection.entries = append(selection.entries, entry)
 	}
-	chosen := known
-	if option != nil {
-		chosen = make(map[string]bool)
-		if *option != "" {
-			for part := range strings.SplitSeq(*option, ",") {
-				name := strings.TrimSpace(part)
-				if !known[name] {
-					return nil, fmt.Errorf("-tools: unknown tool %q", name)
-				}
-				chosen[name] = true
-			}
-		}
+	if option == nil || *option == "" {
+		return &selection, nil
 	}
-	for i := range selection.entries {
-		entry := &selection.entries[i]
-		entry.enabled = chosen[entry.Name]
+	for part := range strings.SplitSeq(*option, ",") {
+		name := strings.TrimSpace(part)
+		i, ok := known[name]
+		if !ok {
+			return nil, fmt.Errorf("-tools: unknown tool %q", name)
+		}
+		selection.entries[i].enabled = true
 	}
 	return &selection, nil
 }
@@ -240,12 +244,7 @@ func (s *ToolSelection) Status(a *Agent, modeRestriction string) []string {
 			reason = modelRestriction
 		}
 		if reason != "" {
-			unavailable := "unavailable (" + reason + ")"
-			if tool.enabled {
-				state = unavailable
-			} else {
-				state += " · " + unavailable
-			}
+			state += " · unavailable (" + reason + ")"
 		}
 		lines = append(lines, tool.Name+": "+state)
 	}

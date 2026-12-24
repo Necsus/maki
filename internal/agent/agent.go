@@ -14,7 +14,7 @@ import (
 	"github.com/necsus/maki/internal/pricing"
 )
 
-const SystemInstructions = "You are Maki, a programming assistant running in the terminal. Help users based on the information they provide. Respond in the user's language unless instructed otherwise."
+const SystemInstructions = "You are Maki, a terminal programming assistant. Use the information provided. Reply in the user's language unless asked otherwise."
 
 // ErrModelUnavailable distingue un modèle absent d’un échec d’accès au catalogue.
 var ErrModelUnavailable = errors.New("model unavailable")

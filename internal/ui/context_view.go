@@ -25,33 +25,44 @@ func (p palette) contextHeading(block contextBlock) (string, tint) {
 	}
 }
 
-func (p palette) contextView(blocks []contextBlock, width int) string {
+func (p palette) contextView(blocks []contextBlock, width int) (string, textRows) {
 	var b strings.Builder
+	var rows textRows
 	for i, block := range blocks {
 		if i > 0 {
 			b.WriteString("\n\n")
+			rows.blank()
 		}
 		title, color := p.contextHeading(block)
 		if title == "" {
-			b.WriteString(color.paint(ansi.Hardwrap(ansi.Wordwrap(block.body, width, ""), width, true)))
+			wrapped := ansi.Hardwrap(ansi.Wordwrap(block.body, width, ""), width, true)
+			rows.wrapped(block.body, wrapped, 0, contextWrap)
+			b.WriteString(color.paint(wrapped))
 			continue
 		}
-		b.WriteString(color.paint(ansi.Hardwrap(title, width, true)))
+		heading := ansi.Hardwrap(title, width, true)
+		rows.wrapped(title, heading, 0, hardWrap)
+		b.WriteString(color.paint(heading))
 		prefix := ""
 		if width >= 4 {
 			prefix = color.paint("│") + " "
 		}
 		// Poser la barre après le repli : même une ligne isolée par le défilement garde son origine.
-		space := width - ansi.StringWidth(prefix)
-		body := strings.ReplaceAll(block.body, "\t", "    ")
+		inset := ansi.StringWidth(prefix)
+		space := width - inset
+		body := strings.ReplaceAll(block.body, "\t", displayedTab)
+		mode := hardWrap
 		if block.role != "call" && block.role != "result" {
 			body = ansi.Wordwrap(body, space, "")
+			mode = contextWrap
 		}
-		for line := range strings.SplitSeq(ansi.Hardwrap(body, space, true), "\n") {
+		wrapped := ansi.Hardwrap(body, space, true)
+		rows.wrapped(block.body, wrapped, inset, mode)
+		for line := range strings.SplitSeq(wrapped, "\n") {
 			b.WriteByte('\n')
 			b.WriteString(prefix)
 			b.WriteString(line)
 		}
 	}
-	return b.String()
+	return b.String(), rows
 }

@@ -26,11 +26,11 @@ func editDefinition() Tool {
 	tool := Tool{
 		ToolDefinition: ToolDefinition{
 			Name:        editName,
-			Description: "Replace a literal passage in an existing text file, with or without an extension. The source text must occur exactly once. Within the automatic scope, the file is modified without confirmation. Call edit on its own, then respond without making any further calls.",
+			Description: "Replace one literal passage in an existing text file. Call alone, then answer without further calls.",
 			Parameters: map[string]ToolParameter{
-				"path":     {Type: "string", Description: "Path relative to the launch directory, or an absolute path for an exception. No symbolic links or .. traversal."},
-				"old_text": {Type: "string", Description: "Nonempty source text to match exactly, including line endings."},
-				"new_text": {Type: "string", Description: "Literal replacement. Use an empty string to remove the passage."},
+				"path":     {Type: "string", Description: filePathDescription},
+				"old_text": {Type: "string", Description: "Nonempty text matching exactly once, including line endings."},
+				"new_text": {Type: "string", Description: "Literal replacement; empty to delete the passage."},
 			},
 		},
 		mutate: func(ctx context.Context, args map[string]any, authorize ToolAuthorize) (MutationResult, error) {

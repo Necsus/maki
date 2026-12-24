@@ -161,7 +161,8 @@ func TestInterruptSecondTool(t *testing.T) {
 		<-ctx.Done()
 		return "", ctx.Err()
 	})
-	m.session.Tools = selectTestTools(t, nil, tool)
+	option := "ls,echo_test"
+	m.session.Tools = selectTestTools(t, &option, tool)
 	finishModelTurn(t, m, "Tour précédent")
 	before := m.conversation
 	submitModelTest(m, "Lancer les deux appels")

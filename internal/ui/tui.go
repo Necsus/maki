@@ -62,18 +62,27 @@ type tui struct {
 	width    int
 	height   int
 
+	input            inputHistory
+	mark             textSelection
+	copyText         func(context.Context, string) error
+	copying          bool
+	copyFailed       bool
+	copiedUntil      time.Time
 	conversation     *agent.Conversation
 	cost             sessionCost
 	inspection       string
 	inspectedContext []contextBlock
 	exchanges        []*exchange
 	history          string // rendu jusqu’à la dernière question incluse
+	historyRows      int
+	rows             textRows
 	turn             *turn
 	compactConsent   compactConsent
 	toolConsent      *toolConsent
 	autoCompact      *agent.Agent // Accord en mémoire pour cette instance du destinataire.
 	activity         activity
 	quitting         bool
+	lastCtrlC        time.Time
 	actions          ProviderActions
 	openAI           openAIAccess
 	copilotVerified  bool
@@ -91,6 +100,9 @@ func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	m := &tui{ctx: ctx, agent: a, session: session, styles: newPalette(color)}
 	if a != nil && session.Provider == "openai" {
 		m.openAI = openAIVerified
+	}
+	if runtime.GOOS == "darwin" {
+		m.copyText = pbcopy
 	}
 	m.updates.client = update.New()
 	m.conversation = initialContext(true)
@@ -118,6 +130,7 @@ func (m *tui) resize(width, height int) {
 	if m.width == width && m.height == height {
 		return
 	}
+	m.mark = textSelection{}
 	width = max(1, width)
 	if m.toolConsent != nil {
 		m.toolConsent.cursor = -1
@@ -235,8 +248,19 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case updateResult:
 		return m, m.receiveUpdate(msg)
 	case tea.MouseMsg:
-		if !m.updates.open && m.selection == nil && (msg.Button == tea.MouseButtonWheelUp || msg.Button == tea.MouseButtonWheelDown) {
-			m.viewport, _ = m.viewport.Update(msg)
+		return m, m.mouse(msg)
+	case clipboardResult:
+		m.copying, m.copyFailed = false, msg.err != nil
+		if m.copyFailed {
+			m.copiedUntil = time.Time{}
+			return m, nil
+		}
+		const duration = 1500 * time.Millisecond
+		m.copiedUntil = time.Now().Add(duration)
+		return m, tea.Tick(duration, func(now time.Time) tea.Msg { return copyNoticeExpired{now} })
+	case copyNoticeExpired:
+		if !msg.now.Before(m.copiedUntil) {
+			m.copiedUntil = time.Time{}
 		}
 		return m, nil
 	case localProbeResult:
@@ -252,6 +276,7 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case selectionResult:
 		return m, m.receiveSelection(msg)
 	case tea.KeyMsg:
+		m.mark, m.copyFailed = textSelection{}, false
 		if m.toolConsent != nil && msg.Type != tea.KeyCtrlC {
 			m.toolConsentKey(msg)
 			return m, nil
@@ -276,11 +301,10 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.viewport.PageDown()
 			return m, nil
 		case tea.KeyCtrlC:
-			m.quitting = true
-			if m.turn == nil {
-				return m, tea.Quit
+			if m.toolConsent != nil || m.compactConsent != noCompactConsent || m.quitting {
+				return m, m.quit()
 			}
-			m.turn.cancel()
+			return m, m.clearOrQuit(time.Now())
 		case tea.KeyEsc:
 			if m.turn != nil {
 				m.turn.cancel()
@@ -313,10 +337,33 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	var cmd tea.Cmd
-	m.editor, cmd = m.editor.Update(msg)
+	if key, ok := msg.(tea.KeyMsg); !ok || key.Alt || !m.recall(key.Type) {
+		m.editor, cmd = m.editor.Update(msg)
+	}
 	m.refreshCommandMenu()
 	m.layout(false)
 	return m, cmd
+}
+
+func (m *tui) clearOrQuit(now time.Time) tea.Cmd {
+	if !m.lastCtrlC.IsZero() && now.Sub(m.lastCtrlC) < 500*time.Millisecond {
+		return m.quit()
+	}
+	m.lastCtrlC = now
+	m.editor.Reset()
+	m.input.offset, m.input.draft = 0, ""
+	m.commands = commandMenu{}
+	m.layout(false)
+	return nil
+}
+
+func (m *tui) quit() tea.Cmd {
+	m.quitting = true
+	if m.turn == nil {
+		return tea.Quit
+	}
+	m.turn.cancel()
+	return nil
 }
 
 func (m *tui) submit() tea.Cmd {
@@ -325,12 +372,14 @@ func (m *tui) submit() tea.Cmd {
 		question = m.commands.matches[m.commands.cursor].name
 	}
 	m.commands = commandMenu{}
-	switch strings.TrimSpace(question) {
-	case "":
+	command := strings.TrimSpace(question)
+	if command == "" {
 		return nil
+	}
+	m.input.offset, m.input.draft = 0, ""
+	switch command {
 	case "/quit":
-		m.quitting = true
-		return tea.Quit
+		return m.quit()
 	case "/update":
 		m.editor.Reset()
 		m.layout(false)
@@ -393,6 +442,7 @@ func (m *tui) submit() tea.Cmd {
 		m.showLoginNotice()
 		return nil
 	}
+	m.input.sent = append(m.input.sent, question)
 	m.editor.Reset()
 	return m.startExchange(question, false)
 }
@@ -434,27 +484,38 @@ func (m *tui) header() string {
 }
 
 func (m *tui) footer() string {
+	if m.copyFailed {
+		return m.styles.red.paint(lipgloss.NewStyle().MaxWidth(m.width).Render("Clipboard copy failed (pbcopy)."))
+	}
 	u := m.conversation.Usage
 	counts := "  ↑ " + shortCount(u.Input) + "  ↓ " + shortCount(u.Output) + "  ◈ " + shortCount(u.Cached)
 	label := m.versionLabel(m.styles.gray)
 	available := m.width - lipgloss.Width(label)
-	if available < 3 {
+	left, color := m.dir, m.styles.gray
+	reserved := 3
+	if !m.copiedUntil.IsZero() {
+		left, color = "Copied", m.styles.green
+		reserved = len(left) + 2
+	}
+	if available < reserved {
+		if !m.copiedUntil.IsZero() {
+			label = color.paint(left)
+		}
 		return lipgloss.NewStyle().MaxWidth(m.width).Render(label)
 	}
 	stats := "  " + indicators(m.conversation)
-	if lipgloss.Width(counts+stats)+3 <= available {
+	if lipgloss.Width(counts+stats)+reserved <= available {
 		stats = counts + stats
-	} else if lipgloss.Width(stats)+3 > available {
+	} else if lipgloss.Width(stats)+reserved > available {
 		stats = ""
 	}
 	space := available - lipgloss.Width(stats) - 2
-	dir := m.dir
-	if lipgloss.Width(dir) > space {
-		dir = filepath.Join("…", filepath.Base(dir))
+	if lipgloss.Width(left) > space {
+		left = filepath.Join("…", filepath.Base(left))
 	}
-	dir = lipgloss.NewStyle().MaxWidth(space).Render(dir)
-	padding := strings.Repeat(" ", max(0, space-lipgloss.Width(dir)))
-	return m.styles.gray.paint(dir+padding+"  ") + label + m.styles.gray.paint(stats)
+	left = lipgloss.NewStyle().MaxWidth(space).Render(left)
+	padding := strings.Repeat(" ", max(0, space-lipgloss.Width(left)))
+	return color.paint(left+padding+"  ") + label + m.styles.gray.paint(stats)
 }
 
 func (m *tui) View() string {
@@ -498,7 +559,7 @@ func (m *tui) View() string {
 		editor = m.header() + "\n" + editor
 	}
 	if m.viewport.Height > 0 {
-		editor = m.viewport.View() + "\n" + editor
+		editor = m.conversationView() + "\n" + editor
 	}
 	return editor + "\n" + footer
 }

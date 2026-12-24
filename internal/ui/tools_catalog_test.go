@@ -325,7 +325,7 @@ func TestToolsTextDebug(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := text.String()
-	if !strings.Contains(got, "read: unavailable (debug mode)") || !strings.Contains(got, "read: disabled") ||
+	if !strings.Contains(got, "read: enabled · unavailable (debug mode)") || !strings.Contains(got, "read: disabled") ||
 		strings.Contains(got, "Tool available") || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
 		t.Fatalf("commande non locale en mode debug : %q, %+v", got, tr.requests)
 	}

@@ -363,7 +363,7 @@ func TestToolsKeepReadHistoryAndSelection(t *testing.T) {
 	submitModelTest(m, "/tools enable read")
 	finishModelTurn(t, m, "Question ordinaire")
 	submitModelTest(m, "/tools")
-	if !strings.Contains(m.inspection, "read: unavailable (provider or model does not support tools)") || len(remote.requests) != 1 || len(m.conversation.Messages) != 2 {
+	if !strings.Contains(m.inspection, "read: enabled · unavailable (provider or model does not support tools)") || len(remote.requests) != 1 || len(m.conversation.Messages) != 2 {
 		t.Fatalf("changement de destinataire ou /clear : %q, %+v", m.inspection, m.conversation)
 	}
 }
