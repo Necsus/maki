@@ -12,7 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-func TestWriteSessionDoesNotAuthorizeOverwrite(t *testing.T) {
+func TestWriteApprovalIsOneShotAndRespectsExistingEntry(t *testing.T) {
 	path := filepath.Join(externalToolFixture(t), "Makefile")
 	create := writeCallArgs(t, path, "create", "nouveau")
 	replace := writeCallArgs(t, path, "replace", "nouveau")
@@ -22,40 +22,32 @@ func TestWriteSessionDoesNotAuthorizeOverwrite(t *testing.T) {
 		numberedToolCall(2, "write", replace),
 		numberedToolCall(3, "write", other),
 		numberedToolCall(4, "write", create),
-		numberedToolCall(5, "write", create),
 	)
 	submitModelTest(m, "Crée le fichier d’essai")
 	awaitToolConsent(t, m, "write")
 	view := strings.Join(strings.Fields(m.View()), " ")
-	for _, want := range []string{`operation "create"`, "7 bytes", `content="nouveau"`, "without overwriting", "Ctrl+G"} {
+	for _, want := range []string{`operation "create"`, "7 bytes", `content="nouveau"`, "without overwriting", "Ctrl+Y", "This approval applies to this call only."} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("dialogue incomplet : %q absent de %q", want, view)
 		}
 	}
+	if strings.Contains(view, "Ctrl+G") {
+		t.Fatalf("accord de session inattendu : %q", view)
+	}
 	writeToolFixture(t, path, "version concurrente")
-	key(m, tea.KeyCtrlG)
+	key(m, tea.KeyCtrlY)
 	finishToolTurnWithoutPrompt(t, m)
 	if !strings.Contains(m.response(m.current()), "an entry already exists") {
 		t.Fatal(transcript(m))
 	}
-	for _, question := range []string{"Réécris le même fichier", "Crée avec un autre contenu"} {
+	for _, question := range []string{"Réécris le même fichier", "Crée avec un autre contenu", "Même création"} {
 		submitModelTest(m, question)
 		awaitToolConsent(t, m, "write")
 		key(m, tea.KeyEsc)
 		finishToolTurnWithoutPrompt(t, m)
 	}
-	submitModelTest(m, "Même création")
-	finishToolTurnWithoutPrompt(t, m)
-	if !strings.Contains(m.response(m.current()), "Session approval reused.") {
-		t.Fatal(transcript(m))
-	}
-	submitModelTest(m, "/permissions revoke 1")
-	submitModelTest(m, "Même création après révocation")
-	awaitToolConsent(t, m, "write")
-	key(m, tea.KeyEsc)
-	finishToolTurnWithoutPrompt(t, m)
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != "version concurrente" || len(tr.requests) != 5 {
+	if err != nil || string(data) != "version concurrente" || len(tr.requests) != 4 {
 		t.Fatalf("fichier concurrent ou relance : %q, %v, %d envois", data, err, len(tr.requests))
 	}
 }

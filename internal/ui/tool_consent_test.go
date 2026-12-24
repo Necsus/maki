@@ -31,14 +31,12 @@ func pendingConsent(t *testing.T) (*tui, <-chan agent.ToolDecision) {
 
 func TestToolConsentPanelAndNavigation(t *testing.T) {
 	for _, tc := range []struct {
-		label  string
-		keys   []tea.KeyType
-		want   agent.ToolDecision
-		grants int
+		label string
+		keys  []tea.KeyType
+		want  agent.ToolDecision
 	}{
-		{"Allow once", []tea.KeyType{tea.KeyDown}, agent.ToolApproved, 0},
-		{"Allow for this session", []tea.KeyType{tea.KeyDown, tea.KeyDown}, agent.ToolApproved, 1},
-		{"Deny and stop this turn", []tea.KeyType{tea.KeyUp}, agent.ToolRefused, 0},
+		{"Allow once", []tea.KeyType{tea.KeyDown}, agent.ToolApproved},
+		{"Deny and stop this turn", []tea.KeyType{tea.KeyUp}, agent.ToolRefused},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			m, decisions := pendingConsent(t)
@@ -48,12 +46,16 @@ func TestToolConsentPanelAndNavigation(t *testing.T) {
 				!strings.Contains(view, "Question en cours") || strings.Contains(view, "Brouillon masqué") || strings.Contains(view, "❯") {
 				t.Fatalf("panneau initial : %q", view)
 			}
-			for _, want := range []string{"\x1b[91mApproval required", "\x1b[41m  - old_text=\"avant\"", "\x1b[42m  + new_text=\"apr\\u00e8s\\n\""} {
+			for _, want := range []string{"\x1b[91mApproval required", "\x1b[41m  - old_text=\"avant\"", "\x1b[42m  + new_text=\"apr\\u00e8s\\n\"", "Target ignored by .gitignore.", "This approval applies to this call only."} {
 				if !strings.Contains(view, want) {
 					t.Fatalf("%q absent du panneau : %q", want, view)
 				}
 			}
+			if strings.Contains(view, "Ctrl+G") || strings.Contains(view, "Allow for this session") {
+				t.Fatalf("option de session inattendue : %q", view)
+			}
 			key(m, tea.KeyEnter)
+			key(m, tea.KeyCtrlG)
 			m.Update(tea.KeyMsg{Type: tea.KeyDown, Paste: true})
 			for _, k := range tc.keys {
 				key(m, k)
@@ -63,8 +65,8 @@ func TestToolConsentPanelAndNavigation(t *testing.T) {
 				t.Fatalf("sélection incorrecte : %s", m.View())
 			}
 			key(m, tea.KeyEnter)
-			if len(decisions) != 1 || <-decisions != tc.want || len(m.toolApprovals.entries) != tc.grants || m.toolConsent != nil {
-				t.Fatal("décision ou accord incorrect")
+			if len(decisions) != 1 || <-decisions != tc.want || m.toolConsent != nil {
+				t.Fatal("décision incorrecte")
 			}
 			if !strings.Contains(ansi.Strip(m.View()), "Brouillon masqué") {
 				t.Fatal("zone de saisie non restaurée")
@@ -89,8 +91,8 @@ func TestToolConsentRequiresVisibleDetailsAndFreshSelection(t *testing.T) {
 		t.Fatal("accord ou sélection après redimensionnement")
 	}
 	m.toolConsent.request.Scope.NewText = strings.Repeat("extrait ", 400)
-	key(m, tea.KeyCtrlG)
-	if len(decisions) != 0 || len(m.toolApprovals.entries) != 0 || !strings.Contains(m.View(), "Enlarge") {
+	key(m, tea.KeyCtrlY)
+	if len(decisions) != 0 || !strings.Contains(m.View(), "Enlarge") {
 		t.Fatal("accord malgré un aperçu incomplet")
 	}
 	key(m, tea.KeyEsc)
@@ -99,17 +101,19 @@ func TestToolConsentRequiresVisibleDetailsAndFreshSelection(t *testing.T) {
 	}
 }
 
-func TestToolConsentWithoutSessionOption(t *testing.T) {
+func TestToolConsentShowsIgnoreRuleReason(t *testing.T) {
 	m, decisions := pendingConsent(t)
-	m.toolApprovals.entries = make([]toolApproval, maxToolApprovals)
-	key(m, tea.KeyCtrlG)
-	key(m, tea.KeyDown)
-	key(m, tea.KeyDown)
-	if view := m.View(); strings.Contains(view, "Ctrl+G") || !strings.Contains(view, "❯ Deny") || !strings.Contains(view, "Session approval limit") {
+	m.toolConsent.request.Scope = agent.ToolScope{Tool: "edit", Path: ".gitignore", OldText: "a", NewText: "b", IgnoreRule: true}
+	view := strings.Join(strings.Fields(m.View()), " ")
+	if !strings.Contains(view, "Modifies .gitignore exclusion rules.") || strings.Contains(view, "Ctrl+G") {
 		t.Fatal(view)
 	}
-	key(m, tea.KeyEnter)
-	if len(decisions) != 1 || <-decisions != agent.ToolRefused || len(m.toolApprovals.entries) != maxToolApprovals {
-		t.Fatal("accord de session malgré la limite")
+	key(m, tea.KeyCtrlG)
+	if len(decisions) != 0 || m.toolConsent == nil {
+		t.Fatal("Ctrl+G ne doit pas autoriser l’appel")
+	}
+	key(m, tea.KeyEsc)
+	if len(decisions) != 1 || <-decisions != agent.ToolRefused {
+		t.Fatal("refus attendu")
 	}
 }

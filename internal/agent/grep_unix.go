@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -63,15 +62,12 @@ func (w *grepWalk) checkDirectory(ctx context.Context, path string) error {
 
 func (w *grepWalk) visit(ctx context.Context, path string, entry unix.Stat_t) (treeAction, error) {
 	if entry.Mode&unix.S_IFMT == unix.S_IFDIR {
-		if !validExceptionName(path, w.exception) {
-			return treeSkip, nil
-		}
 		if err := w.checkDirectory(ctx, path); err != nil {
 			return w.omit(err)
 		}
 		return treeDescend, nil
 	}
-	if entry.Nlink != 1 || !grepTextFileName(path) || !validExceptionName(path, w.exception) {
+	if entry.Nlink != 1 {
 		return treeSkip, nil
 	}
 	stop := false
@@ -89,11 +85,6 @@ func (w *grepWalk) visit(ctx context.Context, path string, entry unix.Stat_t) (t
 		return treeStop, nil
 	}
 	return treeSkip, nil
-}
-
-func grepTextFileName(path string) bool {
-	lower := strings.ToLower(path)
-	return strings.HasSuffix(lower, ".txt") || strings.HasSuffix(lower, ".md")
 }
 
 func (w *grepWalk) omit(err error) (treeAction, error) {

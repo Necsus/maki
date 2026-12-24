@@ -59,11 +59,13 @@ func (p palette) executionTrace(event agent.ToolExecution) []traceLine {
 		line = traceLine{label: "✓ " + event.Name, detail: traceArguments(event), color: p.green}
 	}
 	lines := []traceLine{line}
-	if event.ApprovalReused {
-		lines = append(lines, traceReason("Session approval reused."))
-	}
 	if event.Err != nil {
 		lines = append(lines, traceReason(event.Err.Error()))
+	}
+	if event.Output != "" {
+		for part := range strings.SplitSeq(safeToolOutput(event.Output), "\n") {
+			lines = append(lines, traceLine{detail: "    " + part, color: p.gray})
+		}
 	}
 	if event.Mutation != nil {
 		if event.Mutation.Preview == "" {
@@ -84,8 +86,42 @@ func (p palette) executionTrace(event agent.ToolExecution) []traceLine {
 	return lines
 }
 
+func (p palette) progressTrace(progress agent.ToolProgress) []traceLine {
+	lines := []traceLine{{label: "… " + visibleRaw(progress.Name), detail: "  " + formatCommandLabel(progress.Command), color: p.gray}}
+	if progress.Output != "" {
+		for part := range strings.SplitSeq(safeToolOutput(progress.Output), "\n") {
+			lines = append(lines, traceLine{detail: "    " + part, color: p.gray})
+		}
+	}
+	return lines
+}
+
+func safeToolOutput(s string) string {
+	return terminalSafe(ansi.Strip(s))
+}
+
+func formatCommandLabel(command string) string {
+	clean := safeToolOutput(command)
+	runes := []rune(clean)
+	if len(runes) > 120 {
+		clean = string(runes[:120]) + "…"
+		return strconv.QuoteToASCII(clean)
+	}
+	if strings.ContainsAny(clean, "\n\t") {
+		return strconv.QuoteToASCII(clean)
+	}
+	return clean
+}
+
 func traceArguments(event agent.ToolExecution) string {
 	args := event.Arguments
+	if command, ok := args["command"].(string); event.Name == "bash" && ok {
+		label := "  " + formatCommandLabel(command)
+		if timeout, ok := args["timeout"].(int); ok {
+			label += fmt.Sprintf(" · timeout %ds", timeout)
+		}
+		return label
+	}
 	if path, ok := args["path"].(string); ok {
 		quoted := strconv.QuoteToASCII(path)
 		if path == "" || quoted != `"`+path+`"` || strings.ContainsRune(path, ' ') {

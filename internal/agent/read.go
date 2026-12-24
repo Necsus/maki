@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"strings"
 )
 
 const (
@@ -52,7 +51,7 @@ func runScopedRead(ctx context.Context, launch readRoot, request ReadRequest, au
 	if request == (ReadRequest{}) {
 		return "", errReadRange
 	}
-	const warning = "The model may receive an excerpt from this file, even if it is hidden or ignored."
+	const warning = "The model may receive an excerpt from this file, even if it is ignored."
 	scope := ToolScope{Tool: readName, Path: request.Path, Start: request.Start, Count: request.End - request.Start + 1}
 	root, target, err := resolveToolPath(ctx, launch, scope, warning, authorize)
 	if err != nil {
@@ -65,15 +64,11 @@ func runScopedRead(ctx context.Context, launch readRoot, request ReadRequest, au
 	if root.external {
 		return readFile(ctx, root, request, true)
 	}
-	reason := errReadRange
-	if validReadName(target) {
-		text, err := readFile(ctx, root, request, false)
-		if !errors.Is(err, errReadIgnored) {
-			return text, err
-		}
-		reason = err
+	text, err := readFile(ctx, root, request, false)
+	if !errors.Is(err, errReadIgnored) {
+		return text, err
 	}
-	if err := requireToolException(authorize, scope, warning, reason); err != nil {
+	if err := requireToolException(authorize, scope, warning, err); err != nil {
 		return "", err
 	}
 	return readFile(ctx, root, request, true)
@@ -89,40 +84,8 @@ func readRange(args map[string]any) ReadRequest {
 		return ReadRequest{}
 	}
 	path, start, count := args["path"].(string), args["start_line"].(int), args["line_count"].(int)
-	if !validToolPath(path) || start > math.MaxInt-(count-1) {
+	if !validToolPath(path) || path == "." || path == "/" || start > math.MaxInt-(count-1) {
 		return ReadRequest{}
 	}
 	return ReadRequest{Path: path, Start: start, End: start + (count - 1)}
-}
-
-func validExceptionName(target, exception string) bool {
-	if exception != "" {
-		if target == exception {
-			return true
-		}
-		if relative, within := strings.CutPrefix(target, exception+"/"); within {
-			return validReadName(relative)
-		}
-	}
-	return validReadName(target)
-}
-
-func validReadName(path string) bool {
-	if len(path) > 4096 {
-		return false
-	}
-	for part := range strings.SplitSeq(path, "/") {
-		if part == "" || len(part) > 255 || strings.HasPrefix(part, ".") || strings.ContainsFunc(part, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune(" ._-", r))
-		}) {
-			return false
-		}
-	}
-	lower := strings.ToLower(path)
-	for _, sensitive := range []string{"secret", "credential", "identifiant", "password", "passwd", "token", "auth", "key", "id_rsa", "id_ed25519", ".env"} {
-		if strings.Contains(lower, sensitive) {
-			return false
-		}
-	}
-	return true
 }

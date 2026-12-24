@@ -12,6 +12,7 @@ type exchange struct {
 	question string
 	local    bool
 	tools    []toolBlock
+	liveTool []traceLine
 	answer   strings.Builder
 	notice   string
 }
@@ -119,7 +120,7 @@ func (m *tui) layoutViewport(follow bool) {
 }
 
 func (m *tui) response(x *exchange) string {
-	if x.answer.Len() == 0 && len(x.tools) == 0 && x.notice == "" {
+	if x.answer.Len() == 0 && len(x.tools) == 0 && len(x.liveTool) == 0 && x.notice == "" {
 		return ""
 	}
 
@@ -154,8 +155,11 @@ func (m *tui) response(x *exchange) string {
 			line.write(&block, prefix, width)
 		}
 	}
+	for _, line := range x.liveTool {
+		line.write(&block, prefix, width)
+	}
 	if x.answer.Len() > 0 {
-		if len(x.tools) > 0 {
+		if len(x.tools) > 0 || len(x.liveTool) > 0 {
 			block.WriteByte('\n')
 		}
 		writeText(x.answer.String())

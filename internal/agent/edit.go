@@ -62,7 +62,7 @@ func runScopedEdit(ctx context.Context, launch readRoot, args map[string]any, au
 }
 
 func (r editRequest) preview() (string, error) {
-	if !validToolPath(r.path) || r.path == "." || r.oldText == "" {
+	if !validToolPath(r.path) || r.path == "." || r.path == "/" || r.oldText == "" {
 		return "", errEditArguments
 	}
 	if !mutationText(r.oldText) || !mutationText(r.newText) {

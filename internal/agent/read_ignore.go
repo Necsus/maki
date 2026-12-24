@@ -6,14 +6,15 @@ import (
 	"regexp"
 	"regexp/syntax"
 	"slices"
-	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
-	maxIgnoreFile = 64 << 10
-	maxIgnoreRead = 256 << 10
-	maxIgnoreWork = 32 << 20
+	readIgnoreName = ".gitignore"
+	maxIgnoreFile  = 64 << 10
+	maxIgnoreRead  = 256 << 10
+	maxIgnoreWork  = 32 << 20
 )
 
 var (
@@ -30,7 +31,7 @@ type readIgnoreRule struct {
 
 func parseReadIgnore(ctx context.Context, data string, base int, rules []readIgnoreRule) ([]readIgnoreRule, error) {
 	data = strings.TrimPrefix(data, "\ufeff")
-	if strings.ContainsRune(data, 0) {
+	if !utf8.ValidString(data) || strings.ContainsRune(data, 0) {
 		return nil, errReadIgnoreRules
 	}
 	for line := range strings.SplitSeq(data, "\n") {
@@ -79,12 +80,11 @@ func trimIgnoreSpaces(line string) string {
 	return line[:end]
 }
 
-// Les chemins de read sont ASCII. Les classes et les échappements sont
-// interprétés comme des octets, et seuls les globstars traversent un slash.
+// Les motifs et chemins sont en UTF-8. Seuls les globstars traversent un slash.
 func readIgnoreExpression(pattern string) (string, bool) {
 	var expr strings.Builder
 	expr.WriteByte('^')
-	for i := 0; i < len(pattern); i++ {
+	for i := 0; i < len(pattern); {
 		switch pattern[i] {
 		case '*':
 			end := i + 1
@@ -101,23 +101,28 @@ func readIgnoreExpression(pattern string) (string, bool) {
 			default:
 				expr.WriteString("[^/]*")
 			}
-			i = end - 1
+			i = end
 		case '?':
 			expr.WriteString("[^/]")
+			i++
 		case '[':
 			end, ok := writeIgnoreClass(&expr, pattern[i+1:])
 			if !ok {
 				return "", false
 			}
-			i += end
+			i += 1 + end
 		case '\\':
 			i++
 			if i == len(pattern) {
 				return "", false
 			}
-			fallthrough
+			r, size := utf8.DecodeRuneInString(pattern[i:])
+			expr.WriteString(regexp.QuoteMeta(string(r)))
+			i += size
 		default:
-			expr.WriteString(regexp.QuoteMeta(string(rune(pattern[i]))))
+			r, size := utf8.DecodeRuneInString(pattern[i:])
+			expr.WriteString(regexp.QuoteMeta(string(r)))
+			i += size
 		}
 	}
 	expr.WriteByte('$')
@@ -130,21 +135,15 @@ func writeIgnoreClass(expr *strings.Builder, pattern string) (int, bool) {
 	if negated {
 		start++
 	}
-	var chars [128]bool
-	previous := 0
-	for i := start; i < len(pattern); i++ {
-		c := int(pattern[i])
-		switch {
-		case c == ']' && i > start:
-			writeIgnoreClassASCII(expr, chars, negated)
+	var ranges [][2]rune
+	hasPrevious := false
+	var previous rune
+	for i := start; i < len(pattern); {
+		if pattern[i] == ']' && i > start {
+			writeIgnoreClassRanges(expr, ranges, negated)
 			return i + 1, true
-		case c == '\\':
-			i++
-			if i == len(pattern) {
-				return 0, false
-			}
-			c = int(pattern[i])
-		case c == '-' && previous != 0 && i+1 < len(pattern) && pattern[i+1] != ']':
+		}
+		if pattern[i] == '-' && hasPrevious && i+1 < len(pattern) && pattern[i+1] != ']' {
 			i++
 			if pattern[i] == '\\' {
 				i++
@@ -152,71 +151,96 @@ func writeIgnoreClass(expr *strings.Builder, pattern string) (int, bool) {
 			if i == len(pattern) {
 				return 0, false
 			}
-			for j := previous; j <= int(pattern[i]) && j < len(chars); j++ {
-				chars[j] = true
+			end, size := utf8.DecodeRuneInString(pattern[i:])
+			if previous <= end {
+				ranges[len(ranges)-1] = [2]rune{previous, end}
+			} else {
+				ranges = ranges[:len(ranges)-1]
 			}
-			previous = 0
+			i += size
+			hasPrevious = false
 			continue
-		case strings.HasPrefix(pattern[i:], "[:"):
+		}
+		if strings.HasPrefix(pattern[i:], "[:") {
 			if close := strings.IndexByte(pattern[i+2:], ']') + i + 2; close > i+2 && pattern[close-1] == ':' {
-				if !addIgnorePOSIXClass(&chars, pattern[i:close+1]) {
+				posix, ok := ignorePOSIXClass(pattern[i : close+1])
+				if !ok {
 					return 0, false
 				}
-				i, previous = close, 0
+				ranges = append(ranges, posix...)
+				i, hasPrevious = close+1, false
 				continue
 			}
 		}
-		if c < len(chars) {
-			chars[c] = true
+		if pattern[i] == '\\' {
+			i++
+			if i == len(pattern) {
+				return 0, false
+			}
 		}
-		previous = c
+		r, size := utf8.DecodeRuneInString(pattern[i:])
+		ranges = append(ranges, [2]rune{r, r})
+		previous, hasPrevious = r, true
+		i += size
 	}
 	return 0, false
 }
 
-func addIgnorePOSIXClass(chars *[128]bool, class string) bool {
+func ignorePOSIXClass(class string) ([][2]rune, bool) {
 	switch class {
 	case "[:alnum:]", "[:alpha:]", "[:blank:]", "[:cntrl:]", "[:digit:]", "[:graph:]",
 		"[:lower:]", "[:print:]", "[:punct:]", "[:space:]", "[:upper:]", "[:xdigit:]":
 	default:
-		return false
+		return nil, false
 	}
 	parsed, err := syntax.Parse("["+class+"]", syntax.POSIX)
 	if err != nil {
-		return false
+		return nil, false
 	}
+	ranges := make([][2]rune, 0, len(parsed.Rune)/2)
 	for i := 0; i < len(parsed.Rune); i += 2 {
-		for c := parsed.Rune[i]; c <= parsed.Rune[i+1] && c < rune(len(chars)); c++ {
-			chars[c] = true
-		}
+		ranges = append(ranges, [2]rune{parsed.Rune[i], parsed.Rune[i+1]})
 	}
-	return true
+	return ranges, true
 }
 
-func writeIgnoreClassASCII(expr *strings.Builder, chars [128]bool, negated bool) {
-	start := expr.Len()
+func writeIgnoreClassRanges(expr *strings.Builder, ranges [][2]rune, negated bool) {
 	expr.WriteByte('[')
-	for c := 32; c < 127; c++ {
-		if c == '/' || chars[c] == negated {
+	if negated {
+		expr.WriteString("^/")
+	}
+	wrote := false
+	emit := func(lo, hi rune) {
+		if lo > hi {
+			return
+		}
+		writeClassRune(expr, lo)
+		if hi > lo {
+			expr.WriteByte('-')
+			writeClassRune(expr, hi)
+		}
+		wrote = true
+	}
+	for _, r := range ranges {
+		if !negated && r[0] <= '/' && '/' <= r[1] {
+			emit(r[0], '/'-1)
+			emit('/'+1, r[1])
 			continue
 		}
-		expr.WriteString(`\x`)
-		expr.WriteString(strconv.FormatInt(int64(c), 16))
-		end := c
-		for end+1 < 127 && end+1 != '/' && chars[end+1] != negated {
-			end++
-		}
-		if end != c {
-			expr.WriteString(`-\x`)
-			expr.WriteString(strconv.FormatInt(int64(end), 16))
-			c = end
-		}
+		emit(r[0], r[1])
 	}
-	if expr.Len() == start+1 {
+	if !negated && !wrote {
 		// Aucun chemin autorisé ne contient NUL.
 		expr.WriteString(`\x00`)
 	}
 	expr.WriteByte(']')
+}
+
+func writeClassRune(expr *strings.Builder, r rune) {
+	if strings.ContainsRune(`\]-^[`, r) {
+		expr.WriteByte('\\')
+	}
+	expr.WriteRune(r)
 }
 
 func ignoredReadPath(ctx context.Context, rules []readIgnoreRule, path, name string, dir bool, work *int) (bool, error) {

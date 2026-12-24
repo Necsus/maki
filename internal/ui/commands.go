@@ -15,7 +15,7 @@ var localCommands = [...]localCommand{
 	{"/model", "Choose a model"},
 	{"/context", "Inspect conversation context"},
 	{"/tools", "Manage tools (may send paths or excerpts without asking)"},
-	{"/permissions", "Inspect or revoke tool approvals"},
+	{"/permissions", "Inspect tool approval policy"},
 	{"/clear", "Clear the conversation"},
 	{"/compact", "Summarize conversation context"},
 	{"/cost", "Inspect estimated session cost"},

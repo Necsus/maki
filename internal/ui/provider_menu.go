@@ -138,9 +138,6 @@ func (m *tui) canLogout(name string) bool {
 func (m *tui) logoutProvider() tea.Cmd {
 	logout := m.actions.LogoutCopilot
 	name := providerChoices[m.selection.cursor]
-	if name == m.session.Provider {
-		m.toolApprovals.entries = nil
-	}
 	if name == "openai" {
 		logout = m.actions.LogoutOpenAI
 		// A failed OpenAI logout can still have cleared the local token.

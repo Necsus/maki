@@ -51,30 +51,32 @@ func TestParseOptions(t *testing.T) {
 
 func TestParseToolOptions(t *testing.T) {
 	for _, tc := range []struct {
-		args                                                                              []string
-		readDisabled, lsDisabled, findDisabled, grepDisabled, editDisabled, writeDisabled bool
+		args                                                                                            []string
+		readDisabled, bashDisabled, lsDisabled, findDisabled, grepDisabled, editDisabled, writeDisabled bool
 	}{
-		{nil, false, false, false, false, false, false},
-		{[]string{"-tools=read"}, false, true, true, true, true, true},
-		{[]string{"-tools", "read,read"}, false, true, true, true, true, true},
-		{[]string{"-tools=ls"}, true, false, true, true, true, true},
-		{[]string{"-tools=find"}, true, true, false, true, true, true},
-		{[]string{"-tools=grep"}, true, true, true, false, true, true},
-		{[]string{"-tools=edit"}, true, true, true, true, false, true},
-		{[]string{"-tools=write"}, true, true, true, true, true, false},
-		{[]string{"-tools="}, true, true, true, true, true, true},
+		{nil, false, false, false, false, false, false, false},
+		{[]string{"-tools=read"}, false, true, true, true, true, true, true},
+		{[]string{"-tools", "read,read"}, false, true, true, true, true, true, true},
+		{[]string{"-tools=bash"}, true, false, true, true, true, true, true},
+		{[]string{"-tools=ls"}, true, true, false, true, true, true, true},
+		{[]string{"-tools=find"}, true, true, true, false, true, true, true},
+		{[]string{"-tools=grep"}, true, true, true, true, false, true, true},
+		{[]string{"-tools=edit"}, true, true, true, true, true, false, true},
+		{[]string{"-tools=write"}, true, true, true, true, true, true, false},
+		{[]string{"-tools="}, true, true, true, true, true, true, true},
 	} {
 		opt, err := parseOptions(tc.args)
 		if err != nil {
 			t.Fatalf("%q : %v", tc.args, err)
 		}
 		status := opt.session.Tools.Status(nil, "")
-		if len(status) != 6 || strings.HasPrefix(status[0], "read: disabled") != tc.readDisabled ||
-			strings.HasPrefix(status[1], "ls: disabled") != tc.lsDisabled ||
-			strings.HasPrefix(status[2], "find: disabled") != tc.findDisabled ||
-			strings.HasPrefix(status[3], "grep: disabled") != tc.grepDisabled ||
-			strings.HasPrefix(status[4], "edit: disabled") != tc.editDisabled ||
-			strings.HasPrefix(status[5], "write: disabled") != tc.writeDisabled {
+		if len(status) != 7 || strings.HasPrefix(status[0], "read: disabled") != tc.readDisabled ||
+			strings.HasPrefix(status[1], "bash: disabled") != tc.bashDisabled ||
+			strings.HasPrefix(status[2], "ls: disabled") != tc.lsDisabled ||
+			strings.HasPrefix(status[3], "find: disabled") != tc.findDisabled ||
+			strings.HasPrefix(status[4], "grep: disabled") != tc.grepDisabled ||
+			strings.HasPrefix(status[5], "edit: disabled") != tc.editDisabled ||
+			strings.HasPrefix(status[6], "write: disabled") != tc.writeDisabled {
 			t.Fatalf("%q : état initial inattendu : %v", tc.args, status)
 		}
 	}

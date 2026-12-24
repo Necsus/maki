@@ -92,29 +92,37 @@ type ToolExchange struct {
 }
 
 // ToolExecution décrit le traitement local, pas la transmission du résultat.
-// Le résultat de l’outil n’est pas recopié dans la trace.
+// Le résultat brut des outils de lecture n’est pas recopié dans la trace.
 type ToolExecution struct {
 	Name              string
 	Arguments         map[string]any
 	ReceivedArguments string
 	Err               error
 	Refused           bool
-	ApprovalReused    bool
 	Mutation          *MutationResult // Aperçu local : jamais copié dans un ToolExchange.
+	Output            string          // Aperçu local borné (ex. bash), jamais copié dans un ToolExchange.
 }
 
-// ToolScope identifie l’exception et les arguments exacts autorisés.
+// ToolProgress décrit un aperçu local transitoire pendant l’exécution d’un outil.
+type ToolProgress struct {
+	Name    string
+	Command string
+	Output  string
+}
+
+// ToolScope identifie l’exception et les arguments exacts autorisés pour cet appel.
 type ToolScope struct {
 	Tool, Path, Pattern string
 	Operation           string
 	OldText, NewText    string
 	Start, Count        int
 	Outside             bool
+	IgnoreRule          bool
 }
 
 type ToolConsent struct {
 	Warning string
-	Scope   ToolScope // Zéro si l’accord ne peut valoir que pour l’appel.
+	Scope   ToolScope
 }
 
 type ToolRun func(context.Context, map[string]any, ToolAuthorize) (string, error)
@@ -125,13 +133,27 @@ type ToolDecision uint8
 const (
 	ToolRefused ToolDecision = iota
 	ToolApproved
-	ToolApprovalReused
 )
 
 // Sans Approve, un outil soumis à confirmation ne peut pas s’exécuter.
 type ToolHooks struct {
-	Observe func(ToolExecution)
-	Approve func(ToolConsent) ToolDecision
+	Observe  func(ToolExecution)
+	Approve  func(ToolConsent) ToolDecision
+	Progress func(ToolProgress)
+}
+
+type toolProgressKey struct{}
+type toolOutputKey struct{}
+
+func toolProgressFromContext(ctx context.Context) func(ToolProgress) {
+	fn, _ := ctx.Value(toolProgressKey{}).(func(ToolProgress))
+	return fn
+}
+
+func setToolExecutionOutput(ctx context.Context, output string) {
+	if dst, ok := ctx.Value(toolOutputKey{}).(*string); ok && dst != nil {
+		*dst = output
+	}
 }
 
 func checkCall(call ToolCall, offered, known []catalogTool) (Tool, map[string]any, string) {
@@ -187,23 +209,24 @@ func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known
 			return Usage{}, beforeTools, transfer.wrap(err)
 		}
 		if !requested {
-			return Usage{}, nil, transfer.wrap(err)
+			return Usage{}, beforeTools, transfer.wrap(err)
 		}
 		plan, err := planToolBatch(prompt.Messages, requests, offered, known)
 		if err != nil {
-			return Usage{}, nil, transfer.wrap(err)
+			return Usage{}, beforeTools, transfer.wrap(err)
 		}
 		exchanges, skipped, err := executeToolBatch(ctx, requests.Calls, plan, hooks)
 		if err != nil {
 			transfer.Unsent = len(exchanges)
-			return Usage{}, nil, transfer.wrap(err, skipped...)
+			return Usage{}, beforeTools, transfer.wrap(err, skipped...)
 		}
 		prompt.Messages = append(prompt.Messages, Message{Batch: &ToolBatch{Exchanges: exchanges}})
 		pending = len(exchanges)
 		finalOnly = plan[0].tool.mutate != nil
+		sideEffect := finalOnly || plan[0].tool.Name == bashName
 		// Seule la réponse sans appel rejoint le contexte comme texte assistant.
 		answer.Reset()
-		beforeTools = append(beforeTools, ToolUsage{Name: requests.Calls[0].Name, Calls: pending, Usage: usage, mutation: finalOnly})
+		beforeTools = append(beforeTools, ToolUsage{Name: requests.Calls[0].Name, Calls: pending, Usage: usage, mutation: sideEffect})
 	}
 	transfer.Unsent = pending
 	return Usage{}, beforeTools, transfer.wrap(ctx.Err())
@@ -280,6 +303,10 @@ func runTool(ctx context.Context, tool Tool, args map[string]any, received strin
 			hooks.Observe(event)
 		}()
 	}
+	if hooks.Progress != nil {
+		ctx = context.WithValue(ctx, toolProgressKey{}, hooks.Progress)
+	}
+	ctx = context.WithValue(ctx, toolOutputKey{}, &event.Output)
 	authorize := func(consent ToolConsent) error {
 		if err := ctx.Err(); err != nil {
 			event.Refused = true
@@ -293,12 +320,10 @@ func runTool(ctx context.Context, tool Tool, args map[string]any, received strin
 			event.Refused = true
 			return err
 		}
-		reused := decision == ToolApprovalReused && consent.Scope.Tool != ""
-		if decision != ToolApproved && !reused {
+		if decision != ToolApproved {
 			event.Refused = true
 			return errors.New("Approval denied: the target was not accessed and no result was sent for this call.")
 		}
-		event.ApprovalReused = event.ApprovalReused || reused
 		return nil
 	}
 	if tool.mutate == nil {

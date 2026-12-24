@@ -54,7 +54,7 @@ func externalToolArgs(t *testing.T, tool, dir string) string {
 	return string(data)
 }
 
-func TestExternalToolApprovalAndRevocation(t *testing.T) {
+func TestExternalToolApprovalIsAlwaysOneShot(t *testing.T) {
 	for _, tool := range []string{"ls", "read", "find", "grep"} {
 		t.Run(tool, func(t *testing.T) {
 			dir := externalToolFixture(t)
@@ -63,53 +63,54 @@ func TestExternalToolApprovalAndRevocation(t *testing.T) {
 				writeToolFixture(t, filepath.Join(dir, "ignore.txt"), "témoin ignoré\n")
 			}
 			args := externalToolArgs(t, tool, dir)
-			other := externalToolArgs(t, tool, externalToolFixture(t))
 			m, tr := newNativeToolLoop(t,
-				numberedToolCall(1, tool, args), answeredRead, numberedToolCall(2, tool, args), answeredRead,
-				numberedToolCall(3, tool, args), answeredRead, numberedToolCall(4, tool, other), numberedToolCall(5, tool, args),
+				numberedToolCall(1, tool, args), answeredRead,
+				numberedToolCall(2, tool, args),
+				numberedToolCall(3, tool, args),
 			)
-			for i, decision := range []tea.KeyType{tea.KeyCtrlY, tea.KeyCtrlG} {
-				submitModelTest(m, "Accède à la cible fictive")
-				awaitToolConsent(t, m, tool)
-				if len(tr.requests) != 2*i+1 || len(m.toolApprovals.entries) != 0 {
-					t.Fatal("envoi ou accord implicite avant décision")
-				}
-				checkPendingToolConsent(t, m, tool)
-				key(m, decision)
-				finishToolTurnWithoutPrompt(t, m)
+			submitModelTest(m, "Accède à la cible fictive")
+			awaitToolConsent(t, m, tool)
+			if len(tr.requests) != 1 {
+				t.Fatal("envoi implicite avant décision")
 			}
-			submitModelTest(m, "Même accès")
+			checkPendingToolConsent(t, m, tool)
+			key(m, tea.KeyCtrlY)
 			finishToolTurnWithoutPrompt(t, m)
-			if len(tr.requests) != 6 || !strings.Contains(m.response(m.current()), "Session approval reused.") ||
-				!strings.Contains(m.response(m.current()), "✓ "+tool) {
+			if len(tr.requests) != 2 || !strings.Contains(m.response(m.current()), "✓ "+tool) {
 				t.Fatal(transcript(m))
 			}
 			if tool == "grep" {
-				for _, i := range []int{1, 3, 5} {
-					input := tr.requests[i].Input
-					if len(input) == 0 {
-						t.Fatal("relance sans résultat")
-					}
-					out := input[len(input)-1].Output
-					if out == nil || !strings.Contains(*out, "témoin fictif") ||
-						strings.Contains(*out, "ignore.txt") || strings.Contains(*out, "témoin ignoré") {
-						t.Fatalf("résultat grep extérieur incorrect : %+v", input)
-					}
+				input := tr.requests[1].Input
+				if len(input) == 0 {
+					t.Fatal("relance sans résultat")
+				}
+				out := input[len(input)-1].Output
+				if out == nil || !strings.Contains(*out, "témoin fictif") ||
+					strings.Contains(*out, "ignore.txt") || strings.Contains(*out, "témoin ignoré") {
+					t.Fatalf("résultat grep extérieur incorrect : %+v", input)
 				}
 			}
-			submitModelTest(m, "Une autre cible")
+
+			// Même cible, même outil, mêmes arguments : nouvel accord obligatoire.
+			before := m.conversation
+			submitModelTest(m, "Même accès")
 			awaitToolConsent(t, m, tool)
 			key(m, tea.KeyEsc)
 			finishToolTurnWithoutPrompt(t, m)
-			checkToolRevocation(t, m, tool)
-			submitModelTest(m, "Même appel après révocation")
+			if len(tr.requests) != 3 || m.conversation != before || !strings.Contains(m.response(m.current()), "Approval denied") {
+				t.Fatalf("accord réutilisé ou résultat transmis après refus : %d requêtes, %s", len(tr.requests), transcript(m))
+			}
+
+			checkPermissionsNotice(t, m)
+
+			submitModelTest(m, "Troisième appel interrompu")
 			awaitToolConsent(t, m, tool)
 			key(m, tea.KeyCtrlC)
 			for m.turn != nil {
 				m.Update(m.turn.next())
 			}
-			if len(tr.requests) != 8 || len(m.toolApprovals.entries) != 0 || !strings.Contains(m.current().notice, "Generation interrupted.") {
-				t.Fatal("envoi ou accord après refus/annulation")
+			if len(tr.requests) != 4 || !strings.Contains(m.current().notice, "Generation interrupted.") {
+				t.Fatal("envoi après annulation")
 			}
 		})
 	}
@@ -119,15 +120,18 @@ func checkPendingToolConsent(t *testing.T, m *tui, tool string) {
 	t.Helper()
 	view := strings.Join(strings.Fields(m.View()), " ")
 	for _, want := range []string{"Tool: " + tool, `path="/`, "Target outside the launch directory",
-		`Ollama / "test"`, "Ctrl+Y", "Ctrl+G", "Esc", "revocation", "/clear"} {
+		`Ollama / "test"`, "Ctrl+Y", "Esc", "This approval applies to this call only.", "/clear"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("%q absent du dialogue : %s", want, view)
 		}
 	}
+	if strings.Contains(view, "Ctrl+G") || strings.Contains(view, "Allow for this session") {
+		t.Fatalf("accord de session proposé : %s", view)
+	}
 	key(m, tea.KeyEnter)
-	m.Update(tea.KeyMsg{Type: tea.KeyCtrlG, Paste: true})
-	m.resize(20, 3)
 	key(m, tea.KeyCtrlG)
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlY, Paste: true})
+	m.resize(20, 3)
 	key(m, tea.KeyCtrlY)
 	m.resize(100, 25)
 	if m.toolConsent == nil {
@@ -135,15 +139,12 @@ func checkPendingToolConsent(t *testing.T, m *tui, tool string) {
 	}
 }
 
-func checkToolRevocation(t *testing.T, m *tui, tool string) {
+func checkPermissionsNotice(t *testing.T, m *tui) {
 	t.Helper()
 	before := m.conversation
-	if cmd := submitModelTest(m, "/permissions"); cmd != nil || m.turn != nil || !strings.Contains(m.inspection, `#1  `+tool+`  path="/`) {
-		t.Fatalf("consultation non locale ou incomplète : %s", m.inspection)
-	}
-	if cmd := submitModelTest(m, "/permissions revoke 1"); cmd != nil || m.turn != nil ||
-		len(m.toolApprovals.entries) != 0 || !strings.Contains(m.inspection, "Approval #1 revoked") || m.conversation != before {
-		t.Fatalf("révocation non locale ou contexte modifié : %s", m.inspection)
+	if cmd := submitModelTest(m, "/permissions"); cmd != nil || m.turn != nil ||
+		!strings.Contains(m.inspection, "No session approvals") || m.conversation != before {
+		t.Fatalf("consultation /permissions incorrecte : %s", m.inspection)
 	}
 }
 
@@ -158,7 +159,7 @@ func TestToolApprovalDoesNotCoverNewPatternOrReadRange(t *testing.T) {
 				numberedToolCall(2, tc.tool, strings.Replace(args, tc.original, tc.changed, 1)))
 			submitModelTest(m, "Accède à la cible fictive")
 			awaitToolConsent(t, m, tc.tool)
-			key(m, tea.KeyCtrlG)
+			key(m, tea.KeyCtrlY)
 			finishToolTurnWithoutPrompt(t, m)
 			submitModelTest(m, "Même cible, autre argument")
 			awaitToolConsent(t, m, tc.tool)
@@ -174,12 +175,10 @@ func TestToolApprovalDoesNotCoverNewPatternOrReadRange(t *testing.T) {
 func TestToolApprovalRechecksExternalTarget(t *testing.T) {
 	dir := externalToolFixture(t)
 	args := externalToolArgs(t, "find", dir)
-	m, tr := newNativeToolLoop(t, toolCallStream("find", args), answeredRead, numberedToolCall(2, "find", args))
+	m, tr := newNativeToolLoop(t, toolCallStream("find", args))
+	before := m.conversation
 	submitModelTest(m, "Cherche les textes fictifs")
 	awaitToolConsent(t, m, "find")
-	key(m, tea.KeyCtrlG)
-	finishToolTurnWithoutPrompt(t, m)
-	before := m.conversation
 	other := externalToolFixture(t)
 	if err := os.Rename(dir, filepath.Join(other, "ancienne")); err != nil {
 		t.Fatal(err)
@@ -187,9 +186,9 @@ func TestToolApprovalRechecksExternalTarget(t *testing.T) {
 	if err := os.Symlink(other, dir); err != nil {
 		t.Fatal(err)
 	}
-	submitModelTest(m, "Même recherche, cible devenue interdite")
+	key(m, tea.KeyCtrlY)
 	finishToolTurnWithoutPrompt(t, m)
-	if len(tr.requests) != 3 || m.conversation != before || !strings.Contains(transcript(m), "× find") {
+	if len(tr.requests) != 1 || m.conversation != before || !strings.Contains(transcript(m), "× find") {
 		t.Fatal(transcript(m))
 	}
 }
@@ -211,77 +210,42 @@ func TestOutOfScopeToolInBatch(t *testing.T) {
 	}
 }
 
-func TestToolSessionApprovalDoesNotDependOnProviderName(t *testing.T) {
+func TestToolApprovalIsUniformAcrossProviders(t *testing.T) {
 	for _, provider := range []string{"openai", "fournisseur-fictif"} {
 		t.Run(provider, func(t *testing.T) {
 			args := externalToolArgs(t, "ls", externalToolFixture(t))
 			m, tr := newNativeToolLoop(t, toolCallStream("ls", args), answeredRead,
-				numberedToolCall(2, "ls", args), answeredRead)
+				numberedToolCall(2, "ls", args))
 			m.session.Provider, m.session.Profile = provider, "profil-fictif"
 			submitModelTest(m, "Liste la cible fictive")
 			awaitToolConsent(t, m, "ls")
 			view := strings.Join(strings.Fields(m.View()), " ")
-			if !strings.Contains(view, "Ctrl+G") || provider == "openai" && !strings.Contains(view, `profile "profil-fictif"`) {
+			if strings.Contains(view, "Ctrl+G") || provider == "openai" && !strings.Contains(view, `profile "profil-fictif"`) {
 				t.Fatal(view)
 			}
-			key(m, tea.KeyCtrlG)
+			key(m, tea.KeyCtrlY)
 			finishToolTurnWithoutPrompt(t, m)
-			if len(tr.requests) != 2 || len(m.toolApprovals.entries) != 1 {
-				t.Fatal("accord de session non enregistré")
+			if len(tr.requests) != 2 {
+				t.Fatal("premier appel non exécuté")
 			}
 			submitModelTest(m, "Même accès")
+			awaitToolConsent(t, m, "ls")
+			key(m, tea.KeyEsc)
 			finishToolTurnWithoutPrompt(t, m)
-			if len(tr.requests) != 4 || !strings.Contains(m.response(m.current()), "Session approval reused.") {
-				t.Fatal(transcript(m))
+			if len(tr.requests) != 3 {
+				t.Fatal("accord réutilisé sur le deuxième appel")
 			}
 		})
 	}
 }
 
-func TestToolApprovalsSurviveCompactAndClearButNotNewSession(t *testing.T) {
-	args := externalToolArgs(t, "find", externalToolFixture(t))
-	m, tr := newNativeToolLoop(t, toolCallStream("find", args), answeredRead, compactStream,
-		numberedToolCall(2, "find", args), answeredRead, numberedToolCall(3, "find", args), answeredRead, toolCallStream("find", args))
-	submitModelTest(m, "Cherche les textes fictifs")
-	awaitToolConsent(t, m, "find")
-	key(m, tea.KeyCtrlG)
-	finishToolTurnWithoutPrompt(t, m)
-	submitModelTest(m, "/compact")
-	key(m, tea.KeyCtrlY)
-	finishCompact(t, m)
-	checkReadInspection(t, m, "Résumé de l’essai.")
-	submitModelTest(m, "Recherche après compactage")
-	finishToolTurnWithoutPrompt(t, m)
-	if !strings.Contains(tr.requests[3].Input[0].Content, "Résumé de l’essai.") {
-		t.Fatal("le résumé n’a pas été réutilisé")
-	}
-	tools := m.session.Tools
-	submitModelTest(m, "/clear")
-	if len(m.conversation.Messages) != 0 || m.session.Tools != tools {
-		t.Fatal("/clear a conservé le contexte ou modifié la sélection d’outils")
-	}
-	submitModelTest(m, "Recherche après /clear")
-	finishToolTurnWithoutPrompt(t, m)
-	if len(tr.requests) != 7 || len(tr.requests[5].Input) != 1 || !strings.Contains(transcript(m), "Session approval reused.") {
-		t.Fatal("le contexte a suivi /clear ou l’accord a disparu")
-	}
-	fresh := newTUI(t.Context(), m.agent, m.session, false)
-	submitModelTest(fresh, "Recherche dans une nouvelle session")
-	awaitToolConsent(t, fresh, "find")
-	key(fresh, tea.KeyEsc)
-	finishToolTurnWithoutPrompt(t, fresh)
-	if len(tr.requests) != 8 {
-		t.Fatal("l’accord a suivi dans la nouvelle session")
-	}
-}
-
-func TestToolApprovalDoesNotFollowHistoryToCompatibleProvider(t *testing.T) {
+func TestToolApprovalHistoryAcrossCompactClearAndProviderSwitch(t *testing.T) {
 	dir := externalToolFixture(t)
 	args := externalToolArgs(t, "find", dir)
-	m, _ := newNativeToolLoop(t, toolCallStream("find", args), answeredRead)
+	m, tr := newNativeToolLoop(t, toolCallStream("find", args), answeredRead, compactStream)
 	submitModelTest(m, "Cherche les textes fictifs")
 	awaitToolConsent(t, m, "find")
-	key(m, tea.KeyCtrlG)
+	key(m, tea.KeyCtrlY)
 	finishToolTurnWithoutPrompt(t, m)
 	remote := &localTransport{streams: []string{answeredRead, numberedToolCall(2, "find", args)}}
 	m.actions.Connect = func(context.Context, string) (Catalog, error) {
@@ -306,7 +270,11 @@ func TestToolApprovalDoesNotFollowHistoryToCompatibleProvider(t *testing.T) {
 	awaitToolConsent(t, m, "find")
 	key(m, tea.KeyEsc)
 	finishToolTurnWithoutPrompt(t, m)
-	if len(remote.requests) != 2 || len(m.toolApprovals.entries) != 0 {
-		t.Fatal("accord transféré au nouveau fournisseur")
+	if len(remote.requests) != 2 || len(tr.requests) != 2 {
+		t.Fatal("résultat refusé transmis chez le nouveau fournisseur")
+	}
+	submitModelTest(m, "/clear")
+	if len(m.conversation.Messages) != 0 {
+		t.Fatal("/clear a conservé le contexte")
 	}
 }

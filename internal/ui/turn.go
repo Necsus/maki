@@ -35,7 +35,7 @@ func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation,
 		if compact {
 			t.result, t.err = a.Compact(ctx, current, tools)
 		} else {
-			hooks := agent.ToolHooks{Observe: t.observeTool, Approve: t.approveTool}
+			hooks := agent.ToolHooks{Observe: t.observeTool, Approve: t.approveTool, Progress: t.observeProgress}
 			t.result, t.err = a.AskWithTools(ctx, current, question, t, tools, hooks)
 		}
 		close(t.fragments)
@@ -70,10 +70,21 @@ func (t *turn) observeInference(inference agent.Inference) {
 	t.unposted = append(t.unposted, inference)
 }
 
+func (t *turn) observeProgress(progress agent.ToolProgress) {
+	if t.ctx.Err() != nil {
+		return
+	}
+	select {
+	case t.fragments <- fragmentMsg{turn: t, progress: &progress}:
+	case <-t.ctx.Done():
+	}
+}
+
 type fragmentMsg struct {
 	turn      *turn
 	text      string
 	tool      *agent.ToolExecution
+	progress  *agent.ToolProgress
 	consent   *toolConsent
 	inference *agent.Inference
 	done      bool
@@ -93,11 +104,14 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 		if msg.inference != nil {
 			m.addInference(t, *msg.inference)
 		} else if msg.tool != nil {
+			x.liveTool = nil
 			x.addTools(m.styles.executionTrace(*msg.tool))
 			m.refresh()
 		} else if t.ctx.Err() == nil {
 			if msg.consent != nil {
 				m.receiveToolConsent(msg.consent)
+			} else if msg.progress != nil {
+				x.liveTool = m.styles.progressTrace(*msg.progress)
 			} else {
 				x.answer.WriteString(terminalSafe(msg.text))
 			}
@@ -113,6 +127,7 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 		m.addInference(t, inference)
 	}
 	m.toolConsent = nil
+	x.liveTool = nil
 	completedQuestion := false
 	observed := m.finishToolTrace(t, x)
 	err := t.err
@@ -122,8 +137,9 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 		err, transfer = failed.Cause, failed.Transfer
 	}
 	mutationProcessed := t.tool != nil && t.tool.Mutation != nil
-	if mutationProcessed && t.result != nil {
-		// Le disque a déjà été traité. Conserver l’appel et le statut, même
+	bashProcessed := t.tool != nil && t.tool.Name == "bash" && t.tool.Err == nil
+	if (mutationProcessed || bashProcessed) && t.result != nil {
+		// L’effet local a déjà eu lieu. Conserver l’appel et le statut, même
 		// si la réponse finale n’a pas pu être adoptée.
 		m.conversation = t.result
 	}
@@ -154,6 +170,8 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 	}
 	if mutationProcessed && t.tool.Mutation.Preview != "" && (err != nil || t.ctx.Err() != nil) {
 		x.appendNotice(m.styles.gray.paint("The change remains on disk. No automatic retry or rollback."))
+	} else if bashProcessed && (err != nil || t.ctx.Err() != nil) {
+		x.appendNotice(m.styles.gray.paint("Command effects are not undone. No automatic retry."))
 	}
 	if notice := transfer.Notice(); notice != "" {
 		x.appendNotice(m.styles.gray.paint(notice))

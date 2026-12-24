@@ -34,10 +34,6 @@ func (t *turn) approveTool(request agent.ToolConsent) agent.ToolDecision {
 }
 
 func (m *tui) receiveToolConsent(consent *toolConsent) {
-	if consent.request.Scope.Tool != "" && m.toolApprovals.covers(consent.request.Scope) {
-		consent.decision <- agent.ToolApprovalReused
-		return
-	}
 	consent.cursor = -1
 	m.toolConsent = consent
 }
@@ -48,11 +44,10 @@ type consentAction struct {
 }
 
 func (m *tui) consentActions() []consentAction {
-	actions := []consentAction{{"Allow once", "Ctrl+Y", tea.KeyCtrlY}}
-	if m.sessionApprovalRestriction(m.toolConsent.request.Scope) == "" {
-		actions = append(actions, consentAction{"Allow for this session", "Ctrl+G", tea.KeyCtrlG})
+	return []consentAction{
+		{"Allow once", "Ctrl+Y", tea.KeyCtrlY},
+		{"Deny and stop this turn", "Esc", tea.KeyEsc},
 	}
-	return append(actions, consentAction{"Deny and stop this turn", "Esc", tea.KeyEsc})
 }
 
 func (m *tui) toolConsentView() (string, bool) {
@@ -85,9 +80,12 @@ func (m *tui) consentPanel(width int, hint string) string {
 	if s.Tool != "" {
 		b.WriteString(p.gray.paint("  ·  Tool: "))
 		b.WriteString(s.Tool)
-		reason := "Target excluded from automatic access."
-		if s.Outside {
+		reason := "Target ignored by .gitignore."
+		switch {
+		case s.Outside:
 			reason = "Target outside the launch directory."
+		case s.IgnoreRule:
+			reason = "Modifies .gitignore exclusion rules."
 		}
 		field("Target", toolScopeTarget(s))
 		field("Launch dir", m.dir)
@@ -107,12 +105,8 @@ func (m *tui) consentPanel(width int, hint string) string {
 		b.WriteString(strings.ReplaceAll(ansi.Wrap(text, width, ""), "\n", prefix))
 	}
 	line(request.Warning)
-	line(p.gray.paint("Results stay in context after revocation or a provider change. /clear excludes them from future requests, not past ones."))
-	duration := m.sessionApprovalRestriction(s)
-	if duration == "" {
-		duration = "Session: the same call until revocation, a change of recipient, or exit."
-	}
-	line(p.gray.paint(duration))
+	line(p.gray.paint("Results stay in context after a provider change. /clear excludes them from future requests, not past ones."))
+	line(p.gray.paint("This approval applies to this call only."))
 	b.WriteByte('\n')
 	for i, action := range m.consentActions() {
 		b.WriteString(prefix)
@@ -160,12 +154,6 @@ func (m *tui) toolConsentKey(key tea.KeyMsg) {
 	decision := agent.ToolRefused
 	switch key.Type {
 	case tea.KeyCtrlY:
-		decision = agent.ToolApproved
-	case tea.KeyCtrlG:
-		if m.sessionApprovalRestriction(consent.request.Scope) != "" {
-			return
-		}
-		m.toolApprovals.remember(consent.request.Scope)
 		decision = agent.ToolApproved
 	case tea.KeyEsc:
 	default:

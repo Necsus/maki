@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"path"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -15,10 +16,10 @@ const (
 )
 
 var (
-	errMutationPath  = errors.New("write denied: invalid path")
-	errMutationScope = errors.New("write denied: name outside the automatic scope")
-	errMutationText  = errors.New("write denied: not a text file or invalid UTF-8")
-	errMutationLimit = errors.New("write denied: file or preview too large")
+	errMutationPath       = errors.New("write denied: invalid path")
+	errMutationIgnoreRule = errors.New("write denied: modifying .gitignore requires approval")
+	errMutationText       = errors.New("write denied: not a text file or invalid UTF-8")
+	errMutationLimit      = errors.New("write denied: file or preview too large")
 )
 
 // MutationResult sépare le statut transmis de l’aperçu local. Un résultat
@@ -26,6 +27,10 @@ var (
 type MutationResult struct {
 	Preview string
 	status  string
+}
+
+func isIgnoreRulePath(target string) bool {
+	return strings.EqualFold(path.Base(target), readIgnoreName)
 }
 
 func runScopedMutation(ctx context.Context, launch readRoot, scope ToolScope, warning string, authorize ToolAuthorize,
@@ -38,15 +43,19 @@ func runScopedMutation(ctx context.Context, launch readRoot, scope ToolScope, wa
 		return MutationResult{}, errMutationPath
 	}
 	if !root.external {
-		reason := errMutationScope
-		if validReadName(target) {
-			result, err := run(root, target, false)
-			if !errors.Is(err, errReadIgnored) {
-				return result, err
+		if isIgnoreRulePath(target) {
+			scope.IgnoreRule = true
+			ruleWarning := "This file controls Maki's automatic .gitignore exclusions. " + warning
+			if err := requireToolException(authorize, scope, ruleWarning, errMutationIgnoreRule); err != nil {
+				return MutationResult{}, err
 			}
-			reason = err
+			return run(root, target, true)
 		}
-		if err := requireToolException(authorize, scope, warning, reason); err != nil {
+		result, err := run(root, target, false)
+		if !errors.Is(err, errReadIgnored) {
+			return result, err
+		}
+		if err := requireToolException(authorize, scope, warning, err); err != nil {
 			return MutationResult{}, err
 		}
 	}

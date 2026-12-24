@@ -36,6 +36,20 @@ func TestReadIgnorePatterns(t *testing.T) {
 		{`src/cache.txt\`, "src/cache.txt", false, false},
 		{`src/zone\ /`, "src/zone ", true, true},
 		{"cache.txt\n!cache.txt\ncache.txt", "cache.txt", false, true},
+		{"café.txt", "docs/café.txt", false, true},
+		{"*é.txt", "docs/café.txt", false, true},
+		{"caf?.txt", "docs/café.txt", false, true},
+		{"caf[éè].txt", "docs/café.txt", false, true},
+		{"caf[é-ê].txt", "docs/cafê.txt", false, true},
+		{"caf[!a].txt", "docs/café.txt", false, true},
+		{"caf[!é].txt", "docs/café.txt", false, false},
+		{"caf[!é].txt", "docs/cafe.txt", false, true},
+		{"src/[[:punct:]]x.txt", "src/a/x.txt", false, false},
+		{"src/[[:punct:]]x.txt", "src/_x.txt", false, true},
+		{`caf\é.txt`, "docs/café.txt", false, true},
+		{".env", ".env", false, true},
+		{".env*\n!.env.example", ".env.local", false, true},
+		{".env*\n!.env.example", ".env.example", false, false},
 	} {
 		t.Run(tc.rules+" → "+tc.candidate, func(t *testing.T) {
 			rules, err := parseReadIgnore(t.Context(), tc.rules, 0, nil)
@@ -59,5 +73,11 @@ func TestReadIgnoreMatchBudget(t *testing.T) {
 	work := 4
 	if _, err := ignoredReadPath(t.Context(), rules, "cache.txt", "cache.txt", false, &work); !errors.Is(err, errReadIgnoreRules) {
 		t.Fatalf("plafond non appliqué : %v", err)
+	}
+}
+
+func TestReadIgnoreRejectsInvalidUTF8(t *testing.T) {
+	if _, err := parseReadIgnore(t.Context(), "cache.txt\n\xff\n", 0, nil); !errors.Is(err, errReadIgnoreRules) {
+		t.Fatalf("UTF-8 invalide accepté : %v", err)
 	}
 }

@@ -139,11 +139,11 @@ func TestToolRefusalKeepsPreviousContext(t *testing.T) {
 	checkAbortedToolTurn(t, m, tr, before, `– echo_test  {"word":"test"}`, "Approval denied")
 }
 
-func TestListVisibilityDoesNotAuthorizeRead(t *testing.T) {
+func TestListVisibilityDoesNotAuthorizeIgnoredRead(t *testing.T) {
 	m, tr := newNativeToolLoop(t,
 		toolCallStream("ls", `{"path":"."}`), answeredRead,
-		numberedToolCall(2, "read", `{"path":"visible.txt"}`), answeredRead,
-		numberedToolCall(3, "read", `{"path":".cache.txt"}`), numberedToolCall(4, "read", `{"path":"ignore.txt"}`),
+		numberedToolCall(2, "read", `{"path":".cache.txt"}`), answeredRead,
+		numberedToolCall(3, "read", `{"path":"ignore.txt"}`),
 	)
 	for _, name := range []string{"visible.txt", ".cache.txt", "ignore.txt"} {
 		writeToolFixture(t, name, "Témoin "+name+"\n")
@@ -152,21 +152,19 @@ func TestListVisibilityDoesNotAuthorizeRead(t *testing.T) {
 	submitModelTest(m, "Liste les entrées")
 	finishToolTurnWithoutPrompt(t, m)
 	checkReadInspection(t, m, `Call "ls"`, `".cache.txt"`, `"ignore.txt"`, `"visible.txt"`)
-	submitModelTest(m, "Lis visible.txt")
+	submitModelTest(m, "Lis .cache.txt")
 	finishToolTurnWithoutPrompt(t, m)
-	checkReadInspection(t, m, "Témoin visible.txt")
+	checkReadInspection(t, m, "Témoin .cache.txt")
 	before := m.conversation
-	for _, name := range []string{".cache.txt", "ignore.txt"} {
-		submitModelTest(m, "Lis "+name)
-		awaitToolConsent(t, m, "read")
-		key(m, tea.KeyEsc)
-		finishToolTurnWithoutPrompt(t, m)
-		if m.conversation != before || !strings.Contains(m.response(m.current()), "Approval denied") {
-			t.Fatalf("lecture de %s non refusée : %s", name, transcript(m))
-		}
+	submitModelTest(m, "Lis ignore.txt")
+	awaitToolConsent(t, m, "read")
+	key(m, tea.KeyEsc)
+	finishToolTurnWithoutPrompt(t, m)
+	if m.conversation != before || !strings.Contains(m.response(m.current()), "Approval denied") {
+		t.Fatalf("lecture ignorée non refusée : %s", transcript(m))
 	}
-	if len(tr.requests) != 6 || len(m.toolApprovals.entries) != 0 {
-		t.Fatal("lecture refusée transmise ou accord créé par ls/read")
+	if len(tr.requests) != 5 {
+		t.Fatalf("lecture refusée transmise : %d requêtes", len(tr.requests))
 	}
 }
 

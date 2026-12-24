@@ -36,10 +36,11 @@ func TestListIncludesHiddenIgnoredAndLinkNamesOnly(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("liste : %q, %v", got, err)
 	}
-	for _, path := range []string{".cache.txt", "cache.txt"} {
-		if text, err := runIgnoredRead(t, path); err == nil || text != "" {
-			t.Fatalf("read a accepté %q après ls : %q, %v", path, text, err)
-		}
+	if text, err := runIgnoredRead(t, "cache.txt"); err == nil || text != "" {
+		t.Fatalf("read a accepté %q après ls : %q, %v", "cache.txt", text, err)
+	}
+	if text, err := runIgnoredRead(t, ".cache.txt"); err != nil || !strings.Contains(text, "contenu masqué fictif") {
+		t.Fatalf("read n’a pas lu %q hors .gitignore : %q, %v", ".cache.txt", text, err)
 	}
 	for _, path := range []string{"sortie", "sortie/ailleurs", "cache.txt", "absent"} {
 		if got, err := listDirectory(t.Context(), root, path); got != "" || !errors.Is(err, errListDenied) {

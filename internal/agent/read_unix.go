@@ -88,9 +88,6 @@ func inspectReadFile(ctx context.Context, root readRoot, policy readIgnorePolicy
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !validExceptionName(policy.path, policy.exception) {
-		return errReadDenied
-	}
 	dir, name, err := readParent(ctx, root, policy.path, policy.collect)
 	if err != nil {
 		return err

@@ -19,18 +19,25 @@ func TestGrepUsesReadPerimeter(t *testing.T) {
 	if err := os.Mkdir("docs/guide/cache", 0700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(".git/info", 0700); err != nil {
+		t.Fatal(err)
+	}
 	for name, text := range map[string]string{
 		"docs/guide/exemple.MD":      "axb\r\npréfixe a.b a.b\r\nA.B\na.b final",
 		"docs/guide/binaire.txt":     "a.b contenu binaire\n\x00",
 		"docs/guide/invalide.txt":    "a.b UTF-8 invalide\n\xff",
-		"docs/guide/code.go":         "a.b extension exclue",
+		"docs/guide/code.go":         "a.b code go",
 		"docs/guide/.masque.txt":     "a.b masqué",
-		"docs/guide/password.txt":    "a.b nom sensible",
+		"docs/guide/café.toml":       "a.b unicode",
+		"docs/guide/password.txt":    "a.b nom libre",
 		"docs/guide/ignore.txt":      "a.b fichier ignoré",
+		"docs/guide/réinclus.go":     "a.b fichier réinclus",
 		"ailleurs.txt":               "a.b hors départ",
 		"original.txt":               "a.b à plusieurs liens",
 		"docs/guide/cache/local.txt": "a.b dossier ignoré",
-		".gitignore":                 "docs/guide/ignore.txt\ndocs/guide/cache/\n",
+		".git/info/exclude":          "docs/guide/code.go\n",
+		".gitignore":                 "docs/guide/ignore.txt\ndocs/guide/cache/\ndocs/guide/*.go\n",
+		"docs/guide/.gitignore":      "!code.go\n!réinclus.go\n",
 	} {
 		writeReadFile(t, name, text)
 	}
@@ -47,9 +54,27 @@ func TestGrepUsesReadPerimeter(t *testing.T) {
 	if err := os.Symlink("../../../.gitignore", "docs/guide/cache/.gitignore"); err != nil {
 		t.Fatal(err)
 	}
-	want := grepHeader + "\"docs/guide/exemple.MD\":2: \"préfixe a.b a.b\"\n\"docs/guide/exemple.MD\":4: \"a.b final\"\n"
-	if got, err := grepFiles(t.Context(), root, "docs/guide", "a.b", ""); err != nil || got != want {
-		t.Fatalf("résultat %q, erreur %v", got, err)
+	got, err := grepFiles(t.Context(), root, "docs/guide", "a.b", "")
+	if err != nil {
+		t.Fatalf("erreur inattendue : %v", err)
+	}
+	for _, want := range []string{
+		"\"docs/guide/exemple.MD\":2: \"préfixe a.b a.b\"\n",
+		"\"docs/guide/exemple.MD\":4: \"a.b final\"\n",
+		"\"docs/guide/code.go\":1: \"a.b code go\"\n",
+		"\"docs/guide/.masque.txt\":1: \"a.b masqué\"\n",
+		"\"docs/guide/café.toml\":1: \"a.b unicode\"\n",
+		"\"docs/guide/password.txt\":1: \"a.b nom libre\"\n",
+		"\"docs/guide/réinclus.go\":1: \"a.b fichier réinclus\"\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("%q absent de %q", want, got)
+		}
+	}
+	for _, absent := range []string{"ignore.txt", "cache/local.txt", "binaire.txt", "invalide.txt", "lien.txt", "lien-dur.txt", "tube.txt", "ailleurs.txt"} {
+		if strings.Contains(got, absent) {
+			t.Fatalf("%q ne doit pas figurer dans %q", absent, got)
+		}
 	}
 	if got, err := grepFiles(t.Context(), root, "docs/guide/cache", "a.b", ""); got != "" || !errors.Is(err, errReadIgnored) {
 		t.Fatalf("départ ignoré : %q, %v", got, err)

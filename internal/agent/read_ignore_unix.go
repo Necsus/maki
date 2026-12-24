@@ -12,10 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const (
-	readIgnoreName       = ".gitignore"
-	maxIgnoreNameLookups = 16 << 10
-)
+const maxIgnoreNameLookups = 16 << 10
 
 type readIgnoreStamp struct {
 	dir, file unix.Stat_t

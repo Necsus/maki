@@ -21,37 +21,34 @@ func TestEditPermissionOnlyOutsideAutomaticScope(t *testing.T) {
 		numberedToolCall(2, "edit", call),
 		numberedToolCall(3, "edit", call),
 		numberedToolCall(4, "edit", other),
-		numberedToolCall(5, "edit", call),
 	)
 	// Une cible extérieure absente suffit pour tester la frontière : aucune
 	// ouverture ni connaissance de son absence avant l’accord.
-	for _, keyType := range []tea.KeyType{tea.KeyEsc, tea.KeyCtrlG} {
+	for _, keyType := range []tea.KeyType{tea.KeyEsc, tea.KeyCtrlY} {
 		submitModelTest(m, "Applique le plan")
 		awaitToolConsent(t, m, "edit")
 		view := strings.Join(strings.Fields(m.View()), " ")
-		for _, want := range []string{`old_text="ancien"`, `new_text="nouveau"`, "edit shown above", "without a second confirmation", "Ctrl+G"} {
+		for _, want := range []string{`old_text="ancien"`, `new_text="nouveau"`, "edit shown above", "without a second confirmation", "Ctrl+Y", "This approval applies to this call only."} {
 			if !strings.Contains(view, want) {
 				t.Fatalf("dialogue d’édition incomplet : %q absent de %q", want, view)
 			}
 		}
+		if strings.Contains(view, "Ctrl+G") {
+			t.Fatalf("accord de session inattendu : %q", view)
+		}
 		key(m, keyType)
 		finishToolTurnWithoutPrompt(t, m)
 	}
+	// Même appel : redemande un accord ponctuel, jamais réutilisé.
 	submitModelTest(m, "Même appel")
+	awaitToolConsent(t, m, "edit")
+	key(m, tea.KeyEsc)
 	finishToolTurnWithoutPrompt(t, m)
-	if !strings.Contains(m.response(m.current()), "Session approval reused.") || len(tr.requests) != 3 {
-		t.Fatal(transcript(m))
-	}
 	submitModelTest(m, "Autre texte")
 	awaitToolConsent(t, m, "edit")
 	key(m, tea.KeyEsc)
 	finishToolTurnWithoutPrompt(t, m)
-	submitModelTest(m, "/permissions revoke 1")
-	submitModelTest(m, "Même appel après révocation")
-	awaitToolConsent(t, m, "edit")
-	key(m, tea.KeyEsc)
-	finishToolTurnWithoutPrompt(t, m)
-	if len(tr.requests) != 5 {
+	if len(tr.requests) != 4 {
 		t.Fatalf("relance malgré un refus ou une cible absente : %d requêtes", len(tr.requests))
 	}
 	if _, err := os.Stat(outside); !os.IsNotExist(err) {
@@ -77,6 +74,26 @@ func TestAutomaticEditInUI(t *testing.T) {
 	input := tr.requests[1].Input
 	if result := input[len(input)-1].Output; result == nil || *result != "Edit applied." {
 		t.Fatalf("résultat d’édition : %+v", input)
+	}
+}
+
+func TestEditGitignoreRequiresOneShotApprovalInUI(t *testing.T) {
+	m, tr := newNativeToolLoop(t,
+		numberedToolCall(1, "edit", editCallArgs(t, ".gitignore", "secret.txt", "")),
+		numberedToolCall(2, "edit", editCallArgs(t, ".gitignore", "secret.txt", "")),
+	)
+	writeToolFixture(t, ".gitignore", "secret.txt\n")
+	submitModelTest(m, "Retire secret.txt de .gitignore")
+	awaitToolConsent(t, m, "edit")
+	view := strings.Join(strings.Fields(m.View()), " ")
+	if !strings.Contains(view, "Modifies .gitignore exclusion rules.") || strings.Contains(view, "Ctrl+G") {
+		t.Fatal(view)
+	}
+	key(m, tea.KeyEsc)
+	finishToolTurnWithoutPrompt(t, m)
+	data, err := os.ReadFile(".gitignore")
+	if err != nil || string(data) != "secret.txt\n" || len(tr.requests) != 1 {
+		t.Fatalf(".gitignore modifié ou relance après refus : %q, %v, %d requêtes", data, err, len(tr.requests))
 	}
 }
 

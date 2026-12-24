@@ -71,7 +71,6 @@ type tui struct {
 	turn             *turn
 	compactConsent   compactConsent
 	toolConsent      *toolConsent
-	toolApprovals    toolApprovals
 	autoCompact      *agent.Agent // Accord en mémoire pour cette instance du destinataire.
 	activity         activity
 	quitting         bool

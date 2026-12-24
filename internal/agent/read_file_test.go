@@ -8,20 +8,22 @@ import (
 	"unicode/utf8"
 )
 
-func TestReadFilename(t *testing.T) {
+func TestReadToolPaths(t *testing.T) {
 	for _, tc := range []struct {
 		path string
 		want bool
 	}{
 		{"maki-read/Essai 1.MD", true}, {"maki-read/note.txt", true},
-		{"note.txt", true}, {"/maki-read/note.txt", false}, {"maki-read/../note.txt", false},
-		{"docs/sous-dossier/note.txt", true}, {"maki-read/.env.txt", false},
-		{"docs/.cache/note.txt", false}, {"docs/Secrets/note.md", false}, {"../note.md", false},
-		{"docs//note.txt", false}, {`docs\note.md`, false}, {"C:/docs/note.txt", false},
-		{"maki-read/access-TOKEN.md", false}, {"maki-read/id_ed25519.txt", false},
-		{"maki-read/main.go", true}, {"Makefile", true}, {"maki-read/invisible\u202e.txt", false},
+		{"note.txt", true}, {"/maki-read/note.txt", true}, {"maki-read/../note.txt", false},
+		{"docs/sous-dossier/note.txt", true}, {"maki-read/.env.txt", true},
+		{"docs/.cache/note.txt", true}, {"docs/Secrets/note.md", true}, {"../note.md", false},
+		{"docs//note.txt", false}, {`docs\note.md`, true}, {"C:/docs/note.txt", true},
+		{"maki-read/access-TOKEN.md", true}, {"maki-read/id_ed25519.txt", true},
+		{"maki-read/main.go", true}, {"Makefile", true}, {"maki-read/café.txt", true},
+		{".", false}, {"/", false}, {"docs/", false}, {"docs/\x00.txt", false},
 	} {
-		if ok := validReadName(tc.path); ok != tc.want {
+		args := map[string]any{"path": tc.path, "start_line": 1, "line_count": 1}
+		if ok := readRange(args) != (ReadRequest{}); ok != tc.want {
 			t.Errorf("%q : autorisé = %v", tc.path, ok)
 		}
 	}
