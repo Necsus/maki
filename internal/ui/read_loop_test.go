@@ -24,8 +24,6 @@ import (
 const (
 	readFixture  = "docs/fictif.txt"
 	readUsage    = `data: {"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":3,"input_tokens_details":{"cached_tokens":0}}}}`
-	answerDelta  = `data: {"type":"response.output_text.delta","delta":"La réponse finale."}` + "\n\n"
-	answeredRead = answerDelta + `data: {"type":"response.completed","response":{"usage":{"input_tokens":20,"output_tokens":2}}}` + "\n\n"
 	partialUsage = answerDelta + `data: {"type":"response.completed","response":{"usage":{"output_tokens":1,"input_tokens_details":{"cached_tokens":7}}}}` + "\n\n"
 )
 

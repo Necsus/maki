@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -39,6 +40,27 @@ func selectTestTools(t *testing.T, option *string, others ...agent.Tool) *agent.
 		t.Fatal(err)
 	}
 	return selection
+}
+
+const (
+	answerDelta  = `data: {"type":"response.output_text.delta","delta":"La réponse finale."}` + "\n\n"
+	answeredRead = answerDelta + `data: {"type":"response.completed","response":{"usage":{"input_tokens":20,"output_tokens":2}}}` + "\n\n"
+)
+
+func finishToolTurnWithoutPrompt(t *testing.T, m *tui) {
+	t.Helper()
+	t.Cleanup(m.turn.cancel)
+	for m.turn != nil {
+		if m.toolConsent != nil {
+			t.Fatal("décision encore attendue")
+		}
+		m.Update(m.turn.next())
+	}
+}
+
+func numberedToolCall(number int, name, args string) string {
+	return strings.NewReplacer("fc_1", "fc_"+strconv.Itoa(number), "call_1", "call_"+strconv.Itoa(number),
+		`"input_tokens":10`, fmt.Sprintf(`"input_tokens":%d`, 10*number)).Replace(toolCallStream(name, args))
 }
 
 func toolCallStream(name, args string) string {

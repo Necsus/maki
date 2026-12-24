@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -50,14 +51,18 @@ func TestParseOptions(t *testing.T) {
 }
 
 func TestParseToolOptions(t *testing.T) {
+	shellTool := "bash"
+	if runtime.GOOS == "windows" {
+		shellTool = "powershell"
+	}
 	for _, tc := range []struct {
-		args                                                                                            []string
-		readDisabled, bashDisabled, lsDisabled, findDisabled, grepDisabled, editDisabled, writeDisabled bool
+		args                                                                                             []string
+		readDisabled, shellDisabled, lsDisabled, findDisabled, grepDisabled, editDisabled, writeDisabled bool
 	}{
 		{nil, false, false, false, false, false, false, false},
 		{[]string{"-tools=read"}, false, true, true, true, true, true, true},
 		{[]string{"-tools", "read,read"}, false, true, true, true, true, true, true},
-		{[]string{"-tools=bash"}, true, false, true, true, true, true, true},
+		{[]string{"-tools=" + shellTool}, true, false, true, true, true, true, true},
 		{[]string{"-tools=ls"}, true, true, false, true, true, true, true},
 		{[]string{"-tools=find"}, true, true, true, false, true, true, true},
 		{[]string{"-tools=grep"}, true, true, true, true, false, true, true},
@@ -71,7 +76,7 @@ func TestParseToolOptions(t *testing.T) {
 		}
 		status := opt.session.Tools.Status(nil, "")
 		if len(status) != 7 || strings.HasPrefix(status[0], "read: disabled") != tc.readDisabled ||
-			strings.HasPrefix(status[1], "bash: disabled") != tc.bashDisabled ||
+			strings.HasPrefix(status[1], shellTool+": disabled") != tc.shellDisabled ||
 			strings.HasPrefix(status[2], "ls: disabled") != tc.lsDisabled ||
 			strings.HasPrefix(status[3], "find: disabled") != tc.findDisabled ||
 			strings.HasPrefix(status[4], "grep: disabled") != tc.grepDisabled ||

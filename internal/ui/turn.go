@@ -137,8 +137,8 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 		err, transfer = failed.Cause, failed.Transfer
 	}
 	mutationProcessed := t.tool != nil && t.tool.Mutation != nil
-	bashProcessed := t.tool != nil && t.tool.Name == "bash" && t.tool.Err == nil
-	if (mutationProcessed || bashProcessed) && t.result != nil {
+	shellProcessed := t.tool != nil && agent.IsShellTool(t.tool.Name) && t.tool.Err == nil
+	if (mutationProcessed || shellProcessed) && t.result != nil {
 		// L’effet local a déjà eu lieu. Conserver l’appel et le statut, même
 		// si la réponse finale n’a pas pu être adoptée.
 		m.conversation = t.result
@@ -170,7 +170,7 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 	}
 	if mutationProcessed && t.tool.Mutation.Preview != "" && (err != nil || t.ctx.Err() != nil) {
 		x.appendNotice(m.styles.gray.paint("The change remains on disk. No automatic retry or rollback."))
-	} else if bashProcessed && (err != nil || t.ctx.Err() != nil) {
+	} else if shellProcessed && (err != nil || t.ctx.Err() != nil) {
 		x.appendNotice(m.styles.gray.paint("Command effects are not undone. No automatic retry."))
 	}
 	if notice := transfer.Notice(); notice != "" {

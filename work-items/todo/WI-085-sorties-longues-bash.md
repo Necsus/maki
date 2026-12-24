@@ -1,4 +1,4 @@
-# WI-085 — Consulter une sortie longue de `bash` sans saturer le contexte
+# WI-085 — Consulter une sortie longue du shell natif sans saturer le contexte
 
 ## Objectif
 
@@ -6,7 +6,7 @@ Donner au modèle la fin utile d’une sortie volumineuse et lui permettre de de
 
 ## Périmètre
 
-Après le WI-049, reprendre la troncature de `bash` de Pi : les dernières 2 000 lignes ou 50 Kio de sortie combinée, selon la première limite atteinte. Distinguer ce que le terminal affiche, ce que Maki conserve localement et ce que le modèle reçoit.
+Après le WI-049, conserver la troncature commune à `bash` et `powershell` : les dernières 2 000 lignes ou 50 Kio de sortie combinée, selon la première limite atteinte. Distinguer ce que le terminal affiche, ce que Maki conserve localement et ce que le modèle reçoit.
 
 ## Contraintes
 
@@ -17,7 +17,7 @@ Après le WI-049, reprendre la troncature de `bash` de Pi : les dernières 2 000
 
 ## Validation technique — Agent
 
-Suivre les [tests du README](../../README.md#tests) avec des flux synthétiques aux seuils et au-delà, une ligne géante, de l’UTF-8 fragmenté, les deux flux simultanés, un stockage saturé et une interruption. Mesurer la taille des données envoyées et vérifier le nombre de lancements, la lecture ciblée, l’expiration et l’absence de données résiduelles après la durée approuvée.
+Suivre les [tests du README](../../README.md#tests) pour les deux shells avec des flux synthétiques aux seuils et au-delà, une ligne géante, de l’UTF-8 fragmenté, les deux flux simultanés, un stockage saturé et une interruption. Mesurer la taille des données envoyées et vérifier le nombre de lancements, la lecture ciblée, l’expiration et l’absence de données résiduelles après la durée approuvée.
 
 ## Acceptation fonctionnelle — Auteur de Maki
 

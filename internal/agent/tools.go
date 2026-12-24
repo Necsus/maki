@@ -45,7 +45,7 @@ type catalogTool struct {
 type ToolSelection struct{ entries []catalogTool }
 
 func NativeTools() []Tool {
-	return []Tool{readDefinition(), bashDefinition(), lsDefinition(), findDefinition(), grepDefinition(), editDefinition(), writeDefinition()}
+	return []Tool{readDefinition(), shellDefinition(), lsDefinition(), findDefinition(), grepDefinition(), editDefinition(), writeDefinition()}
 }
 
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)

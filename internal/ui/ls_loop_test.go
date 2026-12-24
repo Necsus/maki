@@ -22,17 +22,6 @@ func newNativeToolLoop(t *testing.T, streams ...string) (*tui, *localTransport) 
 	return m, tr
 }
 
-func finishToolTurnWithoutPrompt(t *testing.T, m *tui) {
-	t.Helper()
-	t.Cleanup(m.turn.cancel)
-	for m.turn != nil {
-		if m.toolConsent != nil {
-			t.Fatal("décision encore attendue")
-		}
-		m.Update(m.turn.next())
-	}
-}
-
 func writeToolFixture(t *testing.T, path, text string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(text), 0600); err != nil {

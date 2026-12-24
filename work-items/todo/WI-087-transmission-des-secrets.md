@@ -8,7 +8,7 @@ Bloquer avant envoi une requête qui contient un secret détecté. Permettre à 
 
 Contrôler dans le harnais le contenu destiné au modèle avant chaque inférence : instructions, saisie, historique, résumés, arguments et résultats d’outils. Inclure les relances, le compactage manuel ou automatique et les envois après changement de destinataire. Les identifiants utilisés par le transport pour authentifier la requête ne font pas partie du contenu destiné au modèle.
 
-Ce contrôle est indépendant des permissions de fichiers et du blocage réseau du WI-086. Il n’accorde aucun droit sur le service qui a émis une clé et ne garantit pas la détection de tous les secrets.
+Ce contrôle est indépendant des permissions de fichiers. Il n’accorde aucun droit sur le service qui a émis une clé et ne garantit pas la détection de tous les secrets.
 
 ## Contraintes
 

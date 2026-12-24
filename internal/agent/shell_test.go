@@ -5,25 +5,26 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 )
 
-type fakeBashExecutor struct {
-	run func(context.Context, BashRequest) (BashResult, error)
+type fakeShellExecutor struct {
+	run func(context.Context, ShellRequest) (ShellResult, error)
 }
 
-func (f fakeBashExecutor) Run(ctx context.Context, req BashRequest) (BashResult, error) {
+func (f fakeShellExecutor) Run(ctx context.Context, req ShellRequest) (ShellResult, error) {
 	return f.run(ctx, req)
 }
 
-func TestBashArgumentValidation(t *testing.T) {
-	tool := NewBashTool(fakeBashExecutor{run: func(context.Context, BashRequest) (BashResult, error) {
-		return BashResult{Output: "ok\n"}, nil
+func TestShellArgumentValidation(t *testing.T) {
+	tool := NewShellTool(bashName, fakeShellExecutor{run: func(context.Context, ShellRequest) (ShellResult, error) {
+		return ShellResult{Output: "ok\n"}, nil
 	}}, "")
-	if args := tool.parseArguments(`{"command":"echo ok"}`); args == nil || args["timeout"] != defaultBashTimeoutSec {
+	if args := tool.parseArguments(`{"command":"echo ok"}`); args == nil || args["timeout"] != defaultShellTimeoutSec {
 		t.Fatalf("défaut timeout manquant : %+v", args)
 	}
 	if args := tool.parseArguments(`{"command":"echo ok","timeout":12}`); args == nil || args["timeout"] != 12 {
@@ -31,39 +32,51 @@ func TestBashArgumentValidation(t *testing.T) {
 	}
 	for _, raw := range []string{
 		`{}`, `{"command":123}`, `{"command":"echo ok","timeout":0}`,
-		`{"command":"echo ok","timeout":301}`, `{"command":"echo ok","extra":true}`,
+		`{"command":"echo ok","timeout":601}`, `{"command":"echo ok","extra":true}`,
 	} {
 		if args := tool.parseArguments(raw); args != nil {
 			t.Errorf("arguments invalides acceptés : %s", raw)
 		}
 	}
-	for _, bad := range []string{"", "   \n\t ", "echo \x00", strings.Repeat("a", maxBashCommandBytes+1)} {
-		if _, err := runBashTool(t.Context(), fakeBashExecutor{run: func(context.Context, BashRequest) (BashResult, error) {
+	for _, bad := range []string{"", "   \n\t ", "echo \x00", strings.Repeat("a", maxShellCommandBytes+1)} {
+		if _, err := runShellTool(t.Context(), bashName, fakeShellExecutor{run: func(context.Context, ShellRequest) (ShellResult, error) {
 			t.Fatal("ne doit pas exécuter une commande invalide")
-			return BashResult{}, nil
-		}}, map[string]any{"command": bad, "timeout": 10}); !errors.Is(err, errBashInvalidCommand) {
+			return ShellResult{}, nil
+		}}, map[string]any{"command": bad, "timeout": 10}); !errors.Is(err, errShellInvalidCommand) {
 			t.Errorf("commande invalide %q : err=%v", bad[:min(len(bad), 20)], err)
 		}
 	}
 }
 
-func TestBashOutputBufferTailAndUTF8(t *testing.T) {
+func TestShellOutputBufferTailAndUTF8(t *testing.T) {
+	t.Run("plafond après conversion UTF-8", func(t *testing.T) {
+		for _, unit := range []string{"\x00", "\xffa"} {
+			buf := newShellOutputBuffer(nil)
+			raw := strings.Repeat(unit, maxShellOutputBytes/2-4) + "fin\n"
+			_, _ = buf.Write([]byte(raw))
+			got := buf.snapshot()
+			if !got.Truncated || !got.PartialLine || got.TotalBytes != int64(len(raw)) || got.KeptBytes != len(got.Output) || len(got.Output) > maxShellOutputBytes || !utf8.ValidString(got.Output) || !strings.HasSuffix(got.Output, "fin\n") {
+				t.Fatalf("unité %q : tronquée=%v partielle=%v reçus=%d conservés=%d", unit, got.Truncated, got.PartialLine, got.TotalBytes, got.KeptBytes)
+			}
+		}
+	})
+
 	t.Run("troncature par nombre de lignes", func(t *testing.T) {
-		buf := newBashOutputBuffer(nil)
-		for i := 1; i <= maxBashOutputLines+150; i++ {
+		buf := newShellOutputBuffer(nil)
+		for i := 1; i <= maxShellOutputLines+150; i++ {
 			fmt.Fprintf(buf, "ligne-%04d\n", i)
 		}
 		got := buf.snapshot()
-		if !got.Truncated || got.PartialLine || got.TotalLines != maxBashOutputLines+150 || got.KeptLines != maxBashOutputLines {
+		if !got.Truncated || got.PartialLine || got.TotalLines != maxShellOutputLines+150 || got.KeptLines != maxShellOutputLines {
 			t.Fatalf("troncature lignes : %+v", got)
 		}
-		if strings.Contains(got.Output, "ligne-0001") || !strings.Contains(got.Output, fmt.Sprintf("ligne-%04d", maxBashOutputLines+150)) {
+		if strings.Contains(got.Output, "ligne-0001") || !strings.Contains(got.Output, fmt.Sprintf("ligne-%04d", maxShellOutputLines+150)) {
 			t.Fatal("la fin des lignes n’a pas été conservée")
 		}
 	})
 
 	t.Run("ligne géante UTF-8 sans couper de rune", func(t *testing.T) {
-		buf := newBashOutputBuffer(nil)
+		buf := newShellOutputBuffer(nil)
 		// Écrire des fragments décalés sur des runes multi-octets ("é" = 2 octets, "€" = 3 octets).
 		chunk := []byte(strings.Repeat("é€", 4096))
 		for range 12 {
@@ -71,14 +84,14 @@ func TestBashOutputBufferTailAndUTF8(t *testing.T) {
 			_, _ = buf.Write(chunk[7:])
 		}
 		got := buf.snapshot()
-		if !got.Truncated || !got.PartialLine || got.KeptBytes > maxBashOutputBytes || !utf8.ValidString(got.Output) {
+		if !got.Truncated || !got.PartialLine || got.KeptBytes > maxShellOutputBytes || !utf8.ValidString(got.Output) {
 			t.Fatalf("troncature UTF-8 invalide : truncated=%v partial=%v kept=%d valid=%v",
 				got.Truncated, got.PartialLine, got.KeptBytes, utf8.ValidString(got.Output))
 		}
 	})
 
 	t.Run("octets invalides et NUL neutralisés", func(t *testing.T) {
-		buf := newBashOutputBuffer(nil)
+		buf := newShellOutputBuffer(nil)
 		_, _ = buf.Write([]byte("avant\x00\xffaprès\n"))
 		got := buf.snapshot()
 		if !utf8.ValidString(got.Output) || strings.ContainsRune(got.Output, 0) || !strings.Contains(got.Output, "avant") || !strings.Contains(got.Output, "après") {
@@ -87,10 +100,10 @@ func TestBashOutputBufferTailAndUTF8(t *testing.T) {
 	})
 }
 
-func TestBashTwoSuccessiveCommandsInOneTurn(t *testing.T) {
+func TestShellTwoSuccessiveCommandsInOneTurn(t *testing.T) {
 	var launches int
 	var progressSeen []string
-	tool := NewBashTool(fakeBashExecutor{run: func(_ context.Context, req BashRequest) (BashResult, error) {
+	tool := NewShellTool(bashName, fakeShellExecutor{run: func(_ context.Context, req ShellRequest) (ShellResult, error) {
 		launches++
 		if req.OnOutput != nil {
 			req.OnOutput("progression-intermediaire")
@@ -99,9 +112,9 @@ func TestBashTwoSuccessiveCommandsInOneTurn(t *testing.T) {
 			if req.Timeout != 15*time.Second {
 				t.Errorf("timeout 1 = %v", req.Timeout)
 			}
-			return BashResult{Output: "JETON_ETAPE_1\n"}, nil
+			return ShellResult{Output: "JETON_ETAPE_1\n"}, nil
 		}
-		return BashResult{Output: "ETAPE_2:" + req.Command + "\n"}, nil
+		return ShellResult{Output: "ETAPE_2:" + req.Command + "\n"}, nil
 	}}, "")
 	selection, err := SelectTools([]Tool{tool}, nil)
 	if err != nil {
@@ -125,7 +138,7 @@ func TestBashTwoSuccessiveCommandsInOneTurn(t *testing.T) {
 	conv, err := a.AskWithTools(t.Context(), NewConversation(), "Deux commandes", io.Discard, selection, ToolHooks{
 		Progress: func(tp ToolProgress) { progressSeen = append(progressSeen, tp.Output) },
 	})
-	if err != nil || launches != 2 || len(prompts) != 3 || len(progressSeen) != 2 {
+	if err != nil || launches != 2 || len(prompts) != 3 || !slices.Equal(progressSeen, []string{"", "progression-intermediaire", "", "progression-intermediaire"}) {
 		t.Fatalf("err=%v launches=%d prompts=%d progress=%v", err, launches, len(prompts), progressSeen)
 	}
 	// Aucun fragment de progression en double dans les requêtes envoyées au modèle.
@@ -141,11 +154,11 @@ func TestBashTwoSuccessiveCommandsInOneTurn(t *testing.T) {
 	}
 }
 
-func TestBashDisallowedInBatch(t *testing.T) {
+func TestShellDisallowedInBatch(t *testing.T) {
 	launches := 0
-	tool := NewBashTool(fakeBashExecutor{run: func(context.Context, BashRequest) (BashResult, error) {
+	tool := NewShellTool(bashName, fakeShellExecutor{run: func(context.Context, ShellRequest) (ShellResult, error) {
 		launches++
-		return BashResult{}, nil
+		return ShellResult{}, nil
 	}}, "")
 	selection, err := SelectTools([]Tool{tool}, nil)
 	if err != nil {
@@ -164,27 +177,27 @@ func TestBashDisallowedInBatch(t *testing.T) {
 	}
 }
 
-func TestBashOutcomesAndNoReplay(t *testing.T) {
+func TestShellOutcomesAndNoReplay(t *testing.T) {
 	for _, tc := range []struct {
-		name           string
-		result         BashResult
-		runErr         error
-		providerFail2  bool
-		wantErr        bool
-		wantInOutput   string
-		wantSends      int
+		name            string
+		result          ShellResult
+		runErr          error
+		providerFail2   bool
+		wantErr         bool
+		wantInOutput    string
+		wantSends       int
 		wantContextKept bool
 	}{
-		{"code non nul", BashResult{Output: "err\n", ExitCode: 2, Outcome: BashCompleted}, nil, false, false, "exit code 2", 2, true},
-		{"délai dépassé arrêté", BashResult{Output: "partiel\n", Outcome: BashTimedOut}, nil, false, false, "timed out after 5s (descendants stopped)", 2, true},
-		{"délai dépassé arrêt incertain", BashResult{Outcome: BashTimedOut, StopUncertain: true}, nil, false, true, "", 1, false},
-		{"interruption", BashResult{Outcome: BashInterrupted}, nil, false, true, "", 1, false},
-		{"perte de confinement", BashResult{}, errBashSandboxUnavailable, false, true, "", 1, false},
-		{"erreur fournisseur sans rejeu", BashResult{Output: "fait\n"}, nil, true, true, "", 2, true},
+		{"code non nul", ShellResult{Output: "err\n", ExitCode: 2, Outcome: ShellCompleted}, nil, false, false, "exit code 2", 2, true},
+		{"délai dépassé arrêté", ShellResult{Output: "partiel\n", Outcome: ShellTimedOut}, nil, false, false, "timed out after 5s (descendants stopped)", 2, true},
+		{"délai dépassé arrêt incertain", ShellResult{Outcome: ShellTimedOut, StopUncertain: true}, nil, false, true, "", 1, false},
+		{"interruption", ShellResult{Outcome: ShellInterrupted}, nil, false, true, "", 1, false},
+		{"shell indisponible", ShellResult{}, errShellUnavailable, false, true, "", 1, false},
+		{"erreur fournisseur sans rejeu", ShellResult{Output: "fait\n"}, nil, true, true, "", 2, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			launches, sends := 0, 0
-			tool := NewBashTool(fakeBashExecutor{run: func(context.Context, BashRequest) (BashResult, error) {
+			tool := NewShellTool(bashName, fakeShellExecutor{run: func(context.Context, ShellRequest) (ShellResult, error) {
 				launches++
 				return tc.result, tc.runErr
 			}}, "")
@@ -221,8 +234,8 @@ func TestBashOutcomesAndNoReplay(t *testing.T) {
 	}
 }
 
-func TestBashUnavailableNeverOfferedEvenIfSelected(t *testing.T) {
-	tool := NewBashTool(nil, "confinement indisponible")
+func TestShellUnavailableNeverOfferedEvenIfSelected(t *testing.T) {
+	tool := NewShellTool(bashName, nil, "shell indisponible")
 	opt := bashName
 	selection, err := SelectTools([]Tool{tool}, &opt)
 	if err != nil {
@@ -231,62 +244,28 @@ func TestBashUnavailableNeverOfferedEvenIfSelected(t *testing.T) {
 	a := &Agent{}
 	a.capabilities.Store(&ModelCapabilities{Tools: ToolsSupported})
 	if defs := selection.Definitions(a); len(defs) != 0 {
-		t.Fatalf("bash proposé sans confinement validé : %+v", defs)
+		t.Fatalf("bash proposé alors qu’indisponible : %+v", defs)
 	}
 	status := selection.Status(a, "")
-	if len(status) != 1 || !strings.Contains(status[0], "confinement indisponible") {
+	if len(status) != 1 || !strings.Contains(status[0], "shell indisponible") {
 		t.Fatalf("motif local absent : %v", status)
 	}
 }
 
-func TestBashGitignoreToSBPLTranslator(t *testing.T) {
-	rules, err := parseReadIgnore(t.Context(), "*.txt\nferme/\n!ok.txt\n", 0, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	subRules, err := parseReadIgnore(t.Context(), "local.env\n", len("sub")+1, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	profile, err := buildSeatbeltProfile(bashSandboxConfig{
-		rootPath: "/private/tmp/proj",
-		tempDir:  "/private/tmp/maki-tmp",
-		ignoreFiles: []bashIgnoreFile{
-			{dir: "", rules: rules},
-			{dir: "sub", rules: subRules},
+func TestPowerShellToolContract(t *testing.T) {
+	var gotCmd string
+	tool := NewShellTool(powershellName, fakeShellExecutor{
+		run: func(_ context.Context, req ShellRequest) (ShellResult, error) {
+			gotCmd = req.Command
+			return ShellResult{Output: "PS_OK\n"}, nil
 		},
-		excludedDirs: []string{"ferme"},
-	})
-	if err != nil {
-		t.Fatal(err)
+	}, "")
+	args := tool.parseArguments(`{"command":"Write-Output PS_OK"}`)
+	if args == nil || args["timeout"] != defaultShellTimeoutSec {
+		t.Fatalf("arguments powershell invalides : %+v", args)
 	}
-	for _, want := range []string{
-		"(deny default)",
-		"(deny network*)",
-		`(subpath "/private/tmp/proj")`,
-		`(deny file-write-unlink (regex #"^/[pP][rR][iI][vV][aA][tT][eE]/[tT][mM][pP]/[pP][rR][oO][jJ]/[sS][uU][bB]$"))`,
-		`(deny file-write* (regex #"^/[pP][rR][iI][vV][aA][tT][eE]/[tT][mM][pP]/[pP][rR][oO][jJ](/[^/]+)*/\.[gG][iI][tT][iI][gG][nN][oO][rR][eE]$"))`,
-		`(allow file-read* file-write* (regex #"^/private/tmp/proj(/[^/]+)*/ok\.txt$"))`,
-	} {
-		if !strings.Contains(profile, want) {
-			t.Fatalf("%q absent du profil :\n%s", want, profile)
-		}
-	}
-	// La règle de ré-interdiction du dossier exclu doit apparaître APRÈS la négation !ok.txt.
-	allowIdx := strings.Index(profile, `ok\.txt$`)
-	reDenyIdx := strings.LastIndex(profile, `[fF][eE][rR][mM][eE](/.*)?$`)
-	if allowIdx < 0 || reDenyIdx <= allowIdx {
-		t.Fatalf("un dossier exclu pourrait être rouvert par !ok.txt :\n%s", profile)
-	}
-
-	// Refus fermé sur négation de dossier et classe de caractères non-ASCII.
-	for _, unsupported := range []string{"!ferme/\n", "caf[éè].txt\n"} {
-		parsed, err := parseReadIgnore(t.Context(), unsupported, 0, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := translateGitignoreToSBPL("/private/tmp/proj", []bashIgnoreFile{{rules: parsed}}, nil); !errors.Is(err, errBashIgnoreUnsupported) {
-			t.Errorf("%q : erreur attendue %v, obtenu %v", unsupported, errBashIgnoreUnsupported, err)
-		}
+	out, err := tool.Run(t.Context(), args, nil)
+	if err != nil || gotCmd != "Write-Output PS_OK" || !strings.Contains(out, "PS_OK") {
+		t.Fatalf("powershell : out=%q err=%v", out, err)
 	}
 }

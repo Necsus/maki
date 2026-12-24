@@ -18,11 +18,6 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
-func numberedToolCall(number int, name, args string) string {
-	return strings.NewReplacer("fc_1", "fc_"+strconv.Itoa(number), "call_1", "call_"+strconv.Itoa(number),
-		`"input_tokens":10`, fmt.Sprintf(`"input_tokens":%d`, 10*number)).Replace(toolCallStream(name, args))
-}
-
 func TestSequentialNativeTools(t *testing.T) {
 	const line = "coquelicot fictif"
 	calls := []struct{ name, args, result string }{

@@ -48,15 +48,27 @@ func (l traceLine) write(b *strings.Builder, prefix string, width int) {
 	}
 }
 
+func shellPromptLabel(name string) string {
+	switch name {
+	case "bash":
+		return "$"
+	case "powershell":
+		return "PS>"
+	default:
+		return visibleRaw(name)
+	}
+}
+
 func (p palette) executionTrace(event agent.ToolExecution) []traceLine {
 	var line traceLine
+	label := shellPromptLabel(event.Name)
 	switch {
 	case event.Refused:
 		line = p.skippedCall(event.Name, event.ReceivedArguments)
-	case event.Err != nil:
-		line = traceLine{label: "× " + event.Name, detail: traceArguments(event), color: p.red}
+	case event.Err != nil || event.CommandFailed:
+		line = traceLine{label: "× " + label, detail: traceArguments(event), color: p.red}
 	default:
-		line = traceLine{label: "✓ " + event.Name, detail: traceArguments(event), color: p.green}
+		line = traceLine{label: "✓ " + label, detail: traceArguments(event), color: p.green}
 	}
 	lines := []traceLine{line}
 	if event.Err != nil {
@@ -87,7 +99,7 @@ func (p palette) executionTrace(event agent.ToolExecution) []traceLine {
 }
 
 func (p palette) progressTrace(progress agent.ToolProgress) []traceLine {
-	lines := []traceLine{{label: "… " + visibleRaw(progress.Name), detail: "  " + formatCommandLabel(progress.Command), color: p.gray}}
+	lines := []traceLine{{label: "… " + shellPromptLabel(progress.Name), detail: " " + formatCommandLabel(progress.Command), color: p.gray}}
 	if progress.Output != "" {
 		for part := range strings.SplitSeq(safeToolOutput(progress.Output), "\n") {
 			lines = append(lines, traceLine{detail: "    " + part, color: p.gray})
@@ -115,8 +127,8 @@ func formatCommandLabel(command string) string {
 
 func traceArguments(event agent.ToolExecution) string {
 	args := event.Arguments
-	if command, ok := args["command"].(string); event.Name == "bash" && ok {
-		label := "  " + formatCommandLabel(command)
+	if command, ok := args["command"].(string); agent.IsShellTool(event.Name) && ok {
+		label := " " + formatCommandLabel(command)
 		if timeout, ok := args["timeout"].(int); ok {
 			label += fmt.Sprintf(" · timeout %ds", timeout)
 		}

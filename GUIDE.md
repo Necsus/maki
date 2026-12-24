@@ -4,6 +4,8 @@
 
 ## Lancement
 
+**En plein écran, le [shell](#exécuter-une-commande-shell) est activé par défaut quand il est disponible.** Le modèle peut exécuter des commandes sans confirmation avec tes droits et recevoir leur sortie. Pour commencer sans outils, utilise `go run ./cmd/maki -tools=`.
+
 Les exemples utilisent les sources depuis la racine du dépôt. Avec une version installée, remplace `go run ./cmd/maki` par `maki`. Remplace `qwen3:4b` par le nom d’un modèle installé chez toi.
 
 | Pour… | Commande |
@@ -218,11 +220,11 @@ Maki annonce le compactage après la réponse et ne tente pas de compacter le r�
 
 ### Choisir les outils proposés
 
-`-tools` fixe l’état initial : sans l’option, tous les outils natifs sont activés (`read`, `ls`, `find`, `grep`, `edit` et `write`). `-tools ls` active seulement `ls` au démarrage ; pour plusieurs outils, sépare leurs noms par des virgules. `-tools=` les désactive tous au démarrage. Un nom inconnu arrête le lancement avant tout contact fournisseur.
+`-tools` fixe l’état initial : sans l’option, les sept outils natifs sont sélectionnés (`read`, `bash` ou `powershell` selon le système, `ls`, `find`, `grep`, `edit` et `write`). Seuls les outils disponibles sur la machine et la route choisie sont proposés au modèle. `-tools ls` active seulement `ls` au démarrage ; pour plusieurs outils, sépare leurs noms par des virgules. `-tools=` les désactive tous au démarrage. Un nom inconnu arrête le lancement avant tout contact fournisseur.
 
 Tape `/tools` pour voir les états. `/tools disable read` désactive `read` pour le prochain envoi et `/tools enable read` l’active, même après un lancement avec `-tools=`. Les choix survivent à `/clear` et au changement de fournisseur ou de modèle, mais pas à une relance. La commande fonctionne aussi en mode texte interactif et avec `-debug`, où les outils restent indisponibles.
 
-`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Quand ils sont proposés, les outils s’exécutent sans confirmation dans leur périmètre. Maki demande un [accord pour les exceptions](#autoriser-un-accès-hors-périmètre).
+`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Les [accords ponctuels](#autoriser-un-accès-hors-périmètre) concernent les outils de fichiers. Le shell n’est pas soumis à ces contrôles. Pour n’autoriser que les outils de lecture dédiés, démarre avec `-tools read,ls,find,grep`.
 
 Pour ajouter un outil natif depuis les sources, suis la [procédure de développement](DEVELOPPEMENT.md#ajouter-un-outil-natif).
 
@@ -230,15 +232,17 @@ Pour ajouter un outil natif depuis les sources, suis la [procédure de développ
 
 Le modèle peut demander jusqu’à huit appels à `read`, `ls`, `find` ou `grep` dans une même inférence. Maki vérifie le lot avant tout accès, exécute les appels un à la fois dans l’ordre et renvoie tous leurs résultats ensemble. Si un appel échoue, aucun résultat de ce lot n’est envoyé. Pour qu’un résultat guide l’appel suivant, comme dans `find` puis `read`, le modèle doit faire les deux demandes sur des inférences séparées. Les outils de lecture peuvent s’enchaîner sans plafond par tour ; chaque outil conserve ses propres limites. Une demande d’`edit` ou de `write` doit être seule et ne peut être suivie que d’une réponse finale, sans nouvelle exécution d’outil.
 
+Une commande `bash` ou `powershell` doit être seule dans son inférence. Le modèle peut ensuite demander une autre commande ou un autre outil. Un code de sortie non nul ou un délai dépassé avec arrêt confirmé lui donne un résultat ; si l’arrêt est incertain, Maki interrompt le tour.
+
 Une réponse finale sans appel termine le tour. `/context` montre alors les paires dans l’ordre, les appels regroupés en lots et les mesures de chaque inférence.
 
-Appuie sur `Échap` pour interrompre la chaîne. En cas d’interruption, de refus ou d’erreur, notamment si le fournisseur signale une fenêtre de contexte dépassée, Maki ne relance pas le modèle et ne compacte pas le tour en cours. Le dernier contexte réussi reste intact, sauf si `edit` ou `write` a déjà produit un statut : son appel et son statut restent dans le contexte même si la réponse finale échoue. Le fil indique combien de résultats ont déjà été transmis et si l’envoi du résultat suivant est incertain. Ni l’interruption ni `/clear` n’annulent un envoi déjà effectué.
+Appuie sur `Échap` pour interrompre la chaîne. En cas d’interruption, de refus ou d’erreur, notamment si le fournisseur signale une fenêtre de contexte dépassée, Maki ne relance pas le modèle et ne compacte pas le tour en cours. Le dernier contexte réussi reste intact, sauf si le dernier outil exécuté est `edit`, `write` ou le shell et a produit un résultat : Maki conserve alors l’appel et le résultat même si la réponse finale échoue. Le fil indique combien de résultats ont déjà été transmis et si l’envoi du résultat suivant est incertain. Ni l’interruption ni `/clear` n’annulent un envoi déjà effectué.
 
 <a id="autoriser-une-lecture-dessai"></a>
 
 ### Observer une lecture
 
-**Le modèle peut demander une lecture sans que tu aies nommé le fichier.** Si `read` est proposé, Maki peut transmettre sans confirmation un extrait admissible du dossier de lancement ou d’un sous-dossier, y compris à un modèle distant. Si tu ne veux pas partager ces fichiers, démarre avec `-tools=` ou tape `/tools disable read` avant ta question. `/clear` retire les extraits du contexte mais ne désactive pas l’outil.
+**Le modèle peut demander une lecture sans que tu aies nommé le fichier.** Si `read` est proposé, Maki peut transmettre sans confirmation un extrait admissible du dossier de lancement ou d’un sous-dossier, y compris à un modèle distant. Pour ne partager aucun fichier via les outils, démarre avec `-tools=`. `/tools disable read` désactive uniquement `read`. `/clear` retire les extraits du contexte mais ne désactive pas l’outil.
 
 `read` est disponible en plein écran sur macOS et Linux, hors `-debug`, sur tous les fournisseurs pris en charge :
 - **Ollama** : modèles déclarés compatibles avec `tools` dans `/api/show`, locaux ou distants.
@@ -260,7 +264,7 @@ Par défaut, seuls les `.gitignore` entre le dossier de lancement et le dossier 
 
 ### Modifier un passage
 
-**Avec `edit` actif, Maki peut modifier un fichier texte sans confirmation dans le périmètre automatique.** Valide le plan dans la conversation et tape `/tools disable edit` si tu veux empêcher les écritures. Maki ne vérifie pas qu’un appel respecte le plan formulé en texte.
+**Avec `edit` actif, Maki peut modifier un fichier texte sans confirmation dans le périmètre automatique.** Valide le plan dans la conversation. `/tools disable edit` désactive uniquement `edit` : `write` et le shell peuvent aussi écrire. Maki ne vérifie pas qu’un appel respecte le plan formulé en texte.
 
 Dans un dossier jetable, écris `couleur=bleu` dans `Makefile` puis demande de remplacer `couleur=bleu` par `couleur=vert`. Si le modèle utilise `edit`, le fil affiche le chemin et la différence appliquée. `/context` contient l’appel et un statut, sans différence ni extrait ajouté au résultat. Le passage doit correspondre octet pour octet et n’apparaître qu’une fois. Pour une [exception de chemin](#autoriser-un-accès-hors-périmètre), l’accord autorise la lecture locale puis l’écriture proposée, sans seconde demande.
 
@@ -272,7 +276,7 @@ Maki recontrôle la cible et ses octets avant le renommage atomique. Un changeme
 
 ### Créer ou réécrire un fichier
 
-**Avec `write` actif, Maki peut créer ou réécrire un fichier entier sans confirmation dans le même périmètre qu’`edit`.** Pour bloquer ces opérations, tape `/tools disable write`. Le modèle fournit `path`, `operation` et `content`. `create` exige un dossier parent existant et crée un fichier en `0600`, sans pouvoir écraser une entrée concurrente. `replace` exige un fichier existant et remplace tout son contenu. Maki ne bascule jamais d’une opération à l’autre.
+**Avec `write` actif, Maki peut créer ou réécrire un fichier entier sans confirmation dans le même périmètre qu’`edit`.** Pour désactiver cet outil, tape `/tools disable write`. Le modèle fournit `path`, `operation` et `content`. `create` exige un dossier parent existant et crée un fichier en `0600`, sans pouvoir écraser une entrée concurrente. `replace` exige un fichier existant et remplace tout son contenu. Maki ne bascule jamais d’une opération à l’autre.
 
 Sur une copie jetable, demande « Crée `Makefile` avec `couleur=bleu` en mode `create` », puis demande la même création : le premier appel crée le fichier, le second refuse de l’écraser. Le fil montre l’opération, la taille et la différence locale, y compris si le contenu est vide. Seul un statut rejoint le résultat transmis. Les plafonds, les volumes et les restrictions de métadonnées sont ceux d’[`edit`](#modifier-un-passage). Hors périmètre, un accord porte sur le chemin, l’opération et le contenu exacts.
 
@@ -312,15 +316,13 @@ Dans le périmètre automatique, `grep` lit plusieurs fichiers et peut transmett
 
 `grep` reprend les [exclusions `.gitignore` de `read`](#observer-une-lecture), sans filtrer par extension, et vérifie que chaque fichier ordinaire non ignoré est entièrement en UTF-8 et sans octet NUL. Il n’ouvre pas un fichier non ordinaire ni ne suit un lien. La recherche couvre au plus 8 niveaux et 2 000 entrées de parcours. Maki lit au plus 1 Mio par fichier et 8 Mio au total, lectures répétées des règles `.gitignore` comprises. Il renvoie au plus 100 lignes dans 32 Kio et omet celles de plus de 4 Kio. Les guillemets délimitent le chemin et le texte ; les caractères de contrôle sont échappés. Si une limite force une omission ou qu’une lecture dans le sous-arbre ne peut pas être vérifiée, le résultat est marqué incomplet, même sans correspondance.
 
-### Exécuter une commande avec `bash`
+### Exécuter une commande shell
 
-**Avec `bash` actif sur une plateforme validée, Maki exécute des commandes non interactives dans le dossier de lancement sans confirmation et renvoie leur sortie combinée au modèle, même distant.** Tape `/tools disable bash` pour empêcher de nouvelles exécutions. Les résultats déjà transmis restent dans `/context` après un changement de fournisseur ; `/clear` les retire des prochains envois sans annuler un envoi passé ni annuler les effets locaux de la commande.
+**Avec `bash` (macOS et Linux, affiché `$`) ou `powershell` (Windows, affiché `PS>`) actif, Maki exécute des commandes locales non interactives avec les droits de l’utilisateur, sans confirmation ni confinement noyau, et renvoie leur sortie combinée au modèle, même distant.** Le shell hérite de l’environnement et peut accéder au réseau, lire ou modifier des fichiers ignorés ou extérieurs au projet. Ni `.gitignore` ni la désactivation des outils de fichiers ne l’en empêchent. Tape `/tools disable bash` (ou `/tools disable powershell` sous Windows) pour empêcher de nouvelles exécutions. Les résultats déjà transmis restent dans `/context` après un changement de fournisseur ; `/clear` les retire des prochains envois sans annuler un envoi passé ni annuler les effets locaux de la commande.
 
-Chaque appel lance un nouveau `/bin/bash --noprofile --norc` dans le dossier de lancement, avec un environnement minimal nettoyé (sans variables héritées sensibles ni agent SSH) et un dossier temporaire privé jetable. Un `cd` n’affecte pas les appels suivants. Le modèle fournit `command` et un délai facultatif `timeout` (1 à 300 s, 30 s par défaut). La sortie combinée (`stdout` et `stderr`) est tronquée en mémoire aux dernières 2 000 lignes ou 50 Kio ; la progression s’affiche localement sans interpréter les séquences du terminal et n’est jamais dupliquée dans le contexte.
+Chaque appel lance un nouveau shell non interactif dans le dossier de lancement (`/bin/bash`, puis `bash`, `/bin/sh` ou `sh` par ordre de préférence sur Unix ; `pwsh.exe` sinon `powershell.exe` avec sortie UTF-8 sur Windows). Un `cd` n’affecte pas les appels suivants. Le modèle fournit `command` et un délai facultatif `timeout` (1 à 600 s, 120 s par défaut). La sortie combinée (`stdout` et `stderr`) est tronquée en mémoire aux dernières 2 000 lignes ou 50 Kio ; le fil affiche `… $` ou `… PS>` dès le début, même sans sortie, puis `✓` en cas de succès ou `×` en cas d’échec. La progression reste locale, sans interprétation des séquences du terminal ni doublon dans le contexte.
 
-Sur macOS, le confinement s’appuie sur `/usr/bin/sandbox-exec` (Seatbelt en `(deny default)`) : accès fichiers limité au dossier de lancement (hors fichiers ignorés par `.gitignore` et sans écriture sur `.gitignore`) et aux binaires/bibliothèques système en lecture seule ; aucun accès réseau (IPv4, IPv6, DNS, boucle locale, écoute ni socket Unix locale). Si un `.gitignore` est illisible ou contient un motif non traduisible fidèlement en règle noyau, Maki refuse l’exécution. Sur Linux et Windows, tant que le confinement natif n’est pas validé, `bash` reste indisponible et n’est jamais proposé dans `/context`.
-
-**Limites connues :** `sandbox-exec` est marqué déprécié par Apple (s’il disparaît ou échoue, `bash` devient indisponible sans basculer vers un shell libre). Un sous-processus qui crée sa propre session (`setsid`) et ferme ses sorties peut échapper à l’arrêt du groupe de processus ; si l’arrêt des descendants est incertain, Maki le signale et interrompt le tour sans relancer le modèle. Pour lire ou modifier un fichier extérieur ou ignoré, le modèle passe par les outils dédiés (`read`, `edit`, `write`, `ls`, `find`, `grep`) soumis à accord ponctuel.
+À l’annulation (`Échap`), à l’échéance du délai ou à la fin du shell, Maki arrête le groupe de processus sur Unix ou le *Job Object* associé à PowerShell sur Windows. Sur Unix, un enfant qui quitte le groupe et ferme ses sorties peut échapper à cet arrêt. Si Maki ne peut pas confirmer l’arrêt du groupe, il le signale et interrompt le tour. Il ne rejoue pas la commande et n’annule pas ses effets. Si aucun shell compatible n’est trouvé, l’outil reste indisponible et n’apparaît pas dans `/context`.
 
 ### Lire les compteurs
 

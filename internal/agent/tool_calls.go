@@ -100,7 +100,8 @@ type ToolExecution struct {
 	Err               error
 	Refused           bool
 	Mutation          *MutationResult // Aperçu local : jamais copié dans un ToolExchange.
-	Output            string          // Aperçu local borné (ex. bash), jamais copié dans un ToolExchange.
+	Output            string          // Aperçu local borné, jamais copié dans un ToolExchange.
+	CommandFailed     bool            // Statut de la commande, distinct d’une erreur de l’outil.
 }
 
 // ToolProgress décrit un aperçu local transitoire pendant l’exécution d’un outil.
@@ -143,17 +144,11 @@ type ToolHooks struct {
 }
 
 type toolProgressKey struct{}
-type toolOutputKey struct{}
+type toolExecutionKey struct{}
 
 func toolProgressFromContext(ctx context.Context) func(ToolProgress) {
 	fn, _ := ctx.Value(toolProgressKey{}).(func(ToolProgress))
 	return fn
-}
-
-func setToolExecutionOutput(ctx context.Context, output string) {
-	if dst, ok := ctx.Value(toolOutputKey{}).(*string); ok && dst != nil {
-		*dst = output
-	}
 }
 
 func checkCall(call ToolCall, offered, known []catalogTool) (Tool, map[string]any, string) {
@@ -223,7 +218,7 @@ func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known
 		prompt.Messages = append(prompt.Messages, Message{Batch: &ToolBatch{Exchanges: exchanges}})
 		pending = len(exchanges)
 		finalOnly = plan[0].tool.mutate != nil
-		sideEffect := finalOnly || plan[0].tool.Name == bashName
+		sideEffect := finalOnly || IsShellTool(plan[0].tool.Name)
 		// Seule la réponse sans appel rejoint le contexte comme texte assistant.
 		answer.Reset()
 		beforeTools = append(beforeTools, ToolUsage{Name: requests.Calls[0].Name, Calls: pending, Usage: usage, mutation: sideEffect})
@@ -306,7 +301,7 @@ func runTool(ctx context.Context, tool Tool, args map[string]any, received strin
 	if hooks.Progress != nil {
 		ctx = context.WithValue(ctx, toolProgressKey{}, hooks.Progress)
 	}
-	ctx = context.WithValue(ctx, toolOutputKey{}, &event.Output)
+	ctx = context.WithValue(ctx, toolExecutionKey{}, &event)
 	authorize := func(consent ToolConsent) error {
 		if err := ctx.Err(); err != nil {
 			event.Refused = true
