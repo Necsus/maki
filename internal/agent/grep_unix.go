@@ -16,7 +16,7 @@ const (
 	maxGrepRead = 8 << 20
 )
 
-var errGrepFileLimit = errors.New("fichier au-delà de la limite de lecture")
+var errGrepFileLimit = errors.New("file exceeds the read limit")
 
 func grepFiles(ctx context.Context, root readRoot, start, pattern, exception string) (string, error) {
 	if err := checkGrepRequest(start, pattern); err != nil {

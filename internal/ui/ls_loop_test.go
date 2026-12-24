@@ -53,12 +53,12 @@ func TestAutomaticListAndHistoryAcrossProviders(t *testing.T) {
 	if len(tr.requests) != 2 || len(tr.requests[1].Input) != 3 || !strings.Contains(transcript(m), `✓ ls  .`) {
 		t.Fatalf("relance ou statut incorrect : %+v, %s", tr.requests, transcript(m))
 	}
-	const result = "fichier\t\".gitignore\"\nfichier\t\"a.txt\"\nrépertoire\t\"src\"\n"
+	const result = "file\t\".gitignore\"\nfile\t\"a.txt\"\ndirectory\t\"src\"\n"
 	if got := tr.requests[1].Input[2].Output; got == nil || *got != result {
 		t.Fatalf("résultat transmis : %v", got)
 	}
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, `Appel "ls"`) || !strings.Contains(m.inspection, `"a.txt"`) || !strings.Contains(m.inspection, `"src"`) || strings.Contains(m.inspection, "b.txt") {
+	if !strings.Contains(m.inspection, `Call "ls"`) || !strings.Contains(m.inspection, `"a.txt"`) || !strings.Contains(m.inspection, `"src"`) || strings.Contains(m.inspection, "b.txt") {
 		t.Fatal(m.inspection)
 	}
 	if err := os.Rename("a.txt", "nouveau.txt"); err != nil {
@@ -119,7 +119,7 @@ func TestToolRefusalKeepsPreviousContext(t *testing.T) {
 	}
 	m.Update(nextTranscriptFragment(m))
 	view := strings.Join(strings.Fields(m.View()), " ")
-	for _, want := range []string{"Action fictive", `Ollama / "test"`, "changement de fournisseur", "/clear", "Ctrl+Y"} {
+	for _, want := range []string{"Action fictive", `Ollama / "test"`, "provider change", "/clear", "Ctrl+Y"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("%q absent de : %s", want, m.View())
 		}
@@ -136,7 +136,7 @@ func TestToolRefusalKeepsPreviousContext(t *testing.T) {
 	key(m, tea.KeyEsc)
 	finishToolTurnWithoutPrompt(t, m)
 	m.resize(100, 25)
-	checkAbortedToolTurn(t, m, tr, before, `– echo_test  {"word":"test"}`, "Accord refusé")
+	checkAbortedToolTurn(t, m, tr, before, `– echo_test  {"word":"test"}`, "Approval denied")
 }
 
 func TestListVisibilityDoesNotAuthorizeRead(t *testing.T) {
@@ -151,7 +151,7 @@ func TestListVisibilityDoesNotAuthorizeRead(t *testing.T) {
 	writeToolFixture(t, ".gitignore", "ignore.txt\n")
 	submitModelTest(m, "Liste les entrées")
 	finishToolTurnWithoutPrompt(t, m)
-	checkReadInspection(t, m, `Appel "ls"`, `".cache.txt"`, `"ignore.txt"`, `"visible.txt"`)
+	checkReadInspection(t, m, `Call "ls"`, `".cache.txt"`, `"ignore.txt"`, `"visible.txt"`)
 	submitModelTest(m, "Lis visible.txt")
 	finishToolTurnWithoutPrompt(t, m)
 	checkReadInspection(t, m, "Témoin visible.txt")
@@ -161,7 +161,7 @@ func TestListVisibilityDoesNotAuthorizeRead(t *testing.T) {
 		awaitToolConsent(t, m, "read")
 		key(m, tea.KeyEsc)
 		finishToolTurnWithoutPrompt(t, m)
-		if m.conversation != before || !strings.Contains(m.response(m.current()), "Accord refusé") {
+		if m.conversation != before || !strings.Contains(m.response(m.current()), "Approval denied") {
 			t.Fatalf("lecture de %s non refusée : %s", name, transcript(m))
 		}
 	}

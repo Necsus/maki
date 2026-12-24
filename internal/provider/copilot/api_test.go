@@ -88,7 +88,7 @@ func TestCatalogWithoutGeneration(t *testing.T) {
 		t.Fatalf("capacités Copilot : %+v (%v)", caps, err)
 	}
 	p.access.baseURL = "https://api.business.githubcopilot.com"
-	if _, err := p.CheckModel(t.Context(), "enabled"); err == nil || !strings.Contains(err.Error(), "aucun modèle") {
+	if _, err := p.CheckModel(t.Context(), "enabled"); err == nil || !strings.Contains(err.Error(), "no compatible GitHub Copilot chat models") {
 		t.Fatal(err)
 	}
 	body = `{"data":null}`
@@ -103,8 +103,8 @@ func TestCatalogBadRequest(t *testing.T) {
 		{"missing Editor-Version header for IDE auth: private-value", "Editor-Version"},
 		{`{"message":"invalid apiVersion: private-value"}`, "X-GitHub-Api-Version"},
 		{"private-value: Editor-Plugin-Version and Editor-Version", "Editor-Version, Editor-Plugin-Version"},
-		{"private-value\x1b[2J", "motif non reconnu"},
-		{strings.Repeat("x", 16<<10) + "Editor-Version", "motif non reconnu"},
+		{"private-value\x1b[2J", "unrecognized reason"},
+		{strings.Repeat("x", 16<<10) + "Editor-Version", "unrecognized reason"},
 	} {
 		var trace strings.Builder
 		calls := 0

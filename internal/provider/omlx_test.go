@@ -34,9 +34,9 @@ func TestOMLXCheckModel(t *testing.T) {
 		want   string
 	}{
 		{200, `{"data":[{"id":"autre"},{"id":"local"}]}`, ""},
-		{200, `{"data":[{"id":"local-2"}]}`, "introuvable"},
-		{200, `{}`, "invalide"},
-		{200, strings.Repeat("x", 1<<20+1), "trop volumineuse"},
+		{200, `{"data":[{"id":"local-2"}]}`, "not found"},
+		{200, `{}`, "invalid"},
+		{200, strings.Repeat("x", 1<<20+1), "too large"},
 		{401, ``, "OMLX_API_KEY"},
 		{500, ``, "HTTP 500"},
 	} {

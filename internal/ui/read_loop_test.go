@@ -60,7 +60,7 @@ func TestReadWithoutRange(t *testing.T) {
 			if input[1].Arguments != args || input[2].Output == nil || !strings.HasSuffix(*input[2].Output, "AVANT\nextrait autorisé\nAPRÈS\n") {
 				t.Fatalf("appel ou extrait incorrect : %+v", input)
 			}
-			if trace := transcript(m); !strings.Contains(trace, `✓ read  docs/fictif.txt · départ 1 · limite 200 lignes`) || strings.Contains(trace, "extrait autorisé") {
+			if trace := transcript(m); !strings.Contains(trace, `✓ read  docs/fictif.txt · start 1 · limit 200 lines`) || strings.Contains(trace, "extrait autorisé") {
 				t.Fatalf("trace locale : %q", trace)
 			}
 		})
@@ -80,11 +80,11 @@ func TestReadTraceColors(t *testing.T) {
 		labels, details          []string
 	}{
 		{"succès", toolCallStream("read", args), answeredRead, "105;181;120",
-			[]string{"✓ read"}, []string{"  docs/fictif.txt · départ 1 · limite 200 lignes"}},
+			[]string{"✓ read"}, []string{"  docs/fictif.txt · start 1 · limit 200 lines"}},
 		{"échec local", toolCallStream("read", `{"path":"../fictif.txt"}`), "", "224;90;90",
-			[]string{"× read", ""}, []string{"  ../fictif.txt · départ 1 · limite 200 lignes", "  └─ lecture refusée : chemin ou plage hors périmètre"}},
+			[]string{"× read", ""}, []string{"  ../fictif.txt · start 1 · limit 200 lines", "  └─ read denied: path or line range out of scope"}},
 		{"lot invalide", invalidBatch, "", "144;144;144",
-			[]string{"– read", "– read", ""}, []string{`  ` + args, `  {"path":"../autre.txt"}`, "  └─ lecture refusée : chemin ou plage hors périmètre"}},
+			[]string{"– read", "– read", ""}, []string{`  ` + args, `  {"path":"../autre.txt"}`, "  └─ read denied: path or line range out of scope"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("NO_COLOR", "")
@@ -117,7 +117,7 @@ func TestReadTraceColors(t *testing.T) {
 				}
 				colored = got
 				wire, err := json.Marshal(tr.requests)
-				if err != nil || strings.ContainsAny(string(wire), "✓×└") || strings.Contains(string(wire), "départ") || strings.Contains(got, "extrait autorisé") {
+				if err != nil || strings.ContainsAny(string(wire), "✓×└") || strings.Contains(string(wire), "· start ") || strings.Contains(got, "extrait autorisé") {
 					t.Fatalf("mélange des rendus : %q, %s (%v)", got, wire, err)
 				}
 			}
@@ -138,7 +138,7 @@ func TestReadTraceSurvivesInterrupt(t *testing.T) {
 	for m.turn != nil {
 		m.Update(turn.next())
 	}
-	if text := transcript(m); !strings.Contains(text, "✓ read") || strings.Contains(text, "× read") || !strings.Contains(text, "Génération interrompue.") {
+	if text := transcript(m); !strings.Contains(text, "✓ read") || strings.Contains(text, "× read") || !strings.Contains(text, "Generation interrupted.") {
 		t.Fatalf("trace après interruption : %q", text)
 	}
 }
@@ -164,7 +164,7 @@ func TestReadIgnoredWithoutSendingResult(t *testing.T) {
 	if strings.Contains(string(wire), "extrait autorisé") || strings.Contains(string(wire), "marqueur de règle") {
 		t.Fatal("le contenu du fichier ou des règles a été transmis")
 	}
-	if text := transcript(m); !strings.Contains(text, "Accord refusé") || strings.Contains(text, "marqueur de règle") {
+	if text := transcript(m); !strings.Contains(text, "Approval denied") || strings.Contains(text, "marqueur de règle") {
 		t.Fatalf("refus local absent ou fuite : %s", text)
 	}
 }
@@ -180,7 +180,7 @@ func TestReadLoopSuccess(t *testing.T) {
 	previous := m.conversation
 	submitModelTest(m, "Lis la ligne 2.")
 	m.Update(nextTranscriptFragment(m))
-	if m.conversation != previous || !strings.Contains(transcript(m), `✓ read  docs/fictif.txt · départ 2 · limite 1 ligne`) || m.current().answer.Len() != 0 {
+	if m.conversation != previous || !strings.Contains(transcript(m), `✓ read  docs/fictif.txt · start 2 · limit 1 line`) || m.current().answer.Len() != 0 {
 		t.Fatalf("trace attendue avant la réponse finale : %s", transcript(m))
 	}
 	for m.turn != nil {
@@ -212,20 +212,20 @@ func TestReadLoopSuccess(t *testing.T) {
 		output.Type != "function_call_output" || output.CallID != call.CallID || output.Output == nil || !strings.HasSuffix(*output.Output, "\nextrait autorisé\n") || strings.Contains(*output.Output, "AVANT") || strings.Contains(*output.Output, "APRÈS") {
 		t.Fatalf("appel et résultat : %+v, %+v", call, output)
 	}
-	if !m.conversation.HasToolData() || !strings.HasSuffix(m.footer(), "↑ 20  ↓ 2  ◈ —  Cache —  Contexte ≈22 0.1%") {
+	if !m.conversation.HasToolData() || !strings.HasSuffix(m.footer(), "↑ 20  ↓ 2  ◈ —  Cache —  Context ≈22 0.1%") {
 		t.Fatalf("contexte ou compteurs incorrects : %s", m.footer())
 	}
 	checkReadInspection(t, m,
-		"Inférence 1 (demande de lecture)\nEntrée : 10   Sortie : 3\nCache : 0   Taux de cache : 0.0%   Hors cache : 10",
-		"Inférence 2 (après lecture)\nEntrée : 20   Sortie : 2\nCache : —   Taux de cache : —   Hors cache : —",
-		"Contexte estimé : 22", `Appel "read" ("call_1")`, `Résultat ("call_1")`, "│ extrait autorisé", "assistant :\nLa réponse finale.")
+		"Inference 1 (request for read)\nInput: 10   Output: 3\nCached: 0   Cache rate: 0.0%   Uncached: 10",
+		"Inference 2 (after read)\nInput: 20   Output: 2\nCached: —   Cache rate: —   Uncached: —",
+		"Estimated context: 22", `Call "read" ("call_1")`, `Result ("call_1")`, "│ extrait autorisé", "assistant:\nLa réponse finale.")
 	finishModelTurn(t, m, "Suite ?")
 	if len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{1, 3, 4}) || len(tr.requests[3].Input) != len(next.Input)+2 ||
 		!reflect.DeepEqual(tr.requests[3].Input[:len(next.Input)], next.Input) || tr.requests[3].Input[len(next.Input)].Content != "La réponse finale." {
 		t.Fatalf("historique rejoué : %+v, lectures de fenêtre après %v", tr.requests, tr.lookups)
 	}
-	checkReadInspection(t, m, "Inférence 1\nEntrée : —   Sortie : 1\nCache : 7   Taux de cache : —   Hors cache : —", "Contexte estimé : —")
-	if strings.Contains(m.inspection, "Inférence 2") || len(m.conversation.UsageBeforeTools) != 0 || len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{1, 3, 4}) {
+	checkReadInspection(t, m, "Inference 1\nInput: —   Output: 1\nCached: 7   Cache rate: —   Uncached: —", "Estimated context: —")
+	if strings.Contains(m.inspection, "Inference 2") || len(m.conversation.UsageBeforeTools) != 0 || len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{1, 3, 4}) {
 		t.Fatalf("mesures du tour précédent conservées ou requête supplémentaire : %s", m.inspection)
 	}
 }
@@ -262,7 +262,7 @@ func TestCompactKeepsReadHistory(t *testing.T) {
 	if request.Model != original.Model || request.Instructions != original.Instructions || !reflect.DeepEqual(request.Tools, original.Tools) ||
 		len(request.Input) != len(original.Input)+2 || !reflect.DeepEqual(request.Input[:len(original.Input)], original.Input) ||
 		request.Input[len(original.Input)] != (responses.InputItem{Role: "assistant", Content: "La réponse finale."}) ||
-		request.Input[len(original.Input)+1].Role != "user" || !strings.Contains(request.Input[len(original.Input)+1].Content, "sans appeler d’outil") {
+		request.Input[len(original.Input)+1].Role != "user" || !strings.Contains(request.Input[len(original.Input)+1].Content, "without calling any tools") {
 		t.Fatalf("préfixe, paire appel/résultat ou consigne : %+v", request)
 	}
 	compact := m.conversation
@@ -270,12 +270,12 @@ func TestCompactKeepsReadHistory(t *testing.T) {
 		!strings.Contains(transcript(m), "Lis la ligne 2.") || !strings.Contains(transcript(m), "La réponse finale.") {
 		t.Fatalf("contexte, compteurs ou affichage : %+v / %s / %s", compact, m.footer(), transcript(m))
 	}
-	checkReadInspection(t, m, "Contexte estimé : —", "Outil proposé au prochain envoi", "Résumé généré par Maki (/compact) :\nRésumé de l’essai.")
-	if strings.Contains(m.inspection, "extrait autorisé") || strings.Contains(m.inspection, "Lis la ligne 2.") || strings.Contains(m.inspection, "Entrée :") {
+	checkReadInspection(t, m, "Estimated context: —", "Tool available on the next request", "Summary generated by Maki (/compact):\nRésumé de l’essai.")
+	if strings.Contains(m.inspection, "extrait autorisé") || strings.Contains(m.inspection, "Lis la ligne 2.") || strings.Contains(m.inspection, "Input:") {
 		t.Fatalf("ancien contexte ou mesures de la demande de résumé : %s", m.inspection)
 	}
 	finishModelTurn(t, m, "Suite ?")
-	if len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{2, 4}) || !strings.Contains(m.footer(), "Contexte ≈22") {
+	if len(tr.requests) != 4 || !slices.Equal(tr.lookups, []int{2, 4}) || !strings.Contains(m.footer(), "Context ≈22") {
 		t.Fatalf("inférences : %d, fenêtres : %v, compteurs : %s", len(tr.requests), tr.lookups, m.footer())
 	}
 	next := tr.requests[3]
@@ -315,7 +315,7 @@ func TestCopilotSwitchKeepsReadAndDerivedSummary(t *testing.T) {
 				len(local.requests) != sends || len(remote.checked)+len(remote.requests) != 0 {
 				t.Fatal("sélection a modifié l’historique ou effectué une requête")
 			}
-			if strings.Contains(m.history, "Contexte conservé, résultats d’outils compris") != (mode != "/clear") {
+			if strings.Contains(m.history, "Context retained, including tool results") != (mode != "/clear") {
 				t.Fatal(m.history)
 			}
 			const question = "Première question à Copilot"
@@ -328,8 +328,8 @@ func TestCopilotSwitchKeepsReadAndDerivedSummary(t *testing.T) {
 			if mode == "lecture" {
 				e := want[1].Batch.Exchanges[0]
 				want = slices.Replace(want, 1, 2,
-					agent.Message{Role: "assistant", Content: "Appel d’outil précédent : read " + e.Call.Arguments},
-					agent.Message{Role: "assistant", Content: "Données renvoyées par l’outil lors d’un tour précédent :\n" + e.Output})
+					agent.Message{Role: "assistant", Content: "Previous tool call: read " + e.Call.Arguments},
+					agent.Message{Role: "assistant", Content: "Data returned by the tool in a previous turn:\n" + e.Output})
 			}
 			assertModelRequest(t, remote.requests[0], "remote", append(want, agent.Message{Role: "user", Content: question}))
 		})
@@ -340,11 +340,11 @@ func TestToolsKeepReadHistoryAndSelection(t *testing.T) {
 	m, tr := newReadLoop(t, readOneLine(), answeredRead, plainStream)
 	finishModelTurn(t, m, "Lis la ligne 2.")
 	submitModelTest(m, "/tools disable read")
-	if !strings.Contains(m.inspection, "read : désactivé") {
+	if !strings.Contains(m.inspection, "read: disabled") {
 		t.Fatal(m.inspection)
 	}
 	submitModelTest(m, "/context")
-	if strings.Contains(m.inspection, "Outil proposé") || !strings.Contains(m.inspection, "extrait autorisé") {
+	if strings.Contains(m.inspection, "Tool available") || !strings.Contains(m.inspection, "extrait autorisé") {
 		t.Fatal(m.inspection)
 	}
 	finishModelTurn(t, m, "Encore ?")
@@ -359,13 +359,13 @@ func TestToolsKeepReadHistoryAndSelection(t *testing.T) {
 	finishSelection(t, m, key(m, tea.KeyEnter))
 	pickModel(t, m)
 	submitModelTest(m, "/tools")
-	if !strings.Contains(m.inspection, "read : désactivé · indisponible") {
+	if !strings.Contains(m.inspection, "read: disabled · unavailable") {
 		t.Fatal(m.inspection)
 	}
 	submitModelTest(m, "/tools enable read")
 	finishModelTurn(t, m, "Question ordinaire")
 	submitModelTest(m, "/tools")
-	if !strings.Contains(m.inspection, "read : indisponible (fournisseur ou modèle sans outils)") || len(remote.requests) != 1 || len(m.conversation.Messages) != 2 {
+	if !strings.Contains(m.inspection, "read: unavailable (provider or model does not support tools)") || len(remote.requests) != 1 || len(m.conversation.Messages) != 2 {
 		t.Fatalf("changement de destinataire ou /clear : %q, %+v", m.inspection, m.conversation)
 	}
 }
@@ -407,7 +407,7 @@ func TestReadLoopClear(t *testing.T) {
 	}
 	submitModelTest(m, "/clear")
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, "Aucun échange en mémoire.") || strings.Contains(m.inspection, "Inférence") ||
+	if !strings.Contains(m.inspection, "No messages in memory.") || strings.Contains(m.inspection, "Inference") ||
 		!strings.HasSuffix(m.footer(), emptyStats) || len(m.conversation.UsageBeforeTools) != 0 || m.conversation.HasToolData() ||
 		len(tr.requests) != 2 || !slices.Equal(tr.lookups, []int{2}) {
 		t.Fatalf("/clear : %s / %s, %d inférences, mesures après %v", m.inspection, m.footer(), len(tr.requests), tr.lookups)
@@ -431,11 +431,11 @@ func TestCancelAfterReadBeforeRetry(t *testing.T) {
 
 func TestReadLoopStopsWithoutSaving(t *testing.T) {
 	for _, tc := range []struct{ name, response, notice string }{
-		{"hors racine", "", "lecture refusée"},
-		{"ligne absente", "", "la première ligne demandée n’a pas été atteinte"},
-		{"identifiant répété", readOneLine(), "identifiant d’appel déjà utilisé"},
-		{"fenêtre dépassée", `data: {"type":"response.failed","response":{"error":{"code":"context_length_exceeded"}}}` + "\n\n", "fenêtre de contexte dépassée"},
-		{"échec après envoi", `data: {"type":"response.failed"}` + "\n\n", "échec de la génération"},
+		{"hors racine", "", "read denied"},
+		{"ligne absente", "", "requested first line not reached"},
+		{"identifiant répété", readOneLine(), "call ID already used"},
+		{"fenêtre dépassée", `data: {"type":"response.failed","response":{"error":{"code":"context_length_exceeded"}}}` + "\n\n", "context window exceeded"},
+		{"échec après envoi", `data: {"type":"response.failed"}` + "\n\n", "generation failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stream := readOneLine()
@@ -463,11 +463,11 @@ func TestReadLoopStopsWithoutSaving(t *testing.T) {
 				t.Fatalf("trace d’exécution : %q", text)
 			}
 			if tc.name == "identifiant répété" && (!strings.Contains(text, `– read  {"path":"docs/fictif.txt","start_line":2,"line_count":1}`) ||
-				strings.Index(text, "– read") <= strings.Index(text, status) || !strings.Contains(text, "Résultats d’outils transmis : 1.")) {
+				strings.Index(text, "– read") <= strings.Index(text, status) || !strings.Contains(text, "Tool results sent: 1.")) {
 				t.Fatalf("demande de relance ignorée : %q", text)
 			}
 			if tc.response != "" && tc.name != "identifiant répété" &&
-				(!strings.Contains(text, "Résultats d’outils transmis : 0.") || !strings.Contains(text, "n’a pas pu être confirmé")) {
+				(!strings.Contains(text, "Tool results sent: 0.") || !strings.Contains(text, "Could not confirm delivery")) {
 				t.Fatalf("envoi incertain non signalé : %q", text)
 			}
 			if len(tr.requests) != wantRequests || !slices.Equal(tr.lookups, []int{1}) || m.conversation != previous ||

@@ -110,9 +110,9 @@ func TestLocalChatErrors(t *testing.T) {
 		}{
 			{404, "confidentiel", "HTTP 404", ""},
 			{401, "confidentiel", "401", ""},
-			{200, "data: {\"type\":\"error\",\"message\":\"confidentiel\"}\n\n", "échec", ""},
-			{200, first, "interrompu", " Bon"},
-			{200, first + "data: {\"type\":\"response.incomplete\"}\n\n", "incomplète", " Bon"},
+			{200, "data: {\"type\":\"error\",\"message\":\"confidentiel\"}\n\n", "failed", ""},
+			{200, first, "interrupted", " Bon"},
+			{200, first + "data: {\"type\":\"response.incomplete\"}\n\n", "incomplete", " Bon"},
 		} {
 			body := &streamBody{Reader: strings.NewReader(tc.stream)}
 			calls := 0

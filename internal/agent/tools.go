@@ -55,7 +55,7 @@ func SelectTools(tools []Tool, option *string) (*ToolSelection, error) {
 	known := make(map[string]bool, len(tools))
 	for _, tool := range tools {
 		if known[tool.Name] {
-			return nil, fmt.Errorf("catalogue : outil %q défini plusieurs fois", tool.Name)
+			return nil, fmt.Errorf("catalog: tool %q defined more than once", tool.Name)
 		}
 		entry, err := compileTool(tool)
 		if err != nil {
@@ -71,7 +71,7 @@ func SelectTools(tools []Tool, option *string) (*ToolSelection, error) {
 			for part := range strings.SplitSeq(*option, ",") {
 				name := strings.TrimSpace(part)
 				if !known[name] {
-					return nil, fmt.Errorf("-tools : outil %q inconnu", name)
+					return nil, fmt.Errorf("-tools: unknown tool %q", name)
 				}
 				chosen[name] = true
 			}
@@ -86,11 +86,11 @@ func SelectTools(tools []Tool, option *string) (*ToolSelection, error) {
 
 func compileTool(tool Tool) (catalogTool, error) {
 	if !toolName.MatchString(tool.Name) || strings.TrimSpace(tool.Description) == "" || (tool.Run == nil) == (tool.mutate == nil) || tool.Parameters == nil {
-		return catalogTool{}, fmt.Errorf("catalogue : définition incomplète ou invalide pour %q", tool.Name)
+		return catalogTool{}, fmt.Errorf("catalog: incomplete or invalid definition for %q", tool.Name)
 	}
 	for name, p := range tool.Parameters {
 		if !toolName.MatchString(name) || !p.valid() {
-			return catalogTool{}, fmt.Errorf("catalogue : paramètre %q invalide pour %q", name, tool.Name)
+			return catalogTool{}, fmt.Errorf("catalog: invalid parameter %q for %q", name, tool.Name)
 		}
 	}
 	tool.ToolDefinition = tool.ToolDefinition.clone()
@@ -204,7 +204,7 @@ func (s *ToolSelection) SetEnabled(name string, enabled bool) (*ToolSelection, e
 			return &ToolSelection{entries: entries}, nil
 		}
 	}
-	return s, fmt.Errorf("outil %q inconnu", name)
+	return s, fmt.Errorf("unknown tool %q", name)
 }
 
 func (a *Agent) toolRestriction() string {
@@ -214,13 +214,13 @@ func (a *Agent) toolRestriction() string {
 	}
 	switch {
 	case capabilities == nil:
-		return "capacités du modèle à vérifier au prochain envoi"
+		return "model capabilities will be checked on the next request"
 	case capabilities.Tools == ToolsSupported:
 		return ""
 	case capabilities.Tools == ToolsUnsupported:
-		return "fournisseur ou modèle sans outils"
+		return "provider or model does not support tools"
 	default:
-		return "prise en charge des outils inconnue"
+		return "tool support unknown"
 	}
 }
 
@@ -228,9 +228,9 @@ func (s *ToolSelection) Status(a *Agent, modeRestriction string) []string {
 	modelRestriction := a.toolRestriction()
 	var lines []string
 	for _, tool := range s.all() {
-		state := "activé"
+		state := "enabled"
 		if !tool.enabled {
-			state = "désactivé"
+			state = "disabled"
 		}
 		reason := modeRestriction
 		if reason == "" {
@@ -240,14 +240,14 @@ func (s *ToolSelection) Status(a *Agent, modeRestriction string) []string {
 			reason = modelRestriction
 		}
 		if reason != "" {
-			unavailable := "indisponible (" + reason + ")"
+			unavailable := "unavailable (" + reason + ")"
 			if tool.enabled {
 				state = unavailable
 			} else {
 				state += " · " + unavailable
 			}
 		}
-		lines = append(lines, tool.Name+" : "+state)
+		lines = append(lines, tool.Name+": "+state)
 	}
 	return lines
 }

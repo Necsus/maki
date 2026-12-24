@@ -21,12 +21,12 @@ func TestOpenCodeGoFailures(t *testing.T) {
 		{"accès", 403, refused, "OpenCode Go subscription required."},
 		{"limite temporaire", 429, `{"error":{"message":"Too many requests. Try again shortly."}}`, "Too many requests. Try again shortly."},
 		{"quota", 429, `{"error":{"code":429,"message":"Monthly Go allowance exhausted."}}`, "Monthly Go allowance exhausted."},
-		{"fenêtre dépassée", 400, `{"error":{"code":"context_length_exceeded","message":"réponse brute"}}`, "fenêtre de contexte dépassée (HTTP 400)"},
-		{"sans motif", 429, `réponse brute`, "limite de requêtes atteinte (HTTP 429)"},
-		{"clé et session", 403, `{"error":{"message":"Authorization: Bearer ` + fakeOpenCodeKey + ` / ` + fakeSession + `"}}`, "accès interdit (HTTP 403)"},
-		{"contrôle terminal", 403, `{"error":{"message":"\u001b[0mréponse brute"}}`, "accès interdit (HTTP 403)"},
-		{"corps trop long", 429, strings.Repeat(" ", 8<<10) + `{"error":{"message":"réponse brute"}}`, "limite de requêtes atteinte (HTTP 429)"},
-		{"redirection", 307, refused, "redirection refusée (HTTP 307)"},
+		{"fenêtre dépassée", 400, `{"error":{"code":"context_length_exceeded","message":"réponse brute"}}`, "context window exceeded (HTTP 400)"},
+		{"sans motif", 429, `réponse brute`, "rate limit reached (HTTP 429)"},
+		{"clé et session", 403, `{"error":{"message":"Authorization: Bearer ` + fakeOpenCodeKey + ` / ` + fakeSession + `"}}`, "forbidden (HTTP 403)"},
+		{"contrôle terminal", 403, `{"error":{"message":"\u001b[0mréponse brute"}}`, "forbidden (HTTP 403)"},
+		{"corps trop long", 429, strings.Repeat(" ", 8<<10) + `{"error":{"message":"réponse brute"}}`, "rate limit reached (HTTP 429)"},
+		{"redirection", 307, refused, "redirect refused (HTTP 307)"},
 		{"erreur SSE", 200, "data: {\"type\":\"error\",\"message\":\"Weekly Go allowance exhausted.\",\"code\":\"réponse brute\"}\n\n", "Weekly Go allowance exhausted."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -60,7 +60,7 @@ func TestOpenCodeGoCatalogAccessDenied(t *testing.T) {
 		return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader(body))}, nil
 	}, nil)
 	_, err := p.ListModels(t.Context())
-	if calls != 1 || fmt.Sprint(err) != "OpenCode Go : OpenCode Go subscription required. (HTTP 403)" {
+	if calls != 1 || fmt.Sprint(err) != "OpenCode Go: OpenCode Go subscription required. (HTTP 403)" {
 		t.Fatalf("appels %d, erreur %v", calls, err)
 	}
 }

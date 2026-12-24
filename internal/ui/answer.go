@@ -69,14 +69,14 @@ func (w *answerWriter) Write(data []byte) (int, error) {
 	}
 	format := "%s"
 	if !w.started {
-		format = "Agent : %s"
+		format = "Agent: %s"
 	}
 	text := string(data)
 	if w.out.conversation != nil {
 		text = terminalSafe(text)
 	}
 	if err := w.out.printf(format, text); err != nil {
-		return 0, fmt.Errorf("afficher la réponse : %w", err)
+		return 0, fmt.Errorf("display response: %w", err)
 	}
 	w.started = true
 	w.newline = data[len(data)-1] == '\n'
@@ -91,7 +91,7 @@ func (w *answerWriter) finish(err error) error {
 		err = errors.Join(err, w.out.printf("\n"))
 	}
 	if err != nil && w.started {
-		return fmt.Errorf("réponse partielle : %w", err)
+		return fmt.Errorf("partial response: %w", err)
 	}
 	return err
 }

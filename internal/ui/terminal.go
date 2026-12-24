@@ -30,7 +30,7 @@ func (s SessionInfo) providerLabel() string {
 	case "copilot":
 		return "GitHub Copilot"
 	case "opencode":
-		return "OpenCode (à l’usage)"
+		return "OpenCode (pay as you go)"
 	case "opencode-go":
 		return "OpenCode Go"
 	case "ollama":
@@ -67,13 +67,13 @@ func (s SessionInfo) WriteProfile(w io.Writer) error {
 	if s.Provider != "openai" {
 		return nil
 	}
-	if _, err := fmt.Fprintf(w, "Profil ChatGPT : %s\n", statusText(s.Profile)); err != nil {
-		return fmt.Errorf("afficher le profil ChatGPT : %w", err)
+	if _, err := fmt.Fprintf(w, "ChatGPT profile: %s\n", statusText(s.Profile)); err != nil {
+		return fmt.Errorf("display ChatGPT profile: %w", err)
 	}
 	return nil
 }
 
-var ErrModelRequired = errors.New("-model est obligatoire hors interface plein écran")
+var ErrModelRequired = errors.New("-model is required outside full-screen mode")
 
 func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderActions) error {
 	output := newTerminalText(os.Stdout, "\x1b[32m")
@@ -92,7 +92,7 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 	if fullscreen && (session.Model == "" || session.Provider == "copilot") {
 		if debug && session.Model != "" {
 			if err := session.writeDebugInfo(os.Stderr, false); err != nil {
-				return fmt.Errorf("afficher le fournisseur et le modèle : %w", err)
+				return fmt.Errorf("display provider and model: %w", err)
 			}
 		}
 		return runTUI(ctx, nil, session, output.color != "", actions)
@@ -120,7 +120,7 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 	}
 	if debug {
 		if err := session.writeDebugInfo(os.Stderr, buffered && output.color != ""); err != nil {
-			return fmt.Errorf("afficher le fournisseur et le modèle : %w", err)
+			return fmt.Errorf("display provider and model: %w", err)
 		}
 	}
 	if fullscreen {
@@ -128,7 +128,7 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 	}
 	if !debug && session.Provider == "opencode-go" {
 		if _, err := fmt.Fprintln(os.Stderr, session.modelLabel()); err != nil {
-			return fmt.Errorf("afficher le fournisseur et le modèle : %w", err)
+			return fmt.Errorf("display provider and model: %w", err)
 		}
 	}
 	output.conversation = initialContext(interactive)
@@ -143,12 +143,12 @@ func useTUI(input, output, sharedDebug bool) bool {
 func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Reader, buffered bool) error {
 	input := bufio.NewScanner(r)
 	for {
-		if _, err := fmt.Fprint(output.file, "Me : "); err != nil {
-			return fmt.Errorf("afficher l’invite : %w", err)
+		if _, err := fmt.Fprint(output.file, "Me: "); err != nil {
+			return fmt.Errorf("display prompt: %w", err)
 		}
 		if !input.Scan() {
 			if err := input.Err(); err != nil {
-				return fmt.Errorf("lire le message : %w", err)
+				return fmt.Errorf("read message: %w", err)
 			}
 			return nil
 		}
@@ -164,13 +164,13 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 			local = output.session.toolsCommand(a, text, false)
 		}
 		if output.conversation != nil && permissionsCommand(text) != nil {
-			local = "Les accords d’outils sont disponibles dans l’interface plein écran."
+			local = "Tool approvals are available in full-screen mode."
 		}
 		if output.conversation != nil && text == "/update" {
-			local = "Utilisez maki update dans le terminal."
+			local = "Run maki update in the terminal."
 		}
 		if output.conversation != nil && (text == "/provider" || text == "/model") {
-			local = "La sélection est disponible dans l’interface plein écran."
+			local = "Selection is available in full-screen mode."
 		}
 		if local != "" {
 			if output.color != "" {
@@ -211,7 +211,7 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 			if output.conversation == nil || ctx.Err() != nil {
 				return err
 			}
-			if writeErr := output.printf("Erreur : %s\n", terminalSafe(err.Error())); writeErr != nil {
+			if writeErr := output.printf("Error: %s\n", terminalSafe(err.Error())); writeErr != nil {
 				return writeErr
 			}
 		}
@@ -234,7 +234,7 @@ func NewTrace() (printf func(string, ...any), closeTrace func()) {
 	out := newTerminalText(os.Stderr, "\x1b[36m")
 	return func(format string, args ...any) {
 		if err := out.printf(format, args...); err != nil {
-			fmt.Fprintln(os.Stderr, "maki : écrire la trace :", err)
+			fmt.Fprintln(os.Stderr, "maki: write trace:", err)
 		}
 	}, out.close
 }
@@ -269,7 +269,7 @@ func colorsEnabled(interactive bool) bool {
 func (out *terminalText) close() {
 	if out.restore != nil {
 		if err := out.restore(); err != nil {
-			fmt.Fprintln(os.Stderr, "maki : restaurer le mode de la console :", err)
+			fmt.Fprintln(os.Stderr, "maki: restore console mode:", err)
 		}
 	}
 }

@@ -58,7 +58,7 @@ func parseOptions(args []string) (options, error) {
 		switch s.Provider {
 		case "ollama", "omlx", "openai", "copilot", "opencode", "opencode-go":
 		default:
-			return opt, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx, openai, copilot, opencode ou opencode-go avec -provider", s.Provider)
+			return opt, fmt.Errorf("unknown provider %q; use -provider with ollama, omlx, openai, copilot, opencode, or opencode-go", s.Provider)
 		}
 	}
 	s.Model = strings.TrimSpace(s.Model)
@@ -66,13 +66,13 @@ func parseOptions(args []string) (options, error) {
 		s.Provider = "ollama"
 	}
 	if s.Profile != "" && s.Provider != "openai" {
-		return opt, errors.New("-account nécessite -provider openai")
+		return opt, errors.New("-account requires -provider openai")
 	}
 	if opt.logout && s.Provider != "openai" && s.Provider != "copilot" {
-		return opt, errors.New("-logout nécessite -provider openai ou copilot")
+		return opt, errors.New("-logout requires -provider openai or copilot")
 	}
 	if opt.logout && s.Model != "" || flags.NArg() != 0 {
-		return opt, errors.New("arguments incompatibles ou inattendus")
+		return opt, errors.New("incompatible or unexpected arguments")
 	}
 	if s.Profile == "" {
 		s.Profile = "default"
@@ -83,14 +83,14 @@ func parseOptions(args []string) (options, error) {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai|copilot|opencode|opencode-go] [-model NOM] [-account PROFIL] [-tools NOM,...] [-debug]")
-	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFIL]")
+	fmt.Fprintln(w, "Usage: maki [-provider ollama|omlx|openai|copilot|opencode|opencode-go] [-model NAME] [-account PROFILE] [-tools NAME,...] [-debug]")
+	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFILE]")
 	fmt.Fprintln(w, "        maki -provider copilot -logout")
-	fmt.Fprintln(w, "        En plein écran, -provider seul ouvre son catalogue, y compris opencode (à l’usage) et opencode-go (forfait).")
-	fmt.Fprintln(w, "        -model est obligatoire hors plein écran.")
-	fmt.Fprintln(w, "        En plein écran, les outils peuvent envoyer des noms ou extraits et edit ou write peuvent écrire sans confirmation dans leur périmètre ; les exceptions demandent un accord.")
-	fmt.Fprintln(w, "        -tools= désactive les outils au lancement ; /tools change ce choix pendant la session.")
-	fmt.Fprintln(w, "        Avec les deux offres OpenCode ou Copilot, -model '?' liste les modèles sans génération.")
+	fmt.Fprintln(w, "        In full-screen mode, -provider alone opens the catalog, including opencode (pay as you go) and opencode-go (subscription).")
+	fmt.Fprintln(w, "        -model is required outside full-screen mode.")
+	fmt.Fprintln(w, "        In full-screen mode, tools can send names or excerpts and edit or write can modify files without confirmation within their scope. Exceptions require approval.")
+	fmt.Fprintln(w, "        -tools= disables tools at startup. Use /tools to change the selection during the session.")
+	fmt.Fprintln(w, "        With either OpenCode plan or Copilot, -model '?' lists models without running inference.")
 	fmt.Fprintln(w, "        maki --version")
 	fmt.Fprintln(w, "        maki update [--check|--rollback]")
 }
@@ -102,12 +102,12 @@ func main() {
 		return
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "maki :", err)
+		fmt.Fprintln(os.Stderr, "maki:", err)
 		usage(os.Stderr)
 		os.Exit(2)
 	}
 	if err := run(opt); err != nil {
-		fmt.Fprintln(os.Stderr, "maki :", err)
+		fmt.Fprintln(os.Stderr, "maki:", err)
 		if errors.Is(err, ui.ErrModelRequired) {
 			usage(os.Stderr)
 			os.Exit(2)
@@ -139,7 +139,7 @@ func run(opt options) error {
 		if err := logoutCopilot(client); err != nil {
 			return err
 		}
-		fmt.Fprintln(os.Stderr, "Session GitHub Copilot retirée du trousseau local.")
+		fmt.Fprintln(os.Stderr, "GitHub Copilot session removed from the local keychain.")
 		return nil
 	}
 	if opt.logout {
@@ -153,7 +153,7 @@ func run(opt options) error {
 		if err := remote.Logout(ctx); err != nil {
 			return err
 		}
-		fmt.Fprintln(os.Stderr, "Profil ChatGPT déconnecté.")
+		fmt.Fprintln(os.Stderr, "Signed out of the ChatGPT profile.")
 		return nil
 	}
 	actions := providerActions(client, opt.session.Profile, trace)
@@ -174,7 +174,7 @@ func listOpenCodeModels(ctx context.Context, actions ui.ProviderActions, name st
 	}
 	for _, model := range models {
 		if _, err := fmt.Fprintln(out, model); err != nil {
-			return fmt.Errorf("afficher le catalogue OpenCode : %w", err)
+			return fmt.Errorf("display OpenCode catalog: %w", err)
 		}
 	}
 	return nil

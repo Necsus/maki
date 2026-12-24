@@ -22,11 +22,11 @@ func lockFile(path string) (*os.File, error) {
 // do not remove the fallback if another process prevents recovery.
 func activate(path, candidate, previous string) (backupChanged bool, err error) {
 	if err := os.Rename(path, previous); err != nil {
-		return false, fmt.Errorf("fermez les autres sessions Maki puis réessayez : %w", err)
+		return false, fmt.Errorf("close other Maki sessions and try again: %w", err)
 	}
 	if err := os.Rename(candidate, path); err != nil {
 		if recovery := os.Rename(previous, path); recovery != nil {
-			return true, fmt.Errorf("installation impossible (%v) ; restaurez %s sous %s : %w", err, previous, path, recovery)
+			return true, fmt.Errorf("installation failed (%v); restore %s as %s: %w", err, previous, path, recovery)
 		}
 		return true, err
 	}

@@ -29,7 +29,7 @@ func TestEditPermissionOnlyOutsideAutomaticScope(t *testing.T) {
 		submitModelTest(m, "Applique le plan")
 		awaitToolConsent(t, m, "edit")
 		view := strings.Join(strings.Fields(m.View()), " ")
-		for _, want := range []string{`old_text="ancien"`, `new_text="nouveau"`, "écriture", "sans seconde confirmation", "Ctrl+G"} {
+		for _, want := range []string{`old_text="ancien"`, `new_text="nouveau"`, "edit shown above", "without a second confirmation", "Ctrl+G"} {
 			if !strings.Contains(view, want) {
 				t.Fatalf("dialogue d’édition incomplet : %q absent de %q", want, view)
 			}
@@ -39,7 +39,7 @@ func TestEditPermissionOnlyOutsideAutomaticScope(t *testing.T) {
 	}
 	submitModelTest(m, "Même appel")
 	finishToolTurnWithoutPrompt(t, m)
-	if !strings.Contains(m.response(m.current()), "Accord de session réutilisé.") || len(tr.requests) != 3 {
+	if !strings.Contains(m.response(m.current()), "Session approval reused.") || len(tr.requests) != 3 {
 		t.Fatal(transcript(m))
 	}
 	submitModelTest(m, "Autre texte")
@@ -75,7 +75,7 @@ func TestAutomaticEditInUI(t *testing.T) {
 		t.Fatalf("édition : %q, %d requêtes, fil %s", data, len(tr.requests), text)
 	}
 	input := tr.requests[1].Input
-	if result := input[len(input)-1].Output; result == nil || *result != "Modification appliquée." {
+	if result := input[len(input)-1].Output; result == nil || *result != "Edit applied." {
 		t.Fatalf("résultat d’édition : %+v", input)
 	}
 }

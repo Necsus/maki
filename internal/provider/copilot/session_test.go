@@ -142,7 +142,7 @@ func TestDeviceLoginStopsWithoutSaving(t *testing.T) {
 			})
 			err := p.Connect(ctx, display)
 			if outcome == "annulation" && !errors.Is(err, context.Canceled) ||
-				outcome == "expiration" && (err == nil || !strings.Contains(err.Error(), "expirée") || strings.Contains(err.Error(), "private-device")) {
+				outcome == "expiration" && (err == nil || !strings.Contains(err.Error(), "expired") || strings.Contains(err.Error(), "private-device")) {
 				t.Fatalf("arrêt de la connexion : %v", err)
 			}
 			if _, err := keyring.Get(service, p.clientID); !errors.Is(err, keyring.ErrNotFound) {

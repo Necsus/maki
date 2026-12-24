@@ -14,8 +14,8 @@ import (
 )
 
 var (
-	errListChanged     = errors.New("liste refusée : la cible a changé, aucun résultat transmis")
-	errListInterrupted = errors.New("liste interrompue : aucun résultat transmis")
+	errListChanged     = errors.New("listing denied: target changed, no results sent")
+	errListInterrupted = errors.New("listing interrupted: no results sent")
 )
 
 func listDirectory(ctx context.Context, root readRoot, path string) (string, error) {
@@ -124,18 +124,18 @@ func listEntries(ctx context.Context, dir *os.File) ([]listEntry, bool, error) {
 func listKind(mode uint32) string {
 	switch mode {
 	case unix.S_IFREG:
-		return "fichier"
+		return "file"
 	case unix.S_IFDIR:
-		return "répertoire"
+		return "directory"
 	case unix.S_IFLNK:
-		return "lien symbolique"
+		return "symbolic link"
 	case unix.S_IFIFO:
-		return "tube"
+		return "pipe"
 	case unix.S_IFSOCK:
 		return "socket"
 	case unix.S_IFBLK, unix.S_IFCHR:
-		return "périphérique"
+		return "device"
 	default:
-		return "autre"
+		return "other"
 	}
 }

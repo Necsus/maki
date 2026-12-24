@@ -25,7 +25,7 @@ func TestMaintenanceCommands(t *testing.T) {
 		t.Fatal(out.String(), err)
 	}
 	for _, cmd := range []string{"update", "--rollback"} {
-		if err := runCommand(cmd, &out); err == nil || !strings.Contains(err.Error(), "développement") {
+		if err := runCommand(cmd, &out); err == nil || !strings.Contains(err.Error(), "development") {
 			t.Errorf("%s: %v", cmd, err)
 		}
 	}

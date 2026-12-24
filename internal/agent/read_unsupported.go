@@ -14,7 +14,7 @@ type readRoot struct {
 	external bool
 }
 
-var errReadUnsupported = errors.New("plateforme sans prise en charge de read")
+var errReadUnsupported = errors.New("read is not supported on this platform")
 
 func captureReadRoot() (readRoot, error) { return readRoot{}, errReadUnsupported }
 

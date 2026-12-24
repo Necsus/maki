@@ -36,7 +36,7 @@ type Provider struct {
 
 func New(client *http.Client, account string, trace func(string, ...any)) (*Provider, error) {
 	if !regexp.MustCompile(`^[a-zA-Z0-9_-]{1,48}$`).MatchString(account) {
-		return nil, errors.New("profil ChatGPT invalide : utiliser 1 à 48 lettres ASCII, chiffres, _ ou -")
+		return nil, errors.New("invalid ChatGPT profile: use 1 to 48 ASCII letters, digits, underscores, or hyphens")
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
@@ -56,7 +56,7 @@ func (p *Provider) Connect(ctx context.Context) error {
 	return err
 }
 
-var errExpired = errors.New("session ChatGPT expirée : relancer Maki pour se reconnecter")
+var errExpired = errors.New("ChatGPT session expired: restart Maki to sign in again")
 
 // Une conversation déjà ouverte ne doit pas déclencher une nouvelle connexion.
 func (p *Provider) token(ctx context.Context, interactive bool) (string, error) {
@@ -110,26 +110,26 @@ func (p *Provider) login(ctx context.Context, v *vault, s *profile) error {
 	ctx = oidc.ClientContext(ctx, p.client)
 	token, err := cfg.Exchange(ctx, g.code, oauth2.VerifierOption(a.verifier), oauth2.SetAuthURLParam("resource", apiURL))
 	if err != nil {
-		return errors.New("échange OAuth ChatGPT refusé ou indisponible : relancer la connexion")
+		return errors.New("ChatGPT OAuth exchange rejected or unavailable: restart sign-in")
 	}
 	raw, _ := token.Extra("id_token").(string)
 	verifier := oidc.NewVerifier(issuer, p.keys, &oidc.Config{ClientID: s.ClientID})
 	id, err := verifier.Verify(ctx, raw)
 	if err != nil || id.Nonce != a.nonce || id.Subject == "" || (s.Subject != "" && s.Subject != id.Subject) {
-		return errors.New("identité ChatGPT invalide ou différente du profil sélectionné")
+		return errors.New("ChatGPT identity invalid or different from the selected profile")
 	}
 	var claims struct {
 		AuthorizedParty string `json:"azp"`
 	}
 	if err := id.Claims(&claims); err != nil || (claims.AuthorizedParty != "" && claims.AuthorizedParty != s.ClientID) {
-		return errors.New("client OAuth ChatGPT non autorisé")
+		return errors.New("unauthorized ChatGPT OAuth client")
 	}
 	scope, _ := token.Extra("scope").(string)
 	if !hasPlan(scope) {
-		return errors.New("utilisation du forfait ChatGPT non autorisée : vérifier les autorisations dans ChatGPT")
+		return errors.New("ChatGPT subscription use not authorized: check permissions in ChatGPT")
 	}
 	if !strings.EqualFold(token.TokenType, "Bearer") || !token.Valid() || token.Expiry.IsZero() || token.RefreshToken == "" {
-		return errors.New("session ChatGPT incomplète ou expirée")
+		return errors.New("incomplete or expired ChatGPT session")
 	}
 	s.Subject, s.Scope = id.Subject, scope
 	s.Access, s.Refresh, s.Expires = token.AccessToken, token.RefreshToken, token.Expiry
@@ -161,14 +161,14 @@ func (p *Provider) refresh(ctx context.Context, s *profile) error {
 		Error   string `json:"error"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&t); err != nil {
-		return errors.New("réponse de renouvellement ChatGPT invalide")
+		return errors.New("invalid ChatGPT refresh response")
 	}
 	switch t.Error {
 	case "invalid_grant", "invalid_refresh_token", "token_expired", "refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused":
 		return errExpired
 	}
 	if resp.StatusCode != http.StatusOK || t.Error != "" || t.Access == "" || !strings.EqualFold(t.Type, "Bearer") || t.Expires <= 0 {
-		return errors.New("renouvellement ChatGPT impossible, réessayer ultérieurement")
+		return errors.New("could not refresh the ChatGPT session, try again later")
 	}
 	if t.Scope != "" {
 		s.Scope = t.Scope
@@ -186,12 +186,12 @@ func (p *Provider) refresh(ctx context.Context, s *profile) error {
 func (p *Provider) postForm(ctx context.Context, endpoint string, form url.Values) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return nil, errors.New("requête OAuth invalide")
+		return nil, errors.New("invalid OAuth request")
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return nil, errors.New("service OAuth ChatGPT inaccessible")
+		return nil, errors.New("ChatGPT OAuth service unreachable")
 	}
 	return resp, nil
 }
@@ -206,10 +206,10 @@ func (p *Provider) Logout(ctx context.Context) error {
 		revoked := p.revoke(ctx, s)
 		s.clearTokens()
 		if err := v.save(); err != nil {
-			return errors.New("impossible d’effacer la session locale, vérifier aussi les réglages ChatGPT")
+			return errors.New("could not clear the local session; also check your ChatGPT settings")
 		}
 		if !revoked {
-			return errors.New("déconnexion locale effectuée, révocation distante non confirmée : vérifier les réglages ChatGPT")
+			return errors.New("signed out locally, remote revocation unconfirmed: check your ChatGPT settings")
 		}
 		return nil
 	})

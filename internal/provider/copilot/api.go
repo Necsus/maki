@@ -30,7 +30,7 @@ func (p *Provider) do(req *http.Request) (*http.Response, error) {
 		if req.Context().Err() != nil {
 			return nil, req.Context().Err()
 		}
-		return nil, errors.New("GitHub Copilot inaccessible ou délai dépassé")
+		return nil, errors.New("GitHub Copilot unreachable or request timed out")
 	}
 	// Seuls le catalogue et l’inférence sont traçables, jamais les échanges OAuth.
 	if p.trace != nil {
@@ -52,7 +52,7 @@ func (p *Provider) do(req *http.Request) (*http.Response, error) {
 			switch req.URL.Path {
 			case responsesPath, completionsPath, messagesPath:
 				if err := responses.ReadHTTPContextError(resp); err != nil {
-					return nil, fmt.Errorf("GitHub Copilot : %w", err)
+					return nil, fmt.Errorf("GitHub Copilot: %w", err)
 				}
 			}
 		}
@@ -66,7 +66,7 @@ func (p *Provider) do(req *http.Request) (*http.Response, error) {
 func catalogBadRequest(body io.Reader) error {
 	data, err := io.ReadAll(io.LimitReader(body, 16<<10))
 	if err != nil {
-		return errors.New("HTTP 400 : requête refusée, motif illisible")
+		return errors.New("HTTP 400: request rejected, unreadable reason")
 	}
 	text := strings.NewReplacer("-", "", "_", "", " ", "").Replace(strings.ToLower(string(data)))
 	var fields []string
@@ -83,9 +83,9 @@ func catalogBadRequest(body io.Reader) error {
 		fields = append(fields, "X-GitHub-Api-Version")
 	}
 	if len(fields) == 0 {
-		return errors.New("HTTP 400 : requête refusée, motif non reconnu")
+		return errors.New("HTTP 400: request rejected, unrecognized reason")
 	}
-	return fmt.Errorf("HTTP 400 : la réponse mentionne %s", strings.Join(fields, ", "))
+	return fmt.Errorf("HTTP 400: response mentions %s", strings.Join(fields, ", "))
 }
 
 func (p *Provider) readJSON(req *http.Request, dest any) error {
@@ -101,7 +101,7 @@ func (p *Provider) readJSON(req *http.Request, dest any) error {
 		return req.Context().Err()
 	}
 	if err != nil || len(body) > limit || json.Unmarshal(body, dest) != nil {
-		return errors.New("réponse GitHub Copilot invalide")
+		return errors.New("invalid GitHub Copilot response")
 	}
 	return nil
 }
@@ -113,7 +113,7 @@ func (p *Provider) request(ctx context.Context, method, path string, body []byte
 	}
 	req, err := http.NewRequestWithContext(ctx, method, a.baseURL+path, bytes.NewReader(body))
 	if err != nil {
-		return nil, errors.New("requête GitHub Copilot invalide")
+		return nil, errors.New("invalid GitHub Copilot request")
 	}
 	req.Header.Set("Authorization", "Bearer "+a.token)
 	req.Header.Set("X-GitHub-Api-Version", "2026-06-01")
@@ -176,10 +176,10 @@ func (p *Provider) catalog(ctx context.Context) ([]modelRoute, error) {
 		} `json:"data"`
 	}
 	if err := p.readJSON(req, &catalog); err != nil {
-		return nil, fmt.Errorf("catalogue GitHub Copilot : %w", err)
+		return nil, fmt.Errorf("GitHub Copilot catalog: %w", err)
 	}
 	if catalog.Data == nil {
-		return nil, errors.New("catalogue GitHub Copilot invalide")
+		return nil, errors.New("invalid GitHub Copilot catalog")
 	}
 	var available, enabled []modelRoute
 	var hasPicker bool
@@ -241,7 +241,7 @@ func (p *Provider) CheckModel(ctx context.Context, model string) (agent.ModelCap
 		return agent.ModelCapabilities{}, err
 	}
 	if len(routes) == 0 {
-		return agent.ModelCapabilities{}, fmt.Errorf("%w : aucun modèle de conversation GitHub Copilot compatible et accessible pour ce compte", agent.ErrModelUnavailable)
+		return agent.ModelCapabilities{}, fmt.Errorf("%w: no compatible GitHub Copilot chat models available for this account", agent.ErrModelUnavailable)
 	}
 	for _, route := range routes {
 		if route.id == model {
@@ -255,22 +255,22 @@ func (p *Provider) CheckModel(ctx context.Context, model string) (agent.ModelCap
 			return agent.ModelCapabilities{Tools: route.tools}, nil
 		}
 	}
-	return agent.ModelCapabilities{}, fmt.Errorf("%w sur GitHub Copilot : %q ; modèles accessibles : %s", agent.ErrModelUnavailable, model, strings.Join(modelIDs(routes), ", "))
+	return agent.ModelCapabilities{}, fmt.Errorf("%w on GitHub Copilot: %q; available models: %s", agent.ErrModelUnavailable, model, strings.Join(modelIDs(routes), ", "))
 }
 
 func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
 	if p.trace != nil && (prompt.HasToolData() || len(prompt.Tools) != 0) {
-		return agent.Usage{}, errors.New("GitHub Copilot : outils indisponibles en mode debug")
+		return agent.Usage{}, errors.New("GitHub Copilot: tools unavailable in debug mode")
 	}
 	p.mu.Lock()
 	route, ok := p.routes[model]
 	p.mu.Unlock()
 	if !ok {
-		return agent.Usage{}, errors.New("GitHub Copilot : modèle non vérifié")
+		return agent.Usage{}, errors.New("GitHub Copilot: model not verified")
 	}
 	body, err := route.encode(prompt)
 	if err != nil {
-		return agent.Usage{}, errors.New("encodage de la requête GitHub Copilot impossible")
+		return agent.Usage{}, errors.New("could not encode GitHub Copilot request")
 	}
 	req, err := p.request(ctx, http.MethodPost, route.path, body)
 	if err != nil {
@@ -317,16 +317,16 @@ func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, 
 func failure(status int, code string) error {
 	switch {
 	case code == "context_length_exceeded":
-		return fmt.Errorf("GitHub Copilot : %w", agent.ErrContextWindowExceeded)
+		return fmt.Errorf("GitHub Copilot: %w", agent.ErrContextWindowExceeded)
 	case status == http.StatusUnauthorized:
-		return errors.New("GitHub Copilot : session expirée ou refusée ; utiliser -provider copilot -logout puis se reconnecter")
+		return errors.New("GitHub Copilot: session expired or rejected; run with -provider copilot -logout, then sign in again")
 	case status == http.StatusForbidden:
-		return errors.New("GitHub Copilot : accès refusé pour cette application, ce compte ou ce modèle")
+		return errors.New("GitHub Copilot: access denied for this app, account, or model")
 	case status == http.StatusTooManyRequests || status == http.StatusPaymentRequired || code == "rate_limit_exceeded" || code == "rate_limit_error" || code == "quota_exceeded" || code == "insufficient_quota":
-		return errors.New("GitHub Copilot : quota ou limite de débit atteint")
+		return errors.New("GitHub Copilot: quota or rate limit reached")
 	case status != 0:
-		return fmt.Errorf("GitHub Copilot : HTTP %d", status)
+		return fmt.Errorf("GitHub Copilot: HTTP %d", status)
 	default:
-		return errors.New("échec de la génération GitHub Copilot")
+		return errors.New("GitHub Copilot generation failed")
 	}
 }

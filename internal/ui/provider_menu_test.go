@@ -140,7 +140,7 @@ func TestLoginNoticeStaysInConversation(t *testing.T) {
 
 	view := m.viewport.View()
 	beforeReply, afterReply, ok := strings.Cut(view, "R1")
-	if !ok || !strings.Contains(beforeReply, "Q1") || strings.Count(afterReply, "\x1b[31mOpenAI est déconnecté") != 1 ||
+	if !ok || !strings.Contains(beforeReply, "Q1") || strings.Count(afterReply, "\x1b[31mOpenAI is signed out") != 1 ||
 		!strings.Contains(afterReply, "/provider") || strings.Contains(afterReply, "\x1b[44m") {
 		t.Fatalf("expected one red warning without a background below the conversation: %q", view)
 	}
@@ -198,7 +198,7 @@ func TestChatGPTLogoutRequiresConfirmationAndPreservesContext(t *testing.T) {
 			if m.turn != nil || m.editor.Value() != "Q2" || m.session.Provider != "openai" || len(backend.requests) != 1 {
 				t.Fatal("signed-out session should not send or discard the draft")
 			}
-			if view := m.viewport.View(); !strings.Contains(view, "R1") || !strings.Contains(view, "OpenAI est déconnecté") || strings.ContainsRune(view, '\x1b') {
+			if view := m.viewport.View(); !strings.Contains(view, "R1") || !strings.Contains(view, "OpenAI is signed out") || strings.ContainsRune(view, '\x1b') {
 				t.Fatalf("expected the conversation and a plain warning without color: %q", view)
 			}
 			submitModelTest(m, "/provider")

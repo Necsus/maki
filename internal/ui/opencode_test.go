@@ -86,19 +86,19 @@ func TestOpenCodeConversationRouting(t *testing.T) {
 	}
 	info := SessionInfo{Provider: "opencode", Model: "exact"}
 	m := newTUI(t.Context(), a, info, false)
-	if !strings.Contains(m.header(), "OpenCode (à l’usage) · exact") {
+	if !strings.Contains(m.header(), "OpenCode (pay as you go) · exact") {
 		t.Fatal(m.header())
 	}
 	finishModelTurn(t, m, "coupure")
 	finishModelTurn(t, m, "Q1")
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, "Cache : 0") || !strings.Contains(m.inspection, "Contexte estimé : 10   Fenêtre : 65536") {
+	if !strings.Contains(m.inspection, "Cached: 0") || !strings.Contains(m.inspection, "Estimated context: 10   Window: 65536") {
 		t.Fatal(m.inspection)
 	}
 	finishModelTurn(t, m, "coupure")
 	finishModelTurn(t, m, "Q2")
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, "Cache : —") || !strings.Contains(m.inspection, "Q2") || strings.Contains(m.inspection, "coupure") {
+	if !strings.Contains(m.inspection, "Cached: —") || !strings.Contains(m.inspection, "Q2") || strings.Contains(m.inspection, "coupure") {
 		t.Fatal(m.inspection)
 	}
 	submitModelTest(m, "/clear")
@@ -153,7 +153,7 @@ func TestOpenCodeGoConversationRouting(t *testing.T) {
 		t.Fatal(m.header())
 	}
 	finishModelTurn(t, m, "coupure")
-	if !strings.Contains(m.current().notice, "Réponse partielle") {
+	if !strings.Contains(m.current().notice, "Partial response") {
 		t.Fatal(m.current().notice)
 	}
 	finishModelTurn(t, m, "Q3")

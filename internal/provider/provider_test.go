@@ -88,7 +88,7 @@ func TestOllamaCheckModel(t *testing.T) {
 		{http.StatusOK, ""},
 		{http.StatusNotFound, "ollama list"},
 		{http.StatusInternalServerError, "HTTP 500"},
-		{0, "Ollama est-il démarré"},
+		{0, "is Ollama running"},
 	} {
 		client := &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
 			defer req.Body.Close()

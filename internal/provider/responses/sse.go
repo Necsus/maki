@@ -15,7 +15,7 @@ const (
 	maxStream = 32 << 20
 )
 
-var ErrAnswerTooLarge = errors.New("réponse trop volumineuse")
+var ErrAnswerTooLarge = errors.New("response too large")
 
 // SSEStream borne le flux, les événements et le texte. Chaque protocole
 // décide quels fragments écrire et quel événement confirme la fin du tour.
@@ -43,7 +43,7 @@ func (s *SSEStream) Next() ([]byte, error) {
 		line := s.scanner.Text()
 		if value, ok := strings.CutPrefix(line, "data:"); ok {
 			if data.Len()+len(value)+1 > maxEvent {
-				return nil, errors.New("événement SSE trop volumineux")
+				return nil, errors.New("SSE event too large")
 			}
 			data.WriteString(strings.TrimPrefix(value, " "))
 			data.WriteByte('\n')
@@ -56,9 +56,9 @@ func (s *SSEStream) Next() ([]byte, error) {
 		return nil, err
 	}
 	if s.scanner.Err() != nil {
-		return nil, errors.New("lecture du flux SSE impossible")
+		return nil, errors.New("could not read the SSE stream")
 	}
-	return nil, errors.New("flux interrompu avant confirmation")
+	return nil, errors.New("stream interrupted before confirmation")
 }
 
 func (s *SSEStream) WriteText(delta string) error {

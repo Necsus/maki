@@ -24,8 +24,8 @@ func (t *turn) observeTool(event agent.ToolExecution) {
 }
 
 type traceLine struct {
-	label, detail string
-	color         tint
+	label, detail     string
+	color, background tint
 }
 
 func (l traceLine) write(b *strings.Builder, prefix string, width int) {
@@ -33,8 +33,13 @@ func (l traceLine) write(b *strings.Builder, prefix string, width int) {
 	// Replier sans perdre d’espaces dans un argument et réappliquer la
 	// couleur par ligne : le viewport peut commencer au milieu du nom.
 	for line := range strings.SplitSeq(ansi.Hardwrap(l.label+l.detail, width, true), "\n") {
-		n := min(remaining, len(line))
 		b.WriteString(prefix)
+		if l.background != "" {
+			padding := strings.Repeat(" ", max(0, width-ansi.StringWidth(line)))
+			b.WriteString(l.background.paint(line + padding))
+			continue
+		}
+		n := min(remaining, len(line))
 		if n > 0 {
 			b.WriteString(l.color.paint(line[:n]))
 			remaining -= n
@@ -49,23 +54,30 @@ func (p palette) executionTrace(event agent.ToolExecution) []traceLine {
 	case event.Refused:
 		line = p.skippedCall(event.Name, event.ReceivedArguments)
 	case event.Err != nil:
-		line = traceLine{"× " + event.Name, traceArguments(event), p.red}
+		line = traceLine{label: "× " + event.Name, detail: traceArguments(event), color: p.red}
 	default:
-		line = traceLine{"✓ " + event.Name, traceArguments(event), p.green}
+		line = traceLine{label: "✓ " + event.Name, detail: traceArguments(event), color: p.green}
 	}
 	lines := []traceLine{line}
 	if event.ApprovalReused {
-		lines = append(lines, traceReason("Accord de session réutilisé."))
+		lines = append(lines, traceReason("Session approval reused."))
 	}
 	if event.Err != nil {
 		lines = append(lines, traceReason(event.Err.Error()))
 	}
 	if event.Mutation != nil {
 		if event.Mutation.Preview == "" {
-			lines = append(lines, traceReason("Aucun changement."))
+			lines = append(lines, traceReason("No changes."))
 		} else {
 			for part := range strings.SplitSeq(event.Mutation.Preview, "\n") {
-				lines = append(lines, traceLine{detail: "    " + part})
+				line := traceLine{detail: "    " + part}
+				switch {
+				case strings.HasPrefix(part, "- "):
+					line.background = p.removed
+				case strings.HasPrefix(part, "+ "):
+					line.background = p.added
+				}
+				lines = append(lines, line)
 			}
 		}
 	}
@@ -81,11 +93,11 @@ func traceArguments(event agent.ToolExecution) string {
 		}
 		if start, ok := args["start_line"].(int); event.Name == "read" && ok && len(args) == 3 {
 			if count, ok := args["line_count"].(int); ok {
-				unit := "lignes"
+				unit := "lines"
 				if count == 1 {
-					unit = "ligne"
+					unit = "line"
 				}
-				return fmt.Sprintf("  %s · départ %d · limite %d %s", path, start, count, unit)
+				return fmt.Sprintf("  %s · start %d · limit %d %s", path, start, count, unit)
 			}
 		}
 		if event.Name == "write" {
@@ -113,11 +125,11 @@ func traceArguments(event agent.ToolExecution) string {
 
 func writeOperation(operation, content string) string {
 	if content == "" {
-		return strconv.QuoteToASCII(operation) + " · contenu vide (0 octet)"
+		return strconv.QuoteToASCII(operation) + " · empty content (0 bytes)"
 	}
-	unit := "octets"
+	unit := "bytes"
 	if len(content) == 1 {
-		unit = "octet"
+		unit = "byte"
 	}
 	return fmt.Sprintf("%s · %d %s", strconv.QuoteToASCII(operation), len(content), unit)
 }
@@ -129,7 +141,7 @@ func (p palette) skippedCall(name, received string) traceLine {
 	if received == "" || strings.TrimSpace(received) != received {
 		received = strconv.QuoteToASCII(received)
 	}
-	return traceLine{"– " + visibleRaw(name), "  " + visibleRaw(received), p.gray}
+	return traceLine{label: "– " + visibleRaw(name), detail: "  " + visibleRaw(received), color: p.gray}
 }
 
 func visibleRaw(s string) string {
@@ -158,13 +170,13 @@ func (p palette) skippedTrace(requests *agent.ToolRequests, reason string) []tra
 		lines = append(lines, traceReason(reason))
 	}
 	if len(requests.Calls) > 1 || requests.Overflow {
-		lines = append(lines, traceReason("Lot non exécuté."))
+		lines = append(lines, traceReason("Batch not executed."))
 	}
 	if requests.Overflow {
-		lines = append(lines, traceReason(fmt.Sprintf("Limite : %d appels par inférence. Les demandes suivantes ne sont pas affichées.", agent.MaxToolCallsPerInference)))
+		lines = append(lines, traceReason(fmt.Sprintf("Limit: %d calls per inference. Additional requests are not shown.", agent.MaxToolCallsPerInference)))
 	}
 	if requests.Cause != nil {
-		lines = append(lines, traceReason("Flux non confirmé."))
+		lines = append(lines, traceReason("Stream not confirmed."))
 		if errors.Is(requests, agent.ErrContextWindowExceeded) {
 			lines = append(lines, traceReason(agent.ErrContextWindowExceeded.Error()))
 		}
@@ -174,10 +186,10 @@ func (p palette) skippedTrace(requests *agent.ToolRequests, reason string) []tra
 
 func (s SessionInfo) toolMode(fullscreen bool) string {
 	if s.debug {
-		return "mode -debug"
+		return "debug mode"
 	}
 	if !fullscreen {
-		return "mode texte"
+		return "text mode"
 	}
 	return ""
 }
@@ -194,11 +206,11 @@ func (s *SessionInfo) toolsCommand(a *agent.Agent, text string, fullscreen bool)
 	if len(words) == 0 || words[0] != "/tools" {
 		return ""
 	}
-	const help = "Utilisation : /tools · /tools enable NOM · /tools disable NOM"
+	const help = "Usage: /tools · /tools enable NAME · /tools disable NAME"
 	if len(words) == 1 {
 		statuses := s.Tools.Status(a, s.toolMode(fullscreen))
 		if len(statuses) == 0 {
-			return "Aucun outil natif."
+			return "No built-in tools."
 		}
 		return strings.Join(statuses, "\n") + "\n\n" + help
 	}
@@ -215,21 +227,21 @@ func (s *SessionInfo) toolsCommand(a *agent.Agent, text string, fullscreen bool)
 
 func toolNotice(requests *agent.ToolRequests) string {
 	var b strings.Builder
-	b.WriteString("Outil non exécuté.")
+	b.WriteString("Tool not executed.")
 	if len(requests.Calls) > 1 || requests.Overflow {
-		b.WriteString(" Appels multiples.")
+		b.WriteString(" Multiple calls.")
 	}
 	if requests.Overflow {
-		b.WriteString(" Les demandes suivantes ne sont pas affichées.")
+		b.WriteString(" Additional requests are not shown.")
 	}
 	if requests.Cause != nil {
-		b.WriteString(" Flux non confirmé.")
+		b.WriteString(" Stream not confirmed.")
 	}
 	// Citer chaque valeur sur une seule ligne, y compris les contrôles Unicode.
 	for _, call := range requests.Calls {
-		fmt.Fprintf(&b, "\nNom : %s\nArguments : %s", strconv.QuoteToASCII(call.Name), strconv.QuoteToASCII(call.Arguments))
+		fmt.Fprintf(&b, "\nName: %s\nArguments: %s", strconv.QuoteToASCII(call.Name), strconv.QuoteToASCII(call.Arguments))
 		if problem := call.Problem; problem != "" {
-			fmt.Fprintf(&b, "\nMotif : %s.", problem)
+			fmt.Fprintf(&b, "\nReason: %s.", problem)
 		}
 	}
 	return b.String()

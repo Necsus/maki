@@ -8,13 +8,13 @@ import (
 
 const (
 	editName    = "edit"
-	editApplied = "Modification appliquée."
+	editApplied = "Edit applied."
 )
 
 var (
-	errEditArguments = errors.New("edit refusé : chemin ou textes invalides")
-	errEditNoMatch   = errors.New("edit refusé : aucune occurrence du texte source")
-	errEditAmbiguous = errors.New("edit refusé : plusieurs occurrences du texte source")
+	errEditArguments = errors.New("edit denied: invalid path or text")
+	errEditNoMatch   = errors.New("edit denied: source text not found")
+	errEditAmbiguous = errors.New("edit denied: multiple occurrences of the source text")
 )
 
 type editRequest struct {
@@ -26,11 +26,11 @@ func editDefinition() Tool {
 	tool := Tool{
 		ToolDefinition: ToolDefinition{
 			Name:        editName,
-			Description: "Remplacer un passage littéral dans un fichier texte existant, avec ou sans extension. Le texte source doit apparaître exactement une fois. Dans le périmètre automatique, le fichier est modifié sans confirmation. Demande edit seul et réponds sans autre appel après son résultat.",
+			Description: "Replace a literal passage in an existing text file, with or without an extension. The source text must occur exactly once. Within the automatic scope, the file is modified without confirmation. Call edit on its own, then respond without making any further calls.",
 			Parameters: map[string]ToolParameter{
-				"path":     {Type: "string", Description: "Chemin relatif au dossier de lancement, ou absolu pour une exception. Ni lien ni remontée par .."},
-				"old_text": {Type: "string", Description: "Texte source non vide, à recopier exactement, fins de ligne comprises."},
-				"new_text": {Type: "string", Description: "Remplacement littéral, vide pour retirer le passage."},
+				"path":     {Type: "string", Description: "Path relative to the launch directory, or an absolute path for an exception. No symbolic links or .. traversal."},
+				"old_text": {Type: "string", Description: "Nonempty source text to match exactly, including line endings."},
+				"new_text": {Type: "string", Description: "Literal replacement. Use an empty string to remove the passage."},
 			},
 		},
 		mutate: func(ctx context.Context, args map[string]any, authorize ToolAuthorize) (MutationResult, error) {
@@ -38,9 +38,9 @@ func editDefinition() Tool {
 		},
 	}
 	if !editSupported {
-		tool.Unavailable = "plateforme sans prise en charge de edit"
+		tool.Unavailable = "edit is not supported on this platform"
 	} else if err != nil {
-		tool.Unavailable = "dossier de lancement inaccessible"
+		tool.Unavailable = "launch directory inaccessible"
 	}
 	return tool
 }
@@ -51,7 +51,7 @@ func runScopedEdit(ctx context.Context, launch readRoot, args map[string]any, au
 	if err != nil {
 		return MutationResult{}, err
 	}
-	const warning = "Autoriser la lecture locale puis l’écriture ci-dessus sans seconde confirmation. Seul le statut est transmissible au modèle."
+	const warning = "Allow a local read followed by the edit shown above without a second confirmation. Only the status may be sent to the model."
 	scope := ToolScope{Tool: editName, Path: request.path, OldText: request.oldText, NewText: request.newText}
 	return runScopedMutation(ctx, launch, scope, warning, authorize, func(root readRoot, path string, exception bool) (MutationResult, error) {
 		return replaceTextFile(ctx, root, path, exception, editApplied, func(text string) (string, string, error) {

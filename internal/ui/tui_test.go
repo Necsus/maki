@@ -174,7 +174,7 @@ func TestTUIInterrupt(t *testing.T) {
 			return ctx.Err()
 		})
 		old := m.turn
-		want := "Génération interrompue."
+		want := "Generation interrupted."
 		if text != "" {
 			m.Update(old.next())
 			want = "  début\n  " + want
@@ -205,7 +205,7 @@ func TestTUIErrors(t *testing.T) {
 		want := "flux interrompu"
 		if text != "" {
 			m.Update(m.turn.next())
-			want = "  début\n  Réponse partielle : " + want
+			want = "  début\n  Partial response: " + want
 		}
 		checkFinalText(t, m, want)
 	}
@@ -490,7 +490,7 @@ func TestTUIWrap(t *testing.T) {
 			m.Update(nextTranscriptFragment(m))
 			want := "  " + prefix + "\n  " + end
 			if tc.interrupt {
-				want += "\n  Génération interrompue."
+				want += "\n  Generation interrupted."
 			}
 			if got := transcript(m); !strings.HasSuffix(got, want) {
 				t.Fatalf("fin de réponse altérée : %q", got)

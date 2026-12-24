@@ -11,6 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/necsus/maki/internal/agent"
 )
@@ -75,11 +76,11 @@ func checkContextTUI(t *testing.T, session SessionInfo) {
 		m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	}
 	send("/context")
-	if m.turn != nil || !strings.Contains(m.inspection, "Instructions de Maki :\n"+agent.SystemInstructions) || !strings.Contains(m.View(), "Aucun échange en mémoire.") {
+	if m.turn != nil || !strings.Contains(m.inspection, "Maki instructions:\n"+agent.SystemInstructions) || !strings.Contains(m.View(), "No messages in memory.") {
 		t.Fatal("inspection initiale incorrecte")
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
-	if strings.Contains(m.View(), "Aucun échange en mémoire.") {
+	if strings.Contains(m.View(), "No messages in memory.") {
 		t.Fatal("inspection toujours visible")
 	}
 	send("  Q1\n suite ")
@@ -88,16 +89,16 @@ func checkContextTUI(t *testing.T, session SessionInfo) {
 		t.Fatal("le premier fragment doit être visible, mais non mémorisé")
 	}
 	m.Update(nextTranscriptFragment(m))
-	const stats = "↑ 12.4k  ↓ 842  ◈ 10.2k  Cache 82.6%  Contexte ≈13.2k"
+	const stats = "↑ 12.4k  ↓ 842  ◈ 10.2k  Cache 82.6%  Context ≈13.2k"
 	if !strings.HasSuffix(m.footer(), stats) || lipgloss.Width(m.footer()) != m.width {
 		t.Fatal(m.footer())
 	}
 	checkFailedTurns(t, m, p, send)
 	send("/context")
-	if m.turn != nil || len(p.inputs) != 5 || strings.ContainsAny(m.inspection, "\x1b") || !strings.Contains(m.inspection, "user :\n  Q1\n suite \n\nassistant :\n Bon\njour [2J") {
+	if m.turn != nil || len(p.inputs) != 5 || strings.ContainsAny(m.inspection, "\x1b") || !strings.Contains(m.inspection, "user:\n  Q1\n suite \n\nassistant:\n Bon\njour [2J") {
 		t.Fatalf("inspection incorrecte : %q", m.inspection)
 	}
-	if !strings.Contains(m.inspection, "Contexte estimé : 13242   Fenêtre : —   Remplissage : —\nReste estimé : —") {
+	if !strings.Contains(m.inspection, "Estimated context: 13242   Window: —   Usage: —\nEstimated remaining: —") {
 		t.Fatal(m.inspection)
 	}
 	for _, width := range []int{8, 24, 36, 80} {
@@ -171,10 +172,10 @@ func TestContextText(t *testing.T) {
 			t.Fatal(err)
 		}
 		text := output.String()
-		if !strings.HasPrefix(text, "Me : ") || strings.Contains(text, "Provider") {
+		if !strings.HasPrefix(text, "Me: ") || strings.Contains(text, "Provider") {
 			t.Fatalf("accueil inattendu en mode texte : %q", text)
 		}
-		for _, want := range []string{"contexte trop long", "Entrée : 12400   Sortie : 842\nCache : 10240   Taux de cache : 82.6%   Hors cache : 2160", "user :\n  Q1  ", "Aucun échange en mémoire.", "disponible dans l’interface plein écran"} {
+		for _, want := range []string{"contexte trop long", "Input: 12400   Output: 842\nCached: 10240   Cache rate: 82.6%   Uncached: 2160", "user:\n  Q1  ", "No messages in memory.", "available in full-screen mode"} {
 			if !strings.Contains(text, want) || strings.Contains(text, "\x1b") {
 				t.Fatalf("sortie : %q", text)
 			}
@@ -197,7 +198,7 @@ func TestCommandColors(t *testing.T) {
 	if err := out.runText(t.Context(), a, strings.NewReader("/context\n/clear\nQ1\n"), true); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{lavender + "Instructions de Maki :", "Aucun échange en mémoire.\x1b[0m\nMe : ", lavender + "Contexte réinitialisé.\x1b[0m\nMe : ", "\x1b[32mAgent : "} {
+	for _, want := range []string{lavender + "Maki instructions:", "No messages in memory.\x1b[0m\nMe: ", lavender + "Context cleared.\x1b[0m\nMe: ", "\x1b[32mAgent: "} {
 		if !strings.Contains(output.String(), want) {
 			t.Fatalf("sortie texte : %q", output.String())
 		}
@@ -218,7 +219,7 @@ func TestCommandColors(t *testing.T) {
 	}
 	m.editor.SetValue("/context")
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if !strings.Contains(m.View(), lavender+"Instructions de Maki :") || strings.Contains(m.inspection, "\x1b") {
+	if !strings.Contains(m.View(), "\x1b[38;2;250;128;114mSYSTEM · Maki instructions\x1b[0m") || strings.Contains(m.inspection, "\x1b") {
 		t.Fatalf("inspection : %q", m.View())
 	}
 	m.editor.SetValue("/clear")
@@ -226,6 +227,65 @@ func TestCommandColors(t *testing.T) {
 	m.resize(60, 16)
 	if got := transcript(m); !strings.Contains(got, lavender+" /clear") || m.inspection != "" {
 		t.Fatalf("retour à l’accueil : %q", got)
+	}
+}
+
+func TestContextRoles(t *testing.T) {
+	defer lipgloss.SetColorProfile(lipgloss.ColorProfile())
+	lipgloss.SetColorProfile(0) // termenv.TrueColor
+	p := newPalette(true)
+	c := &agent.Conversation{Messages: []agent.Message{
+		{Role: "user", Content: "Une question"},
+		{Batch: &agent.ToolBatch{Exchanges: []agent.ToolExchange{{
+			Call:   agent.ToolCall{Name: "read", CallID: "c1", Arguments: `{"path":"a  b.txt"}`},
+			Output: "ASSISTANT\n\x1b[31mtexte fictif",
+		}}}},
+		{Role: "assistant", Content: "Une réponse"},
+	}}
+	blocks := contextBlocks(c, []agent.ToolDefinition{{Name: "read", Description: "Lire"}})
+	view := p.contextView(blocks, 80)
+	for _, want := range []string{
+		p.gray.paint("Last successful turn (tokens)"),
+		p.salmon.paint("SYSTEM · Maki instructions"),
+		p.salmon.paint("TOOLS · Tool available on the next request") + "\n" + p.salmon.paint("│") + " read: Lire",
+		"\x1b[38;2;137;180;250mUSER\x1b[0m\n" + p.blue.paint("│") + " Une question",
+		p.command.paint(`TOOL CALL · "read" ("c1")`) + "\n" + p.command.paint("│") + ` "{\"path\":\"a  b.txt\"}"`,
+		"\x1b[38;2;229;192;123mTOOL RESULT · \"read\" (\"c1\")\x1b[0m\n" + p.yellow.paint("│") + " ASSISTANT\n" + p.yellow.paint("│") + " [31mtexte fictif",
+		p.green.paint("ASSISTANT") + "\n" + p.green.paint("│") + " Une réponse",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("%q absent du contexte : %q", want, view)
+		}
+	}
+	if strings.Contains(view, "\x1b[31m") || strings.Count(view, p.green.paint("ASSISTANT")) != 1 {
+		t.Fatal("le contenu d’un résultat a modifié la présentation")
+	}
+	for _, width := range []int{1, 4, 17, 80} {
+		view := p.contextView(blocks, width)
+		if plain := (palette{}).contextView(blocks, width); plain != ansi.Strip(view) || lipgloss.Width(view) > width {
+			t.Fatalf("affichage différent sans couleur ou trop large à %d colonnes : %q", width, view)
+		}
+	}
+}
+
+func TestContextInspectionReflow(t *testing.T) {
+	a, _ := contextAgent(t)
+	m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "test"}, false)
+	m.styles = palette{blue: "34", command: "35"}
+	m.conversation.Messages = []agent.Message{{Role: "user", Content: "premier deuxième troisième"}}
+	submitModelTest(m, "/context")
+	m.resize(12, 24)
+	if got := transcript(m); !strings.Contains(got, "\x1b[34m│\x1b[0m premier\n\x1b[34m│\x1b[0m deuxième\n\x1b[34m│\x1b[0m troisième") {
+		t.Fatalf("barres absentes après repli : %q", got)
+	}
+	submitModelTest(m, "/permissions")
+	if got := transcript(m); strings.Contains(got, "premier") || !strings.Contains(got, "\x1b[35mTool") {
+		t.Fatalf("contexte encore affiché dans /permissions : %q", got)
+	}
+	submitModelTest(m, "/context")
+	submitModelTest(m, "/clear")
+	if m.inspectedContext != nil || m.inspection != "" {
+		t.Fatal("inspection conservée après /clear")
 	}
 }
 
@@ -268,7 +328,7 @@ func TestContextOutputFailure(t *testing.T) {
 	}
 }
 
-const emptyStats = "↑ —  ↓ —  ◈ —  Cache —  Contexte —"
+const emptyStats = "↑ —  ↓ —  ◈ —  Cache —  Context —"
 
 func TestContextIndicators(t *testing.T) {
 	zero, ten := 0, 10
@@ -277,21 +337,21 @@ func TestContextIndicators(t *testing.T) {
 	c.Messages = []agent.Message{{Role: "user", Content: "Q"}}
 	c.Usage = agent.Usage{Input: &ten, Cached: &zero}
 	c.Estimate = &agent.Estimate{Window: &ten}
-	if !strings.HasSuffix(m.footer(), "↑ 10  ↓ —  ◈ 0  Cache 0.0%  Contexte —") {
+	if !strings.HasSuffix(m.footer(), "↑ 10  ↓ —  ◈ 0  Cache 0.0%  Context —") {
 		t.Fatal(m.footer())
 	}
 	c.Usage = agent.Usage{Input: &zero, Output: &zero, Cached: &zero}
 	c.Estimate.Occupied = &zero
-	if !strings.HasSuffix(m.footer(), "↑ 0  ↓ 0  ◈ 0  Cache —  Contexte ≈0 0.0%") ||
-		!strings.Contains(contextCommand(c, "/context", nil), "Hors cache : 0") {
+	if !strings.HasSuffix(m.footer(), "↑ 0  ↓ 0  ◈ 0  Cache —  Context ≈0 0.0%") ||
+		!strings.Contains(contextCommand(c, "/context", nil), "Uncached: 0") {
 		t.Fatal(m.footer())
 	}
 	c.Usage = agent.Usage{Input: &ten, Output: &ten}
 	twenty := 20
 	c.Estimate.Occupied = &twenty
 	detail := contextCommand(c, "/context", nil)
-	if !strings.HasSuffix(m.footer(), "Cache —  Contexte ≈20 200.0% !") ||
-		!strings.Contains(detail, "Hors cache : —") || !strings.Contains(detail, "Dépassement estimé : 10") || strings.Contains(detail, "Reste estimé") {
+	if !strings.HasSuffix(m.footer(), "Cache —  Context ≈20 200.0% !") ||
+		!strings.Contains(detail, "Uncached: —") || !strings.Contains(detail, "Estimated overflow: 10") || strings.Contains(detail, "Estimated remaining") {
 		t.Fatalf("%s\n%s", m.footer(), detail)
 	}
 }

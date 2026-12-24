@@ -9,7 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-var errWriteExists = errors.New("création refusée : une entrée existe déjà à ce chemin")
+var errWriteExists = errors.New("creation denied: an entry already exists at this path")
 
 func createTextFile(ctx context.Context, root readRoot, path, content, preview string, exception bool) (MutationResult, error) {
 	policy := mutationPolicy(path, exception, true)

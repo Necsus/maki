@@ -27,7 +27,7 @@ const (
 var (
 	clientIDPattern   = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,128}$`)
 	deviceCodePattern = regexp.MustCompile(`^[A-Z0-9]{4}-[A-Z0-9]{4}$`)
-	errKeyring        = errors.New("GitHub Copilot : trousseau système indisponible")
+	errKeyring        = errors.New("GitHub Copilot: system keychain unavailable")
 )
 
 type Provider struct {
@@ -48,7 +48,7 @@ type access struct {
 func New(client *http.Client, trace func(string, ...any)) (*Provider, error) {
 	id := os.Getenv("MAKI_COPILOT_CLIENT_ID")
 	if !clientIDPattern.MatchString(id) {
-		return nil, errors.New("GitHub Copilot : définir MAKI_COPILOT_CLIENT_ID avec l’identifiant public de l’application GitHub de Maki")
+		return nil, errors.New("GitHub Copilot: set MAKI_COPILOT_CLIENT_ID to the public client ID of Maki's GitHub app")
 	}
 	c := *client
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -94,7 +94,7 @@ func (p *Provider) session(ctx context.Context, terminal io.Writer) (access, err
 	login := github == ""
 	if login {
 		if terminal == nil {
-			return access{}, errors.New("GitHub Copilot : se connecter d’abord dans un terminal avec -provider copilot")
+			return access{}, errors.New("GitHub Copilot: sign in first in a terminal using -provider copilot")
 		}
 		var err error
 		github, err = p.deviceLogin(ctx, terminal)
@@ -131,13 +131,13 @@ func (p *Provider) deviceLogin(ctx context.Context, terminal io.Writer) (string,
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	var device oauth2.DeviceAuthResponse
 	if err := p.readJSON(req, &device); err != nil {
-		return "", fmt.Errorf("code d’appareil GitHub : %w", err)
+		return "", fmt.Errorf("GitHub device code: %w", err)
 	}
 	if device.VerificationURI != deviceURL || !deviceCodePattern.MatchString(device.UserCode) || device.DeviceCode == "" ||
 		device.Interval < 0 || device.Interval > 900 || !device.Expiry.After(time.Now()) {
-		return "", errors.New("code d’appareil GitHub invalide ou expiré")
+		return "", errors.New("invalid or expired GitHub device code")
 	}
-	if _, err := fmt.Fprintf(terminal, "Autorise Maki sur %s avec le code %s.\n", deviceURL, device.UserCode); err != nil {
+	if _, err := fmt.Fprintf(terminal, "Authorize Maki at %s using code %s.\n", deviceURL, device.UserCode); err != nil {
 		return "", err
 	}
 	cfg := oauth2.Config{ClientID: p.clientID, Endpoint: oauth2.Endpoint{
@@ -149,7 +149,7 @@ func (p *Provider) deviceLogin(ctx context.Context, terminal io.Writer) (string,
 		return "", ctx.Err()
 	}
 	if err != nil || !token.Valid() {
-		return "", errors.New("autorisation GitHub refusée, expirée ou indisponible")
+		return "", errors.New("GitHub authorization denied, expired, or unavailable")
 	}
 	return token.AccessToken, nil
 }
@@ -168,11 +168,11 @@ func (p *Provider) exchange(ctx context.Context, github string) (access, error) 
 		} `json:"endpoints"`
 	}
 	if err := p.readJSON(req, &result); err != nil {
-		return access{}, fmt.Errorf("échange du jeton GitHub : %w", err)
+		return access{}, fmt.Errorf("GitHub token exchange: %w", err)
 	}
 	a := access{token: result.Token, expires: time.Unix(result.Expires, 0), baseURL: result.Endpoints.API}
 	if a.token == "" || !a.expires.After(time.Now()) {
-		return access{}, errors.New("jeton GitHub Copilot invalide ou expiré")
+		return access{}, errors.New("invalid or expired GitHub Copilot token")
 	}
 	if a.baseURL == "" {
 		a.baseURL = "https://api.individual.githubcopilot.com"
@@ -180,7 +180,7 @@ func (p *Provider) exchange(ctx context.Context, github string) (access, error) 
 			if proxy, ok := strings.CutPrefix(field, "proxy-ep="); ok {
 				host, ok := strings.CutPrefix(proxy, "proxy.")
 				if !ok {
-					return access{}, errors.New("proxy GitHub Copilot non reconnu")
+					return access{}, errors.New("unrecognized GitHub Copilot proxy")
 				}
 				a.baseURL = "https://api." + host
 				break
@@ -193,6 +193,6 @@ func (p *Provider) exchange(ctx context.Context, github string) (access, error) 
 	case "https://api.individual.githubcopilot.com", "https://api.business.githubcopilot.com", "https://api.enterprise.githubcopilot.com", "https://api.githubcopilot.com":
 		return a, nil
 	default:
-		return access{}, errors.New("destination GitHub Copilot non reconnue")
+		return access{}, errors.New("unrecognized GitHub Copilot destination")
 	}
 }

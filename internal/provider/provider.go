@@ -33,6 +33,6 @@ func New(name, account string, client *http.Client, trace func(string, ...any)) 
 	case "opencode", "opencode-go":
 		return newOpenCode(name == "opencode-go", client, trace)
 	default:
-		return nil, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx, openai, copilot, opencode ou opencode-go avec -provider", name)
+		return nil, fmt.Errorf("unknown provider %q; use -provider with ollama, omlx, openai, copilot, opencode, or opencode-go", name)
 	}
 }

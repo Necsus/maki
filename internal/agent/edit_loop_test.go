@@ -106,7 +106,7 @@ func checkMutationHistoryOnOtherProvider(t *testing.T, previous *Conversation, s
 	t.Helper()
 	p := loopProvider(func(_ context.Context, prompt Prompt, _ io.Writer) (Usage, error) {
 		if len(prompt.Tools) != 0 || prompt.HasToolHistory() || len(prompt.Messages) != len(previous.Messages)+2 ||
-			prompt.Messages[2].Content != "Données renvoyées par l’outil lors d’un tour précédent :\n"+status {
+			prompt.Messages[2].Content != "Data returned by the tool in a previous turn:\n"+status {
 			t.Fatalf("historique après changement de fournisseur : %+v", prompt)
 		}
 		return Usage{}, nil

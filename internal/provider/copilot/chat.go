@@ -114,7 +114,7 @@ func encodeAnthropicMessages(messages []agent.Message) ([]anthropicMessage, erro
 		for _, e := range m.Batch.Exchanges {
 			raw := bytes.TrimSpace([]byte(e.Call.Arguments))
 			if len(raw) == 0 || raw[0] != '{' || !json.Valid(raw) {
-				return nil, errors.New("arguments d’outil invalides")
+				return nil, errors.New("invalid tool arguments")
 			}
 			calls = append(calls, anthropicBlock{Type: "tool_use", ID: e.Call.CallID, Name: e.Call.Name, Input: raw})
 			results = append(results, anthropicBlock{Type: "tool_result", ToolUseID: e.Call.CallID, Content: &e.Output})
@@ -173,14 +173,14 @@ func (r modelRoute) encode(prompt agent.Prompt) ([]byte, error) {
 			MaxTokens int                `json:"max_tokens"`
 		}{r.id, prompt.Instructions, messages, encodeAnthropicTools(prompt.Tools), true, limit})
 	default:
-		return nil, errors.New("protocole GitHub Copilot inconnu")
+		return nil, errors.New("unknown GitHub Copilot protocol")
 	}
 }
 
 var (
-	errIncomplete   = errors.New("GitHub Copilot : réponse incomplète")
-	errInvalidEvent = errors.New("GitHub Copilot : événement de conversation invalide")
-	errTool         = errors.New("GitHub Copilot : demande d’outil inattendue")
+	errIncomplete   = errors.New("GitHub Copilot: incomplete response")
+	errInvalidEvent = errors.New("GitHub Copilot: invalid chat event")
+	errTool         = errors.New("GitHub Copilot: unexpected tool request")
 )
 
 type streamError struct {

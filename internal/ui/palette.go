@@ -15,6 +15,7 @@ const (
 
 type palette struct {
 	salmon, green, gray, red, command, question, rule tint
+	removed, added, blue, yellow                      tint
 	sweep                                             [6]tint // Du point orange à la fin de la traînée.
 }
 
@@ -22,18 +23,22 @@ func newPalette(color bool) palette {
 	if !color {
 		return palette{}
 	}
-	accent := 0x353B47
+	accent, removed, added := 0x353B47, 0x502A2F, 0x244332
 	if !lipgloss.HasDarkBackground() {
-		accent = 0xE3E7EE
+		accent, removed, added = 0xE3E7EE, 0xF9DDE0, 0xDCF2DF
 	}
 	p := palette{
 		salmon:   newTint(0xFA8072, false),
 		green:    newTint(greenColor, false),
+		blue:     newTint(0x89B4FA, false),
+		yellow:   newTint(0xE5C07B, false),
 		gray:     newTint(grayColor, false),
 		red:      newTint(0xE05A5A, false),
 		command:  newTint(commandColor, false),
 		question: newTint(accent, true),
 		rule:     newTint(accent, false),
+		removed:  newTint(removed, true),
+		added:    newTint(added, true),
 	}
 	for i, weight := range [...]int{100, 79, 58, 39, 23, 10} {
 		p.sweep[i] = newTint(blend(accent, 0xFF9B42, weight), false)

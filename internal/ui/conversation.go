@@ -51,10 +51,15 @@ func (m *tui) inset() int {
 // Ne pas remettre en forme les tours précédents à chaque fragment.
 func (m *tui) reflow() {
 	if m.inspection != "" {
-		text := lipgloss.NewStyle().Width(m.width).Render(m.inspection)
-		m.viewport.SetContent(m.styles.command.paint(text))
+		if m.inspectedContext != nil {
+			m.viewport.SetContent(m.styles.contextView(m.inspectedContext, m.width))
+		} else {
+			text := lipgloss.NewStyle().Width(m.width).Render(m.inspection)
+			m.viewport.SetContent(m.styles.command.paint(text))
+		}
 		return
 	}
+	m.inspectedContext = nil
 	welcome := m.welcome()
 	if len(m.exchanges) == 0 {
 		m.viewport.SetContent(welcome)

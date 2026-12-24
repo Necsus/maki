@@ -57,7 +57,7 @@ func TestReadToolTUI(t *testing.T) {
 	m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "test", Tools: tools}, false)
 	submitModelTest(m, "/context")
 	defs := tools.Definitions(a)
-	if len(defs) != 1 || !strings.Contains(m.inspection, agent.SystemInstructions+"\n\nOutil proposé au prochain envoi :\n"+toolDefinitionText(defs[0])+"\n\nAucun échange en mémoire.") || len(tr.requests) != 0 {
+	if len(defs) != 1 || !strings.Contains(m.inspection, agent.SystemInstructions+"\n\nTool available on the next request:\n"+toolDefinitionText(defs[0])+"\n\nNo messages in memory.") || len(tr.requests) != 0 {
 		t.Fatal(m.inspection)
 	}
 	submitModelTest(m, "Bonjour ?")
@@ -73,11 +73,11 @@ func TestReadToolTUI(t *testing.T) {
 	if m.conversation != previous || len(tr.requests) != 2 || !slices.Equal(tr.lookups, []int{1}) {
 		t.Fatalf("tour réutilisé ou relancé : %d requêtes d’inférence, sondes après %v", len(tr.requests), tr.lookups)
 	}
-	if text := transcript(m); !strings.Contains(text, "Je propose une lecture.\n\n  × read") || !strings.Contains(text, "└─ lecture refusée : chemin ou plage hors périmètre") {
+	if text := transcript(m); !strings.Contains(text, "Je propose une lecture.\n\n  × read") || !strings.Contains(text, "└─ read denied: path or line range out of scope") {
 		t.Fatalf("demande non affichée à part : %q", text)
 	}
 	submitModelTest(m, "/context")
-	if strings.Contains(m.inspection, "fictif") || !strings.Contains(m.inspection, "assistant :\nBonjour") {
+	if strings.Contains(m.inspection, "fictif") || !strings.Contains(m.inspection, "assistant:\nBonjour") {
 		t.Fatal(m.inspection)
 	}
 	finishModelTurn(t, m, "Suite ?")
@@ -120,8 +120,8 @@ func checkReadSchema(t *testing.T, request responses.Request) {
 
 func TestReadToolNotAdvertised(t *testing.T) {
 	t.Setenv("OMLX_API_KEY", "")
-	const unknown = "prise en charge des outils inconnue"
-	const unsupported = "fournisseur ou modèle sans outils"
+	const unknown = "tool support unknown"
+	const unsupported = "provider or model does not support tools"
 	for _, tc := range []struct{ provider, show, reason string }{
 		{"ollama", `{"capabilities":["completion"]}`, unsupported},
 		{"ollama", `{"capabilities":"tools"}`, unknown},
@@ -135,7 +135,7 @@ func TestReadToolNotAdvertised(t *testing.T) {
 		})
 		tools := selectTestTools(t, nil, fake)
 		session := SessionInfo{Tools: tools}
-		if status := session.toolsCommand(a, "/tools", true); !strings.Contains(status, "echo_test : indisponible ("+tc.reason+")") {
+		if status := session.toolsCommand(a, "/tools", true); !strings.Contains(status, "echo_test: unavailable ("+tc.reason+")") {
 			t.Errorf("%s %s : %s", tc.provider, tc.show, status)
 		}
 		if _, err := a.AskWithTools(t.Context(), initialContext(true), "bonjour", io.Discard, tools, agent.ToolHooks{}); err != nil || len(tools.Definitions(a)) != 0 || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
@@ -147,21 +147,46 @@ func TestReadToolNotAdvertised(t *testing.T) {
 func TestToolTraceQuotesUntrustedValues(t *testing.T) {
 	event := agent.ToolExecution{Name: "read", Arguments: map[string]any{"path": "essai\n\x1b[2J\u202e.md", "start_line": 1, "line_count": 5}}
 	lines := (palette{}).executionTrace(event)
-	if got := lines[0].detail; got != `  "essai\n\x1b[2J\u202e.md" · départ 1 · limite 5 lignes` {
+	if got := lines[0].detail; got != `  "essai\n\x1b[2J\u202e.md" · start 1 · limit 5 lines` {
 		t.Fatalf("trace mal échappée : %q", got)
+	}
+}
+
+func TestMutationTraceHighlightsFullRows(t *testing.T) {
+	event := agent.ToolExecution{
+		Name:     "edit",
+		Mutation: &agent.MutationResult{Preview: `- "ancien texte"` + "\n" + `+ "nouveau"`},
+	}
+	const width = 17
+	const prefix = "\n  "
+	for _, p := range []palette{{removed: "41", added: "42"}, {}} {
+		lines := p.executionTrace(event)
+		for i, bg := range []tint{p.removed, p.added} {
+			var got strings.Builder
+			lines[i+1].write(&got, prefix, width)
+			for row := range strings.SplitSeq(strings.TrimPrefix(got.String(), prefix), prefix) {
+				text := ansi.Strip(row)
+				if row != bg.paint(text) || bg != "" && ansi.StringWidth(text) != width {
+					t.Fatalf("ligne %d : fond %q attendu sur toute la largeur, reçu %q", i, bg, row)
+				}
+			}
+			if i == 0 && strings.Count(got.String(), prefix) != 2 {
+				t.Fatalf("ligne supprimée non repliée : %q", got.String())
+			}
+		}
 	}
 }
 
 func TestSkippedTraceEscapesAndWraps(t *testing.T) {
 	requests := &agent.ToolRequests{
-		Calls:    []agent.ToolCall{{Name: "\x1b[0m\u202e", Arguments: "{\"path\":\"a  b\"}\x00", Problem: "arguments invalides"}},
+		Calls:    []agent.ToolCall{{Name: "\x1b[0m\u202e", Arguments: "{\"path\":\"a  b\"}\x00", Problem: "invalid arguments"}},
 		Overflow: true,
 		Cause:    io.ErrUnexpectedEOF,
 	}
 	lines := (palette{gray: tint("90")}).skippedTrace(requests, "")
 	want := []string{
 		`– "\x1b[0m\u202e"  "{\"path\":\"a  b\"}\x00"`,
-		"  └─ arguments invalides", "  └─ Lot non exécuté.", "  └─ Limite : 8 appels par inférence. Les demandes suivantes ne sont pas affichées.", "  └─ Flux non confirmé.",
+		"  └─ invalid arguments", "  └─ Batch not executed.", "  └─ Limit: 8 calls per inference. Additional requests are not shown.", "  └─ Stream not confirmed.",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("détails manquants : %+v", lines)
@@ -195,10 +220,10 @@ func TestToolNoticeText(t *testing.T) {
 			t.Fatalf("tour texte invalide (%v) : %q", err, text.String())
 		}
 		got := text.String()
-		if strings.ContainsAny(got, "\x1b\u009b\u202e") || strings.Contains(got, "Agent :") {
+		if strings.ContainsAny(got, "\x1b\u009b\u202e") || strings.Contains(got, "Agent:") {
 			t.Fatalf("signal non isolé : %q", got)
 		}
-		for _, want := range []string{"non exécuté", "Appels multiples", "outil inconnu", `\x1b`, `\u202e`, `\u009b`} {
+		for _, want := range []string{"Tool not executed.", "Multiple calls.", "unknown tool", `\x1b`, `\u202e`, `\u009b`} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%q absent de %q", want, got)
 			}

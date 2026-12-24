@@ -243,19 +243,19 @@ func dollars(n float64) string {
 
 func (s sessionCost) detail() string {
 	var text strings.Builder
-	fmt.Fprintf(&text, "Coût estimé · Échap pour revenir\n\nSession : %s · %d inférence(s)\nDernier tour : %s · %d inférence(s)\n",
+	fmt.Fprintf(&text, "Estimated cost · Esc to return\n\nSession: %s · Inferences: %d\nLast turn: %s · Inferences: %d\n",
 		s.session.label(false), s.session.inferences, s.last.label(false), s.last.inferences)
 	if s.session.inferences == 0 {
-		text.WriteString("\nAucun envoi mesuré depuis le lancement.")
+		text.WriteString("\nNo requests measured since startup.")
 		return text.String()
 	}
 	if s.session.partial != 0 {
-		fmt.Fprintf(&text, "\n* Sous-total partiel : %d inférence(s) incomplètement chiffrée(s), dont %d sans estimation.", s.session.partial, s.session.unpriced)
+		fmt.Fprintf(&text, "\n* Partial subtotal: %d inferences with incomplete pricing, including %d without an estimate.", s.session.partial, s.session.unpriced)
 	}
 	if s.session.equivalent {
-		text.WriteString("\n* Équivalent API pour un abonnement : ce montant n’est pas débité par Maki.")
+		text.WriteString("\n* API equivalent for a subscription. Maki does not charge this amount.")
 	}
-	text.WriteString("\nMontants en USD, pas une facture.\n")
+	text.WriteString("\nAmounts in USD. This is not a bill.\n")
 	keys := make([]costRoute, 0, len(s.groups))
 	for route := range s.groups {
 		keys = append(keys, route)
@@ -273,31 +273,31 @@ func (s sessionCost) detail() string {
 }
 
 func (g *costGroup) describe(text *strings.Builder, route costRoute) {
-	fmt.Fprintf(text, "\n%s / %s : %s · %d inférence(s)\n", SessionInfo{Provider: route.provider}.providerLabel(), statusText(route.model), g.label(false), g.inferences)
+	fmt.Fprintf(text, "\n%s / %s: %s · Inferences: %d\n", SessionInfo{Provider: route.provider}.providerLabel(), statusText(route.model), g.label(false), g.inferences)
 	if t := g.tariff; t != nil {
 		date := t.Date
 		if date != g.firstDate {
-			date = g.firstDate + " à " + date
+			date = g.firstDate + " to " + date
 		}
 		if t.Equivalent {
-			fmt.Fprintf(text, "  Équivalent API standard : %s\n", t.Reference)
+			fmt.Fprintf(text, "  Standard API equivalent: %s\n", t.Reference)
 		}
-		fmt.Fprintf(text, "  Tarifs : %s (consulté le %s, UTC)\n", t.Source, date)
+		fmt.Fprintf(text, "  Pricing: %s (accessed %s, UTC)\n", t.Source, date)
 	}
 	if g.unknownTariffs > 0 {
-		fmt.Fprintf(text, "  Tarif inconnu : %d inférence(s).\n", g.unknownTariffs)
+		fmt.Fprintf(text, "  Inferences with unknown pricing: %d.\n", g.unknownTariffs)
 	}
 	if g.variableCount > 0 {
-		fmt.Fprintf(text, "  Tarif conditionnel non résolu : %d inférence(s).\n", g.variableCount)
+		fmt.Fprintf(text, "  Inferences with unresolved conditional pricing: %d.\n", g.variableCount)
 	}
 	if g.invalidUsage > 0 {
-		fmt.Fprintf(text, "  Compteurs d’entrée incohérents : %d inférence(s).\n", g.invalidUsage)
+		fmt.Fprintf(text, "  Inferences with inconsistent input counts: %d.\n", g.invalidUsage)
 	}
-	for i, category := range [...]string{"Entrée hors cache", "Lecture cache", "Écriture cache", "Sortie"} {
+	for i, category := range [...]string{"Uncached input", "Cache read", "Cache write", "Output"} {
 		g.categories[i].describe(text, category, g.inferences, g.local == g.inferences)
 	}
 	if g.comparisons > 0 {
-		fmt.Fprintf(text, "  Économie estimée face à la même entrée sans cache : %s (%d/%d inférences).\n", dollars(g.saving), g.comparisons, g.inferences)
+		fmt.Fprintf(text, "  Estimated savings vs. the same uncached input: %s (%d/%d inferences).\n", dollars(g.saving), g.comparisons, g.inferences)
 	}
 }
 
@@ -309,19 +309,19 @@ func (c costCategory) describe(text *strings.Builder, name string, inferences in
 	if c.priced > 0 || local {
 		amount = dollars(c.amount)
 	}
-	fmt.Fprintf(text, "  %s : %s tokens · %s", name, count, amount)
+	fmt.Fprintf(text, "  %s: %s tokens · %s", name, count, amount)
 	if c.hasRate {
 		rate := dollars(c.minRate)
 		if c.minRate != c.maxRate {
-			rate += " à " + dollars(c.maxRate)
+			rate += " to " + dollars(c.maxRate)
 		}
 		fmt.Fprintf(text, " · %s / million", rate)
 	}
 	if missing := inferences - c.measured; missing > 0 {
-		fmt.Fprintf(text, " · %d compteur(s) absent(s)", missing)
+		fmt.Fprintf(text, " · Missing counts: %d", missing)
 	}
 	if c.missingPrice > 0 {
-		fmt.Fprintf(text, " · %d montant(s) indéterminé(s)", c.missingPrice)
+		fmt.Fprintf(text, " · Unknown amounts: %d", c.missingPrice)
 	}
 	text.WriteByte('\n')
 }

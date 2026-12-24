@@ -69,12 +69,12 @@ func TestParseToolOptions(t *testing.T) {
 			t.Fatalf("%q : %v", tc.args, err)
 		}
 		status := opt.session.Tools.Status(nil, "")
-		if len(status) != 6 || strings.HasPrefix(status[0], "read : désactivé") != tc.readDisabled ||
-			strings.HasPrefix(status[1], "ls : désactivé") != tc.lsDisabled ||
-			strings.HasPrefix(status[2], "find : désactivé") != tc.findDisabled ||
-			strings.HasPrefix(status[3], "grep : désactivé") != tc.grepDisabled ||
-			strings.HasPrefix(status[4], "edit : désactivé") != tc.editDisabled ||
-			strings.HasPrefix(status[5], "write : désactivé") != tc.writeDisabled {
+		if len(status) != 6 || strings.HasPrefix(status[0], "read: disabled") != tc.readDisabled ||
+			strings.HasPrefix(status[1], "ls: disabled") != tc.lsDisabled ||
+			strings.HasPrefix(status[2], "find: disabled") != tc.findDisabled ||
+			strings.HasPrefix(status[3], "grep: disabled") != tc.grepDisabled ||
+			strings.HasPrefix(status[4], "edit: disabled") != tc.editDisabled ||
+			strings.HasPrefix(status[5], "write: disabled") != tc.writeDisabled {
 			t.Fatalf("%q : état initial inattendu : %v", tc.args, status)
 		}
 	}

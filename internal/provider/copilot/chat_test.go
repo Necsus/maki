@@ -179,17 +179,17 @@ func checkPrompt(t *testing.T, r *http.Request, model string, want []agent.Messa
 
 func TestProtocolFailureDoesNotCommitOrRetry(t *testing.T) {
 	for _, tc := range []struct{ name, model, stream, problem string }{
-		{"sans DONE", "gemini", chatText + chatStop, "interrompu"},
-		{"sans motif", "kimi", chatText + chatDone, "incomplète"},
-		{"longueur", "kimi", chatText + strings.Replace(chatStop, `"stop"`, `"length"`, 1) + chatDone, "incomplète"},
+		{"sans DONE", "gemini", chatText + chatStop, "interrupted"},
+		{"sans motif", "kimi", chatText + chatDone, "incomplete"},
+		{"longueur", "kimi", chatText + strings.Replace(chatStop, `"stop"`, `"length"`, 1) + chatDone, "incomplete"},
 		{"quota", "gemini", chatText + `data: {"error":{"code":"quota_exceeded","message":"private-error"}}` + "\n\n", "quota"},
-		{"outil", "kimi", chatText + `data: {"choices":[{"delta":{"tool_calls":[{}]}}]}` + "\n\n", "outil"},
-		{"sans message_stop", "claude", messageStart + messageText + blockStop + messageFinish, "interrompu"},
-		{"sans end_turn", "claude", messageStart + messageText + blockStop + messageStop, "incomplète"},
-		{"max_tokens", "claude", messageStart + messageText + blockStop + strings.Replace(messageFinish, "end_turn", "max_tokens", 1) + messageStop, "incomplète"},
+		{"outil", "kimi", chatText + `data: {"choices":[{"delta":{"tool_calls":[{}]}}]}` + "\n\n", "tool"},
+		{"sans message_stop", "claude", messageStart + messageText + blockStop + messageFinish, "interrupted"},
+		{"sans end_turn", "claude", messageStart + messageText + blockStop + messageStop, "incomplete"},
+		{"max_tokens", "claude", messageStart + messageText + blockStop + strings.Replace(messageFinish, "end_turn", "max_tokens", 1) + messageStop, "incomplete"},
 		{"quota Messages", "claude", messageStart + messageText + `data: {"type":"error","error":{"type":"rate_limit_error","message":"private-error"}}` + "\n\n", "quota"},
-		{"bloc mal fermé", "claude", messageStart + messageText + messageFinish + messageStop, "invalide"},
-		{"outil Messages", "claude", messageStart + messageText + blockStop + `data: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use"}}` + "\n\n", "outil"},
+		{"bloc mal fermé", "claude", messageStart + messageText + messageFinish + messageStop, "invalid"},
+		{"outil Messages", "claude", messageStart + messageText + blockStop + `data: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use"}}` + "\n\n", "tool"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0

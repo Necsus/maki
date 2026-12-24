@@ -20,9 +20,9 @@ const (
 )
 
 var (
-	errReadDenied  = errors.New("lecture refusée : fichier indisponible ou non autorisé")
-	errReadChanged = errors.New("lecture refusée : la cible ou ses règles ont changé, aucun extrait envoyé")
-	errReadBudget  = errors.New("budget global de lecture atteint")
+	errReadDenied  = errors.New("read denied: file unavailable or not permitted")
+	errReadChanged = errors.New("read denied: target or rules changed, no excerpt sent")
+	errReadBudget  = errors.New("total read budget reached")
 )
 
 type readParentCheck func(ctx context.Context, dir, base int, rest string) error

@@ -96,7 +96,7 @@ func TestConversationRequests(t *testing.T) {
 				if want := append(slices.Clone(expected), agent.Message{Role: "user", Content: q}); !slices.Equal(inputs[calls], want) {
 					t.Fatalf("tour interrompu : input = %#v, attendu %#v", inputs[calls], want)
 				}
-				if q == "refus" && !strings.Contains(err.Error(), "contexte") {
+				if q == "refus" && !strings.Contains(err.Error(), "context") {
 					t.Fatal(err)
 				}
 			}

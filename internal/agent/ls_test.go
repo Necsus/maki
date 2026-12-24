@@ -9,11 +9,11 @@ import (
 
 func TestListOutputQuotesAndSortsNames(t *testing.T) {
 	entries := []listEntry{
-		{name: "z.txt", kind: "fichier"},
-		{name: "a\n\x1b[2J\u202e\xff.txt", kind: "fichier"},
-		{name: ".cache", kind: "répertoire"},
+		{name: "z.txt", kind: "file"},
+		{name: "a\n\x1b[2J\u202e\xff.txt", kind: "file"},
+		{name: ".cache", kind: "directory"},
 	}
-	want := "répertoire\t\".cache\"\n" + `fichier	"a\n\x1b[2J\u202e\xff.txt"` + "\nfichier\t\"z.txt\"\n"
+	want := "directory\t\".cache\"\n" + `file	"a\n\x1b[2J\u202e\xff.txt"` + "\nfile\t\"z.txt\"\n"
 	if got := listOutput(entries, false); got != want {
 		t.Fatalf("liste : %q, attendu : %q", got, want)
 	}
@@ -22,14 +22,14 @@ func TestListOutputQuotesAndSortsNames(t *testing.T) {
 func TestListOutputByteLimit(t *testing.T) {
 	var entries []listEntry
 	for range maxListEntries {
-		entries = append(entries, listEntry{name: strings.Repeat("\x1b", 255), kind: "fichier"})
+		entries = append(entries, listEntry{name: strings.Repeat("\x1b", 255), kind: "file"})
 	}
 	got := listOutput(entries, false)
 	if len(got) > maxListBytes || strings.ContainsRune(got, '\x1b') || !strings.HasSuffix(got, "\n"+listTruncated) {
 		t.Fatalf("borne ou fin incorrecte : %d octets", len(got))
 	}
 	for line := range strings.SplitSeq(strings.TrimSuffix(got, "\n"+listTruncated), "\n") {
-		if line != "fichier\t\""+strings.Repeat(`\x1b`, 255)+"\"" {
+		if line != "file\t\""+strings.Repeat(`\x1b`, 255)+"\"" {
 			t.Fatalf("nom partiel : %q", line)
 		}
 	}

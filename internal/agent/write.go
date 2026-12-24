@@ -9,22 +9,22 @@ const (
 	writeName    = "write"
 	writeCreate  = "create"
 	writeReplace = "replace"
-	writeCreated = "Fichier créé."
-	writeApplied = "Fichier réécrit."
+	writeCreated = "File created."
+	writeApplied = "File replaced."
 )
 
-var errWriteArguments = errors.New("write refusé : chemin, opération ou contenu invalide")
+var errWriteArguments = errors.New("write denied: invalid path, operation, or content")
 
 func writeDefinition() Tool {
 	root, err := captureReadRoot()
 	tool := Tool{
 		ToolDefinition: ToolDefinition{
 			Name:        writeName,
-			Description: "Créer ou réécrire un fichier texte entier. create exige une cible absente et replace une cible existante. Ne crée pas de dossier. Dans le périmètre automatique, écrit sans confirmation. Demande write seul et réponds sans autre appel après son résultat.",
+			Description: "Create or replace an entire text file. Use create for a new file and replace for an existing file. Does not create directories. Within the automatic scope, writes proceed without confirmation. Call write on its own, then respond without making any further calls.",
 			Parameters: map[string]ToolParameter{
-				"path":      {Type: "string", Description: "Fichier texte avec ou sans extension, dans un dossier existant. Chemin relatif au lancement, ou absolu pour une exception."},
-				"operation": {Type: "string", Description: "create pour créer sans écraser, replace pour remplacer intégralement un fichier existant."},
-				"content":   {Type: "string", Description: "Contenu UTF-8 intégral, sans octet NUL. Une chaîne vide produit un fichier vide."},
+				"path":      {Type: "string", Description: "Text file with or without an extension in an existing directory. Use a path relative to the launch directory or an absolute path for an exception."},
+				"operation": {Type: "string", Description: "create to create without overwriting, or replace to replace an existing file in full."},
+				"content":   {Type: "string", Description: "Entire file contents as UTF-8 without NUL bytes. An empty string produces an empty file."},
 			},
 		},
 		mutate: func(ctx context.Context, args map[string]any, authorize ToolAuthorize) (MutationResult, error) {
@@ -32,9 +32,9 @@ func writeDefinition() Tool {
 		},
 	}
 	if !editSupported {
-		tool.Unavailable = "plateforme sans prise en charge de write"
+		tool.Unavailable = "write is not supported on this platform"
 	} else if err != nil {
-		tool.Unavailable = "dossier de lancement inaccessible"
+		tool.Unavailable = "launch directory inaccessible"
 	}
 	return tool
 }
@@ -49,9 +49,9 @@ func runScopedWrite(ctx context.Context, launch readRoot, args map[string]any, a
 		return MutationResult{}, err
 	}
 	scope := ToolScope{Tool: writeName, Path: path, Operation: operation, NewText: content}
-	warning := "Autoriser la création de ce fichier sans écrasement. Seul le statut est transmissible au modèle."
+	warning := "Allow creation of this file without overwriting an existing entry. Only the status may be sent to the model."
 	if operation == writeReplace {
-		warning = "Autoriser la lecture locale puis la réécriture complète avec ce contenu. Seul le statut est transmissible au modèle."
+		warning = "Allow a local read followed by a full replacement with this content. Only the status may be sent to the model."
 	}
 	return runScopedMutation(ctx, launch, scope, warning, authorize, func(root readRoot, target string, exception bool) (MutationResult, error) {
 		if operation == writeCreate {

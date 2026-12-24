@@ -27,7 +27,7 @@ func TestWriteSessionDoesNotAuthorizeOverwrite(t *testing.T) {
 	submitModelTest(m, "Crée le fichier d’essai")
 	awaitToolConsent(t, m, "write")
 	view := strings.Join(strings.Fields(m.View()), " ")
-	for _, want := range []string{`opération "create"`, "7 octets", `content="nouveau"`, "sans écrasement", "Ctrl+G"} {
+	for _, want := range []string{`operation "create"`, "7 bytes", `content="nouveau"`, "without overwriting", "Ctrl+G"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("dialogue incomplet : %q absent de %q", want, view)
 		}
@@ -35,7 +35,7 @@ func TestWriteSessionDoesNotAuthorizeOverwrite(t *testing.T) {
 	writeToolFixture(t, path, "version concurrente")
 	key(m, tea.KeyCtrlG)
 	finishToolTurnWithoutPrompt(t, m)
-	if !strings.Contains(m.response(m.current()), "une entrée existe déjà") {
+	if !strings.Contains(m.response(m.current()), "an entry already exists") {
 		t.Fatal(transcript(m))
 	}
 	for _, question := range []string{"Réécris le même fichier", "Crée avec un autre contenu"} {
@@ -46,7 +46,7 @@ func TestWriteSessionDoesNotAuthorizeOverwrite(t *testing.T) {
 	}
 	submitModelTest(m, "Même création")
 	finishToolTurnWithoutPrompt(t, m)
-	if !strings.Contains(m.response(m.current()), "Accord de session réutilisé.") {
+	if !strings.Contains(m.response(m.current()), "Session approval reused.") {
 		t.Fatal(transcript(m))
 	}
 	submitModelTest(m, "/permissions revoke 1")
@@ -71,7 +71,7 @@ func TestWriteAutomaticScopeAndIgnoredCreation(t *testing.T) {
 		t.Fatalf("création : %q, %d envois, %s", data, len(tr.requests), transcript(m))
 	}
 	input := tr.requests[1].Input
-	if result := input[len(input)-1].Output; result == nil || *result != "Fichier créé." {
+	if result := input[len(input)-1].Output; result == nil || *result != "File created." {
 		t.Fatalf("résultat transmis : %+v", input)
 	}
 
@@ -80,7 +80,7 @@ func TestWriteAutomaticScopeAndIgnoredCreation(t *testing.T) {
 	writeToolFixture(t, ".gitignore", ignored+"\n")
 	submitModelTest(m, "Crée un fichier vide ignoré")
 	awaitToolConsent(t, m, "write")
-	if !strings.Contains(m.View(), "contenu vide (0 octet)") {
+	if !strings.Contains(m.View(), "empty content (0 bytes)") {
 		t.Fatal(m.View())
 	}
 	key(m, tea.KeyEsc)

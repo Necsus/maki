@@ -11,14 +11,14 @@ import (
 const (
 	maxMutationFile    = 1 << 20
 	maxMutationPreview = 16 << 10
-	mutationUnchanged  = "Aucun changement."
+	mutationUnchanged  = "No changes."
 )
 
 var (
-	errMutationPath  = errors.New("écriture refusée : chemin invalide")
-	errMutationScope = errors.New("écriture refusée : nom hors du périmètre automatique")
-	errMutationText  = errors.New("écriture refusée : fichier non textuel ou UTF-8 invalide")
-	errMutationLimit = errors.New("écriture refusée : fichier ou aperçu trop volumineux")
+	errMutationPath  = errors.New("write denied: invalid path")
+	errMutationScope = errors.New("write denied: name outside the automatic scope")
+	errMutationText  = errors.New("write denied: not a text file or invalid UTF-8")
+	errMutationLimit = errors.New("write denied: file or preview too large")
 )
 
 // MutationResult sépare le statut transmis de l’aperçu local. Un résultat

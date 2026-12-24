@@ -9,7 +9,7 @@ import (
 
 const editSupported = false
 
-var errMutationUnsupported = errors.New("plateforme sans prise en charge de l’écriture")
+var errMutationUnsupported = errors.New("writing is not supported on this platform")
 
 func replaceTextFile(context.Context, readRoot, string, bool, string,
 	func(string) (string, string, error)) (MutationResult, error) {

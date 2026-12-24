@@ -33,7 +33,7 @@ func TestAutomaticFindAndHistoryAcrossProviders(t *testing.T) {
 		t.Fatal(text)
 	}
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, `Appel "find"`) || !strings.Contains(m.inspection, "│ \"src/a/rapport.txt\"\n│ \"src/b/rapport.txt\"") ||
+	if !strings.Contains(m.inspection, `Call "find"`) || !strings.Contains(m.inspection, "│ \"src/a/rapport.txt\"\n│ \"src/b/rapport.txt\"") ||
 		strings.Contains(m.inspection, "voisin.txt") || strings.Contains(m.inspection, "contenu privé fictif") {
 		t.Fatal(m.inspection)
 	}
@@ -48,8 +48,8 @@ func TestFindDisabledOrInvalidDoesNotSendResults(t *testing.T) {
 		name, pattern, reason string
 		disabled              bool
 	}{
-		{"désactivé", "*.txt", "outil non proposé", true},
-		{"motif invalide", "[", "motif de nom invalide", false},
+		{"désactivé", "*.txt", "tool not offered", true},
+		{"motif invalide", "[", "invalid filename pattern", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, tr := newNativeToolLoop(t, plainStream, toolCallStream("find", `{"path":".","pattern":"`+tc.pattern+`"}`))

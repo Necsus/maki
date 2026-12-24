@@ -110,10 +110,10 @@ func TestOpenCodeCatalog(t *testing.T) {
 
 func TestOpenCodeUnusableCatalog(t *testing.T) {
 	for _, tc := range []struct{ body, want string }{
-		{`{"data":[{"id":"metadata-absente","object":"model"}]}`, "catalogue inexploitable"},
-		{`{"data":[]}`, "catalogue inexploitable"},
-		{`{"data":null}`, "catalogue invalide"},
-		{`<html>` + fakeOpenCodeKey, "catalogue invalide"},
+		{`{"data":[{"id":"metadata-absente","object":"model"}]}`, "no verifiable"},
+		{`{"data":[]}`, "no verifiable"},
+		{`{"data":null}`, "invalid catalog"},
+		{`<html>` + fakeOpenCodeKey, "invalid catalog"},
 	} {
 		p := openCodeForTest(t, func(req *http.Request) (*http.Response, error) {
 			checkOpenCodeHTTP(t, req, "GET", "https://opencode.ai/inference/v1/models", "")
@@ -130,8 +130,8 @@ func TestOpenCodeHTTPFailures(t *testing.T) {
 		status int
 		want   string
 	}{
-		{0, "impossible de joindre"}, {401, "clé OPENCODE_API_KEY refusée"}, {402, "solde de crédits insuffisant"},
-		{403, "accès interdit"}, {429, "limite de requêtes atteinte"}, {307, "redirection refusée"},
+		{0, "could not reach"}, {401, "OPENCODE_API_KEY rejected"}, {402, "insufficient credits"},
+		{403, "forbidden"}, {429, "rate limit reached"}, {307, "redirect refused"},
 	} {
 		for _, post := range []bool{false, true} {
 			t.Run(fmt.Sprintf("HTTP_%d/post_%t", tc.status, post), func(t *testing.T) {
@@ -196,7 +196,7 @@ func TestOpenCodeUnexpectedTool(t *testing.T) {
 	}, &trace)
 	_, err := p.Chat(t.Context(), "exact", agent.Prompt{SessionID: fakeSession}, io.Discard)
 	var requests *agent.ToolRequests
-	if err == nil || !strings.Contains(err.Error(), "non exécutée") || errors.As(err, &requests) {
+	if err == nil || !strings.Contains(err.Error(), "not executed") || errors.As(err, &requests) {
 		t.Fatal("un appel d’outil inattendu ne doit pas transmettre ses arguments à la vue")
 	}
 	assertOpenCodeSafe(t, trace.String()+err.Error())
@@ -300,7 +300,7 @@ func TestOpenCodeStreamFailures(t *testing.T) {
 				out = failedOpenCodeWriter{writeErr}
 			}
 			usage, err := p.Chat(ctx, "exact", agent.Prompt{SessionID: fakeSession}, out)
-			if err == nil || !strings.Contains(err.Error(), "erreur de flux") || (tc.cause != nil && !errors.Is(err, tc.cause)) ||
+			if err == nil || !strings.Contains(err.Error(), "stream error") || (tc.cause != nil && !errors.Is(err, tc.cause)) ||
 				usage != (agent.Usage{}) || !body.closed || calls != 1 || (tc.cause != writeErr && answer.String() != " Bon") {
 				t.Fatalf("texte %q, usage %+v, erreur %v, appels %d, fermé %t", answer.String(), usage, err, calls, body.closed)
 			}

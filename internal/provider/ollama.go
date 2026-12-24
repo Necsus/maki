@@ -19,15 +19,15 @@ type ollama struct{ api localAPI }
 func (o ollama) ListModels(ctx context.Context) ([]string, error) {
 	response, err := o.api.request(ctx, http.MethodGet, "/api/tags", nil)
 	if err != nil {
-		return nil, fmt.Errorf("joindre Ollama : %w", err)
+		return nil, fmt.Errorf("connect to Ollama: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Ollama : HTTP %d sur /api/tags", response.StatusCode)
+		return nil, fmt.Errorf("Ollama: HTTP %d on /api/tags", response.StatusCode)
 	}
 	body, err := readBody(response)
 	if err != nil {
-		return nil, fmt.Errorf("Ollama : %w", err)
+		return nil, fmt.Errorf("Ollama: %w", err)
 	}
 	var catalog struct {
 		Models []struct {
@@ -35,12 +35,12 @@ func (o ollama) ListModels(ctx context.Context) ([]string, error) {
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(body, &catalog); err != nil || catalog.Models == nil {
-		return nil, errors.New("liste des modèles Ollama invalide")
+		return nil, errors.New("invalid Ollama model list")
 	}
 	names := make([]string, 0, len(catalog.Models))
 	for _, model := range catalog.Models {
 		if model.Name == "" {
-			return nil, errors.New("identifiant de modèle manquant dans le catalogue Ollama")
+			return nil, errors.New("missing model ID in Ollama catalog")
 		}
 		names = append(names, model.Name)
 	}
@@ -51,7 +51,7 @@ func (o ollama) CheckModel(ctx context.Context, model string) (agent.ModelCapabi
 	var caps agent.ModelCapabilities
 	response, err := o.api.request(ctx, http.MethodPost, "/api/show", map[string]string{"model": model})
 	if err != nil {
-		return caps, fmt.Errorf("impossible de vérifier le modèle %q (Ollama est-il démarré ?) : %w", model, err)
+		return caps, fmt.Errorf("could not verify model %q (is Ollama running?): %w", model, err)
 	}
 	defer response.Body.Close()
 	switch response.StatusCode {
@@ -78,9 +78,9 @@ func (o ollama) CheckModel(ctx context.Context, model string) (agent.ModelCapabi
 		}
 		return caps, ctx.Err()
 	case http.StatusNotFound:
-		return caps, fmt.Errorf("modèle %q introuvable dans Ollama ; voir les modèles installés avec `ollama list`", model)
+		return caps, fmt.Errorf("model %q not found in Ollama; run `ollama list` to see installed models", model)
 	default:
-		return caps, fmt.Errorf("impossible de vérifier le modèle %q : Ollama a répondu HTTP %d", model, response.StatusCode)
+		return caps, fmt.Errorf("could not verify model %q: Ollama returned HTTP %d", model, response.StatusCode)
 	}
 }
 
@@ -129,7 +129,7 @@ func (o ollama) Chat(ctx context.Context, model string, prompt agent.Prompt, out
 	api := o.api
 	if prompt.HasToolData() || len(prompt.Tools) != 0 {
 		if api.trace != nil {
-			return agent.Usage{}, errors.New("Ollama : outils indisponibles en mode debug")
+			return agent.Usage{}, errors.New("Ollama: tools unavailable in debug mode")
 		}
 		api = api.withoutRedirect()
 	}
@@ -138,18 +138,18 @@ func (o ollama) Chat(ctx context.Context, model string, prompt agent.Prompt, out
 	request.Think = &think
 	response, err := api.request(ctx, http.MethodPost, "/v1/responses", request)
 	if err != nil {
-		return agent.Usage{}, fmt.Errorf("joindre Ollama : %w", err)
+		return agent.Usage{}, fmt.Errorf("connect to Ollama: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		if err := responses.ReadHTTPContextError(response); err != nil {
-			return agent.Usage{}, fmt.Errorf("Ollama : %w", err)
+			return agent.Usage{}, fmt.Errorf("Ollama: %w", err)
 		}
-		return agent.Usage{}, fmt.Errorf("Ollama : HTTP %d sur /v1/responses", response.StatusCode)
+		return agent.Usage{}, fmt.Errorf("Ollama: HTTP %d on /v1/responses", response.StatusCode)
 	}
 	usage, err := responses.ReadStream(ctx, response.Body, out, o.api.trace)
 	if err != nil {
-		return usage, fmt.Errorf("Ollama : %w", err)
+		return usage, fmt.Errorf("Ollama: %w", err)
 	}
 	return usage, nil
 }

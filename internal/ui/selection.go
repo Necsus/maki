@@ -215,7 +215,7 @@ func (m *tui) receiveSelection(result selectionResult) tea.Cmd {
 			return m.verifyModel()
 		}
 		s.step = selectModel
-		s.problem = "Le modèle mémorisé n’est plus disponible."
+		s.problem = "The saved model is no longer available."
 	}
 	return nil
 }
@@ -233,7 +233,7 @@ func (m *tui) selectionFailed(err error) tea.Cmd {
 		if s.catalog == nil || accessFailed {
 			cmd := m.chooseProvider()
 			if s.provider == "openai" {
-				problem = "Accès OpenAI indisponible. Sélectionne OpenAI pour réessayer."
+				problem = "OpenAI access unavailable. Select OpenAI to try again."
 			}
 			m.selection.problem = problem
 			return cmd
@@ -286,20 +286,20 @@ func (m *tui) applySelection(a *agent.Agent) {
 	m.model = m.session.modelLabel()
 	m.selection = nil
 	if changedDestination && m.conversation.HasToolData() {
-		m.addLocalNotice("Contexte conservé, résultats d’outils compris. Utilisez /clear avant tout envoi si vous ne voulez pas les transmettre.")
+		m.addLocalNotice("Context retained, including tool results. Use /clear before sending a message if you do not want to share them.")
 	} else if changedProvider {
-		m.addLocalNotice("Fournisseur changé : " + m.session.providerLabel() + ". Contexte conservé.")
+		m.addLocalNotice("Switched provider to: " + m.session.providerLabel() + ". Context retained.")
 	} else {
 		m.reflow()
 	}
 	if resetApprovals {
-		m.addLocalNotice("Accords d’outils révoqués. Le contexte est conservé.")
+		m.addLocalNotice("Tool approvals revoked. Context retained.")
 	}
 	if resetAutoCompact {
-		m.addLocalNotice(autoCompactDeactivated + " Confirmez à nouveau avec /autocompact si nécessaire.")
+		m.addLocalNotice(autoCompactDeactivated + " Confirm again with /autocompact if needed.")
 	}
 	if s.step == selectModel && slices.Contains(providerChoices, s.provider) && m.saveChoice != nil && m.saveChoice(modelChoice{s.provider, s.chosen}) != nil {
-		m.addLocalNotice("Le choix du fournisseur et du modèle n’a pas été mémorisé.")
+		m.addLocalNotice("Could not save the selected provider and model.")
 	}
 }
 

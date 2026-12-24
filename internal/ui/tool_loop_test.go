@@ -28,7 +28,7 @@ func TestSequentialNativeTools(t *testing.T) {
 	calls := []struct{ name, args, result string }{
 		{"find", `{"path":".","pattern":"*.txt"}`, `"a.txt"`},
 		{"read", `{"path":"a.txt"}`, line},
-		{"ls", `{"path":"."}`, "fichier\t\"a.txt\""},
+		{"ls", `{"path":"."}`, "file\t\"a.txt\""},
 		{"grep", `{"path":".","pattern":"coquelicot"}`, `"a.txt":1: "coquelicot fictif"`},
 		{"find", `{"path":".","pattern":"a.*"}`, `"a.txt"`},
 		{"read", `{"path":"a.txt","line_count":1}`, line},
@@ -70,11 +70,11 @@ func TestSequentialNativeTools(t *testing.T) {
 					output.Type != "function_call_output" || output.CallID != id || output.Output == nil || !strings.Contains(*output.Output, call.result) {
 					t.Fatalf("paire %d : %+v, %+v", i+1, asked, output)
 				}
-				inspection = append(inspection, fmt.Sprintf("Inférence %d (demande de %s)\nEntrée : %d", i+1, toolUsageLabel(agent.ToolUsage{Name: call.name, Calls: 1}), 10*(i+1)))
-				pairs = append(pairs, fmt.Sprintf("Appel %q (%q)", asked.Name, id), fmt.Sprintf("Résultat (%q)", id), call.result)
+				inspection = append(inspection, fmt.Sprintf("Inference %d (request for %s)\nInput: %d", i+1, toolUsageLabel(agent.ToolUsage{Name: call.name, Calls: 1}), 10*(i+1)))
+				pairs = append(pairs, fmt.Sprintf("Call %q (%q)", asked.Name, id), fmt.Sprintf("Result (%q)", id), call.result)
 			}
-			inspection = append(inspection, fmt.Sprintf("Inférence %d", n+1), "Entrée : 20   Sortie : 2", "Contexte estimé : 22")
-			checkReadInspection(t, m, append(append(inspection, pairs...), "assistant :\nLa réponse finale.")...)
+			inspection = append(inspection, fmt.Sprintf("Inference %d", n+1), "Input: 20   Output: 2", "Estimated context: 22")
+			checkReadInspection(t, m, append(append(inspection, pairs...), "assistant:\nLa réponse finale.")...)
 			if n == len(calls) {
 				checkSequentialHistoryAfterSwitch(t, m)
 			}
@@ -103,8 +103,8 @@ func checkSequentialHistoryAfterSwitch(t *testing.T, m *tui) {
 		}
 		for _, e := range original.Batch.Exchanges {
 			want = append(want,
-				agent.Message{Role: "assistant", Content: "Appel d’outil précédent : " + e.Call.Name + " " + e.Call.Arguments},
-				agent.Message{Role: "assistant", Content: "Données renvoyées par l’outil lors d’un tour précédent :\n" + e.Output})
+				agent.Message{Role: "assistant", Content: "Previous tool call: " + e.Call.Name + " " + e.Call.Arguments},
+				agent.Message{Role: "assistant", Content: "Data returned by the tool in a previous turn:\n" + e.Output})
 		}
 	}
 	if len(remote.requests) != 1 || !remote.requests[0].readData {
@@ -126,9 +126,9 @@ func TestNativeToolBatchInContext(t *testing.T) {
 	if len(tr.requests) != 2 || m.cost.last.inferences != 2 || m.conversation.LastToolResultCount() != 2 {
 		t.Fatalf("lot, requêtes ou coût : %+v / %s", tr.requests, m.cost.detail())
 	}
-	checkReadInspection(t, m, "Inférence 1 (demande de lot de 2 appels)\nEntrée : 10", "Inférence 2 (après lot de 2 appels)\nEntrée : 20",
-		"Contexte estimé : 22", "Lot de 2 appels (une inférence)", `Appel "read" ("c1")`, `Résultat ("c1")`, "témoin A",
-		`Appel "read" ("c2")`, `Résultat ("c2")`, "témoin B", "assistant :\nLa réponse finale.")
+	checkReadInspection(t, m, "Inference 1 (request for batch of 2 calls)\nInput: 10", "Inference 2 (after batch of 2 calls)\nInput: 20",
+		"Estimated context: 22", "Batch of 2 calls (one inference)", `Call "read" ("c1")`, `Result ("c1")`, "témoin A",
+		`Call "read" ("c2")`, `Result ("c2")`, "témoin B", "assistant:\nLa réponse finale.")
 	checkSequentialHistoryAfterSwitch(t, m)
 }
 
@@ -148,7 +148,7 @@ func TestFailingNativeToolBatchIsNotSent(t *testing.T) {
 	_, afterFirst, accessed := strings.Cut(text, "✓ read  a.txt")
 	_, afterFailure, failed := strings.Cut(afterFirst, "× read  absent.txt")
 	if !accessed || !failed || !strings.Contains(afterFailure, `– read  {"path":"b.txt"}`) ||
-		!strings.Contains(afterFailure, "Résultats du lot non envoyés : 1.") || m.conversation != before || len(tr.requests) != 2 {
+		!strings.Contains(afterFailure, "Batch results not sent: 1.") || m.conversation != before || len(tr.requests) != 2 {
 		t.Fatalf("lot arrêté : %s (%d envois)", text, len(tr.requests))
 	}
 	finishModelTurn(t, m, "Suite ?")
@@ -184,7 +184,7 @@ func TestInterruptSecondTool(t *testing.T) {
 	}
 	key(m, tea.KeyEsc)
 	finishToolTurnWithoutPrompt(t, m)
-	checkAbortedToolTurn(t, m, tr, before, "× echo_test", "Génération interrompue.")
+	checkAbortedToolTurn(t, m, tr, before, "× echo_test", "Generation interrupted.")
 }
 
 func checkAbortedToolTurn(t *testing.T, m *tui, tr *localTransport, before *agent.Conversation, skipped, reason string) {
@@ -192,7 +192,7 @@ func checkAbortedToolTurn(t *testing.T, m *tui, tr *localTransport, before *agen
 	text := transcript(m)
 	_, afterFirst, firstFound := strings.Cut(text, "✓ ls")
 	if !firstFound || !strings.Contains(afterFirst, skipped) || !strings.Contains(text, reason) ||
-		!strings.Contains(text, "Résultats d’outils transmis : 1.") {
+		!strings.Contains(text, "Tool results sent: 1.") {
 		t.Fatalf("trace du tour interrompu : %s", text)
 	}
 	if len(tr.requests) != 3 || len(tr.requests[2].Input) != 5 || m.conversation != before || m.cost.last.inferences != 2 {

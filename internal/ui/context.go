@@ -25,80 +25,108 @@ func contextCommand(c *agent.Conversation, text string, tools []agent.ToolDefini
 	switch strings.TrimSpace(text) {
 	case "/clear":
 		*c = *agent.NewConversation()
-		return "Contexte réinitialisé."
+		return "Context cleared."
 	case "/context":
-		var b strings.Builder
-		if len(c.Messages) > 0 {
-			writeContextUsage(&b, c)
-			b.WriteString("\n\n")
-		}
-		b.WriteString("Instructions de Maki :\n" + agent.SystemInstructions)
-		if len(tools) == 1 {
-			b.WriteString("\n\nOutil proposé au prochain envoi :")
-		} else if len(tools) > 1 {
-			b.WriteString("\n\nOutils proposés au prochain envoi :")
-		}
-		for i, tool := range tools {
-			if i > 0 {
-				b.WriteByte('\n')
-			}
-			b.WriteByte('\n')
-			b.WriteString(toolDefinitionText(tool))
-		}
-		if len(c.Messages) == 0 {
-			b.WriteString("\n\nAucun échange en mémoire.")
-			return b.String()
-		}
-		b.WriteString("\n\nÉchanges avant la prochaine question :")
-		for _, msg := range c.Messages {
-			if msg.Batch != nil {
-				writeToolBatch(&b, msg.Batch)
-			} else {
-				fmt.Fprintf(&b, "\n\n%s :\n%s", msg.Role, terminalSafe(msg.Content))
-			}
-		}
-		return b.String()
+		return contextText(contextBlocks(c, tools))
 	default:
 		return ""
 	}
 }
 
-func writeToolBatch(b *strings.Builder, batch *agent.ToolBatch) {
-	if n := len(batch.Exchanges); n > 1 {
-		fmt.Fprintf(b, "\n\nLot de %d appels (une inférence)", n)
+// Les rôles viennent de la conversation, jamais des lignes du contenu inspecté.
+type contextBlock struct {
+	role, title, body string
+	tool, id          string
+}
+
+func contextBlocks(c *agent.Conversation, tools []agent.ToolDefinition) []contextBlock {
+	var blocks []contextBlock
+	if len(c.Messages) > 0 {
+		var usage strings.Builder
+		writeContextUsage(&usage, c)
+		blocks = append(blocks, contextBlock{body: usage.String()})
 	}
-	for _, e := range batch.Exchanges {
-		call := e.Call
-		id := strconv.QuoteToASCII(call.CallID)
-		fmt.Fprintf(b, "\n\nAppel %s (%s) :\n%s", strconv.QuoteToASCII(call.Name), id, strconv.QuoteToASCII(call.Arguments))
-		fmt.Fprintf(b, "\n\nRésultat (%s) :", id)
-		for line := range strings.SplitSeq(terminalSafe(e.Output), "\n") {
-			b.WriteString("\n│ ")
-			b.WriteString(line)
+	blocks = append(blocks, contextBlock{role: "system", title: "Maki instructions:", body: agent.SystemInstructions})
+	if len(tools) > 0 {
+		title := "Tools available on the next request:"
+		if len(tools) == 1 {
+			title = "Tool available on the next request:"
+		}
+		defs := make([]string, len(tools))
+		for i, tool := range tools {
+			defs[i] = toolDefinitionText(tool)
+		}
+		blocks = append(blocks, contextBlock{role: "tools", title: title, body: strings.Join(defs, "\n\n")})
+	}
+	if len(c.Messages) == 0 {
+		return append(blocks, contextBlock{body: "No messages in memory."})
+	}
+	blocks = append(blocks, contextBlock{body: "Messages before the next question:"})
+	for _, msg := range c.Messages {
+		if msg.Batch == nil {
+			blocks = append(blocks, contextBlock{role: msg.Role, title: msg.Role + ":", body: terminalSafe(msg.Content)})
+			continue
+		}
+		if n := len(msg.Batch.Exchanges); n > 1 {
+			blocks = append(blocks, contextBlock{body: fmt.Sprintf("Batch of %d calls (one inference)", n)})
+		}
+		for _, e := range msg.Batch.Exchanges {
+			name, id := strconv.QuoteToASCII(e.Call.Name), strconv.QuoteToASCII(e.Call.CallID)
+			blocks = append(blocks,
+				contextBlock{role: "call", tool: name, id: id, body: strconv.QuoteToASCII(e.Call.Arguments)},
+				contextBlock{role: "result", tool: name, id: id, body: terminalSafe(e.Output)})
 		}
 	}
+	return blocks
+}
+
+func contextText(blocks []contextBlock) string {
+	var b strings.Builder
+	for i, block := range blocks {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		switch block.role {
+		case "call":
+			fmt.Fprintf(&b, "Call %s (%s):\n", block.tool, block.id)
+		case "result":
+			fmt.Fprintf(&b, "Result (%s):", block.id)
+			for line := range strings.SplitSeq(block.body, "\n") {
+				b.WriteString("\n│ ")
+				b.WriteString(line)
+			}
+			continue
+		default:
+			if block.title != "" {
+				b.WriteString(block.title)
+				b.WriteByte('\n')
+			}
+		}
+		b.WriteString(block.body)
+	}
+	return b.String()
 }
 
 func toolDefinitionText(tool agent.ToolDefinition) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s : %s", tool.Name, terminalSafe(tool.Description))
+	fmt.Fprintf(&b, "%s: %s", tool.Name, terminalSafe(tool.Description))
 	if len(tool.Parameters) == 0 {
-		return b.String() + "\nAucun paramètre."
+		return b.String() + "\nNo parameters."
 	}
-	b.WriteString("\nParamètres (aucune autre clé acceptée) :")
+	b.WriteString("\nParameters (no other keys accepted):")
 	for _, name := range slices.Sorted(maps.Keys(tool.Parameters)) {
 		p := tool.Parameters[name]
-		fmt.Fprintf(&b, "\n  %s : %s", name, p.Type)
+		fmt.Fprintf(&b, "\n  %s: %s", name, p.Type)
 		if p.DefaultInt != nil {
-			fmt.Fprintf(&b, ", facultatif (défaut : %d)", *p.DefaultInt)
+			fmt.Fprintf(&b, ", optional (default: %d)", *p.DefaultInt)
 		} else {
-			b.WriteString(", obligatoire")
+			b.WriteString(", required")
 		}
 		if p.Minimum != nil {
-			fmt.Fprintf(&b, ", min. %d", *p.Minimum)
+			fmt.Fprintf(&b, ", min %d", *p.Minimum)
 		}
 		if p.Maximum != nil {
-			fmt.Fprintf(&b, ", max. %d", *p.Maximum)
+			fmt.Fprintf(&b, ", max %d", *p.Maximum)
 		}
 		if p.Description != "" {
 			b.WriteString(". ")
@@ -110,26 +138,26 @@ func toolDefinitionText(tool agent.ToolDefinition) string {
 
 func writeContextUsage(b *strings.Builder, c *agent.Conversation) {
 	if !c.CanCompact() {
-		b.WriteString("Contexte estimé : — (en attente d’un tour sur le contexte résumé)")
+		b.WriteString("Estimated context: — (waiting for a turn using the summarized context)")
 		return
 	}
 	unfinished := c.Messages[len(c.Messages)-1].Batch != nil
 	if unfinished {
-		b.WriteString("Dernier tour : statut d’écriture conservé, réponse finale non confirmée (tokens)\n")
+		b.WriteString("Last turn: write status retained, final response unconfirmed (tokens)\n")
 	} else {
-		b.WriteString("Dernier tour réussi (tokens)\n")
+		b.WriteString("Last successful turn (tokens)\n")
 	}
 	for i, before := range c.UsageBeforeTools {
-		fmt.Fprintf(b, "Inférence %d (demande de %s)\n", i+1, toolUsageLabel(before))
+		fmt.Fprintf(b, "Inference %d (request for %s)\n", i+1, toolUsageLabel(before))
 		writeUsage(b, before.Usage)
 		b.WriteByte('\n')
 	}
 	if unfinished {
 		return
 	}
-	fmt.Fprintf(b, "Inférence %d", len(c.UsageBeforeTools)+1)
+	fmt.Fprintf(b, "Inference %d", len(c.UsageBeforeTools)+1)
 	if n := len(c.UsageBeforeTools); n > 0 {
-		fmt.Fprintf(b, " (après %s)", toolUsageLabel(c.UsageBeforeTools[n-1]))
+		fmt.Fprintf(b, " (after %s)", toolUsageLabel(c.UsageBeforeTools[n-1]))
 	}
 	b.WriteByte('\n')
 	writeUsage(b, c.Usage)
@@ -138,10 +166,7 @@ func writeContextUsage(b *strings.Builder, c *agent.Conversation) {
 
 func toolUsageLabel(u agent.ToolUsage) string {
 	if u.Calls > 1 {
-		return fmt.Sprintf("lot de %d appels", u.Calls)
-	}
-	if u.Name == "read" {
-		return "lecture"
+		return fmt.Sprintf("batch of %d calls", u.Calls)
 	}
 	return u.Name
 }
@@ -151,8 +176,8 @@ func writeUsage(b *strings.Builder, u agent.Usage) {
 	if u.Input != nil && u.Cached != nil {
 		uncached = strconv.Itoa(*u.Input - *u.Cached)
 	}
-	fmt.Fprintf(b, "Entrée : %s   Sortie : %s\n", count(u.Input), count(u.Output))
-	fmt.Fprintf(b, "Cache : %s   Taux de cache : %s   Hors cache : %s\n", count(u.Cached), rate(u.Cached, u.Input), uncached)
+	fmt.Fprintf(b, "Input: %s   Output: %s\n", count(u.Input), count(u.Output))
+	fmt.Fprintf(b, "Cached: %s   Cache rate: %s   Uncached: %s\n", count(u.Cached), rate(u.Cached, u.Input), uncached)
 }
 
 func count(n *int) string {
@@ -178,18 +203,18 @@ func rate(part, total *int) string {
 
 func estimateDetails(e *agent.Estimate) string {
 	if e == nil {
-		return "Contexte estimé : — (compteurs du modèle précédent)"
+		return "Estimated context: — (previous model's counts)"
 	}
-	rest := "Reste estimé : —"
+	rest := "Estimated remaining: —"
 	if e.Occupied != nil && e.Window != nil {
 		remaining := *e.Window - *e.Occupied
 		if remaining < 0 {
-			rest = fmt.Sprintf("Dépassement estimé : %d", -remaining)
+			rest = fmt.Sprintf("Estimated overflow: %d", -remaining)
 		} else {
-			rest = fmt.Sprintf("Reste estimé : %d", remaining)
+			rest = fmt.Sprintf("Estimated remaining: %d", remaining)
 		}
 	}
-	return fmt.Sprintf("Contexte estimé : %s   Fenêtre : %s   Remplissage : %s\n%s\nEntrée + sortie de la dernière inférence, hors prochaine question. La tokenisation peut changer.",
+	return fmt.Sprintf("Estimated context: %s   Window: %s   Usage: %s\n%s\nInput + output of the last inference, excluding the next question. Tokenization may change.",
 		count(e.Occupied), count(e.Window), rate(e.Occupied, e.Window), rest)
 }
 
@@ -204,5 +229,5 @@ func indicators(c *agent.Conversation) string {
 			}
 		}
 	}
-	return fmt.Sprintf("Cache %s  Contexte %s", rate(c.Usage.Cached, c.Usage.Input), occupancy)
+	return fmt.Sprintf("Cache %s  Context %s", rate(c.Usage.Cached, c.Usage.Input), occupancy)
 }

@@ -21,7 +21,7 @@ type ToolRequests struct {
 	Cause    error
 }
 
-func (*ToolRequests) Error() string { return "demande d’outil : non exécuté" }
+func (*ToolRequests) Error() string { return "tool request not executed" }
 
 func (r *ToolRequests) Unwrap() error { return r.Cause }
 
@@ -45,16 +45,16 @@ func (t ToolTransfer) Notice() string {
 	if t == (ToolTransfer{}) {
 		return ""
 	}
-	message := fmt.Sprintf("Résultats d’outils transmis : %d.", t.Confirmed)
+	message := fmt.Sprintf("Tool results sent: %d.", t.Confirmed)
 	switch t.Unconfirmed {
 	case 0:
 	case 1:
-		message += " L’envoi du résultat suivant n’a pas pu être confirmé."
+		message += " Could not confirm delivery of the next result."
 	default:
-		message += fmt.Sprintf(" L’envoi du lot suivant (%d résultats) n’a pas pu être confirmé.", t.Unconfirmed)
+		message += fmt.Sprintf(" Could not confirm delivery of the next batch (%d results).", t.Unconfirmed)
 	}
 	if t.Unsent != 0 {
-		message += fmt.Sprintf(" Résultats du lot non envoyés : %d.", t.Unsent)
+		message += fmt.Sprintf(" Batch results not sent: %d.", t.Unsent)
 	}
 	return message
 }
@@ -137,25 +137,25 @@ type ToolHooks struct {
 func checkCall(call ToolCall, offered, known []catalogTool) (Tool, map[string]any, string) {
 	switch {
 	case call.Incomplete:
-		return Tool{}, nil, "demande incomplète"
+		return Tool{}, nil, "incomplete request"
 	case call.CallID == "" || len(call.CallID) > 256 || strings.ContainsFunc(call.CallID, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
 	}):
-		return Tool{}, nil, "identifiant d’appel invalide"
+		return Tool{}, nil, "invalid call ID"
 	}
 	for _, tool := range offered {
 		if tool.Name == call.Name {
 			args := tool.parseArguments(call.Arguments)
 			if args == nil {
-				return Tool{}, nil, "arguments invalides"
+				return Tool{}, nil, "invalid arguments"
 			}
 			return tool.Tool, args, ""
 		}
 	}
 	if slices.ContainsFunc(known, func(tool catalogTool) bool { return tool.Name == call.Name }) {
-		return Tool{}, nil, "outil non proposé pour cette inférence"
+		return Tool{}, nil, "tool not offered for this inference"
 	}
-	return Tool{}, nil, "outil inconnu"
+	return Tool{}, nil, "unknown tool"
 }
 
 func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known []catalogTool, hooks ToolHooks, out io.Writer, answer *strings.Builder) (Usage, []ToolUsage, error) {
@@ -227,9 +227,9 @@ func planToolBatch(history []Message, requests *ToolRequests, offered, known []c
 		if problem == "" {
 			switch {
 			case seen[call.CallID] || hasToolCall(history, call.CallID):
-				problem = "identifiant d’appel déjà utilisé"
+				problem = "call ID already used"
 			case n > 1 && (tool.mutate != nil || tool.preflight == nil):
-				problem = "outil non autorisé dans un lot"
+				problem = "tool not allowed in a batch"
 			case n > 1:
 				if err := tool.preflight(args); err != nil {
 					problem = err.Error()
@@ -296,7 +296,7 @@ func runTool(ctx context.Context, tool Tool, args map[string]any, received strin
 		reused := decision == ToolApprovalReused && consent.Scope.Tool != ""
 		if decision != ToolApproved && !reused {
 			event.Refused = true
-			return errors.New("Accord refusé : aucun accès à la cible ni résultat transmis pour cet appel.")
+			return errors.New("Approval denied: the target was not accessed and no result was sent for this call.")
 		}
 		event.ApprovalReused = event.ApprovalReused || reused
 		return nil

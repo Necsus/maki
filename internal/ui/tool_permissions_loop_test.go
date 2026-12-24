@@ -80,7 +80,7 @@ func TestExternalToolApprovalAndRevocation(t *testing.T) {
 			}
 			submitModelTest(m, "Même accès")
 			finishToolTurnWithoutPrompt(t, m)
-			if len(tr.requests) != 6 || !strings.Contains(m.response(m.current()), "Accord de session réutilisé.") ||
+			if len(tr.requests) != 6 || !strings.Contains(m.response(m.current()), "Session approval reused.") ||
 				!strings.Contains(m.response(m.current()), "✓ "+tool) {
 				t.Fatal(transcript(m))
 			}
@@ -108,7 +108,7 @@ func TestExternalToolApprovalAndRevocation(t *testing.T) {
 			for m.turn != nil {
 				m.Update(m.turn.next())
 			}
-			if len(tr.requests) != 8 || len(m.toolApprovals.entries) != 0 || !strings.Contains(m.current().notice, "Génération interrompue.") {
+			if len(tr.requests) != 8 || len(m.toolApprovals.entries) != 0 || !strings.Contains(m.current().notice, "Generation interrupted.") {
 				t.Fatal("envoi ou accord après refus/annulation")
 			}
 		})
@@ -118,8 +118,8 @@ func TestExternalToolApprovalAndRevocation(t *testing.T) {
 func checkPendingToolConsent(t *testing.T, m *tui, tool string) {
 	t.Helper()
 	view := strings.Join(strings.Fields(m.View()), " ")
-	for _, want := range []string{"Outil : " + tool, `path="/`, "Cible hors du dossier de lancement",
-		`Ollama / "test"`, "Ctrl+Y", "Ctrl+G", "Échap", "révocation", "/clear"} {
+	for _, want := range []string{"Tool: " + tool, `path="/`, "Target outside the launch directory",
+		`Ollama / "test"`, "Ctrl+Y", "Ctrl+G", "Esc", "revocation", "/clear"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("%q absent du dialogue : %s", want, view)
 		}
@@ -142,7 +142,7 @@ func checkToolRevocation(t *testing.T, m *tui, tool string) {
 		t.Fatalf("consultation non locale ou incomplète : %s", m.inspection)
 	}
 	if cmd := submitModelTest(m, "/permissions revoke 1"); cmd != nil || m.turn != nil ||
-		len(m.toolApprovals.entries) != 0 || !strings.Contains(m.inspection, "Accord #1 révoqué") || m.conversation != before {
+		len(m.toolApprovals.entries) != 0 || !strings.Contains(m.inspection, "Approval #1 revoked") || m.conversation != before {
 		t.Fatalf("révocation non locale ou contexte modifié : %s", m.inspection)
 	}
 }
@@ -206,7 +206,7 @@ func TestOutOfScopeToolInBatch(t *testing.T) {
 	key(m, tea.KeyEsc)
 	finishToolTurnWithoutPrompt(t, m)
 	text := transcript(m)
-	if len(tr.requests) != 1 || strings.Count(text, "✓ ls") != 1 || !strings.Contains(text, "Résultats du lot non envoyés : 1.") {
+	if len(tr.requests) != 1 || strings.Count(text, "✓ ls") != 1 || !strings.Contains(text, "Batch results not sent: 1.") {
 		t.Fatal(text)
 	}
 }
@@ -221,7 +221,7 @@ func TestToolSessionApprovalDoesNotDependOnProviderName(t *testing.T) {
 			submitModelTest(m, "Liste la cible fictive")
 			awaitToolConsent(t, m, "ls")
 			view := strings.Join(strings.Fields(m.View()), " ")
-			if !strings.Contains(view, "Ctrl+G") || provider == "openai" && !strings.Contains(view, `profil "profil-fictif"`) {
+			if !strings.Contains(view, "Ctrl+G") || provider == "openai" && !strings.Contains(view, `profile "profil-fictif"`) {
 				t.Fatal(view)
 			}
 			key(m, tea.KeyCtrlG)
@@ -231,7 +231,7 @@ func TestToolSessionApprovalDoesNotDependOnProviderName(t *testing.T) {
 			}
 			submitModelTest(m, "Même accès")
 			finishToolTurnWithoutPrompt(t, m)
-			if len(tr.requests) != 4 || !strings.Contains(m.response(m.current()), "Accord de session réutilisé.") {
+			if len(tr.requests) != 4 || !strings.Contains(m.response(m.current()), "Session approval reused.") {
 				t.Fatal(transcript(m))
 			}
 		})
@@ -262,7 +262,7 @@ func TestToolApprovalsSurviveCompactAndClearButNotNewSession(t *testing.T) {
 	}
 	submitModelTest(m, "Recherche après /clear")
 	finishToolTurnWithoutPrompt(t, m)
-	if len(tr.requests) != 7 || len(tr.requests[5].Input) != 1 || !strings.Contains(transcript(m), "Accord de session réutilisé.") {
+	if len(tr.requests) != 7 || len(tr.requests[5].Input) != 1 || !strings.Contains(transcript(m), "Session approval reused.") {
 		t.Fatal("le contexte a suivi /clear ou l’accord a disparu")
 	}
 	fresh := newTUI(t.Context(), m.agent, m.session, false)
@@ -296,7 +296,7 @@ func TestToolApprovalDoesNotFollowHistoryToCompatibleProvider(t *testing.T) {
 	focusProvider(t, m, "opencode")
 	finishSelection(t, m, key(m, tea.KeyEnter))
 	pickModel(t, m)
-	checkReadInspection(t, m, `Appel "find"`, filepath.Join(dir, "temoin.txt"))
+	checkReadInspection(t, m, `Call "find"`, filepath.Join(dir, "temoin.txt"))
 	submitModelTest(m, "Question ordinaire pour le nouveau fournisseur")
 	finishToolTurnWithoutPrompt(t, m)
 	if got := remote.requests[0].Input[2].Output; got == nil || !strings.Contains(*got, filepath.Join(dir, "temoin.txt")) {

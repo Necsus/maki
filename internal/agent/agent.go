@@ -14,13 +14,13 @@ import (
 	"github.com/necsus/maki/internal/pricing"
 )
 
-const SystemInstructions = "Tu es Maki, un assistant de programmation dans le terminal. Aide l’utilisateur à partir des informations qu’il te fournit."
+const SystemInstructions = "You are Maki, a programming assistant running in the terminal. Help users based on the information they provide. Respond in the user's language unless instructed otherwise."
 
 // ErrModelUnavailable distingue un modèle absent d’un échec d’accès au catalogue.
-var ErrModelUnavailable = errors.New("modèle indisponible")
+var ErrModelUnavailable = errors.New("model unavailable")
 
 // ErrContextWindowExceeded signale un dépassement déclaré par le fournisseur.
-var ErrContextWindowExceeded = errors.New("fenêtre de contexte dépassée")
+var ErrContextWindowExceeded = errors.New("context window exceeded")
 
 // Message contient du texte ou les échanges d’outils d’une seule inférence.
 type Message struct {
@@ -258,8 +258,8 @@ func (p Prompt) forTransport() Prompt {
 		for _, exchange := range m.Batch.Exchanges {
 			call := exchange.Call
 			messages = append(messages,
-				Message{Role: "assistant", Content: "Appel d’outil précédent : " + call.Name + " " + call.Arguments},
-				Message{Role: "assistant", Content: "Données renvoyées par l’outil lors d’un tour précédent :\n" + exchange.Output})
+				Message{Role: "assistant", Content: "Previous tool call: " + call.Name + " " + call.Arguments},
+				Message{Role: "assistant", Content: "Data returned by the tool in a previous turn:\n" + exchange.Output})
 		}
 	}
 	p.Messages = messages

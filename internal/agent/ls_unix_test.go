@@ -32,7 +32,7 @@ func TestListIncludesHiddenIgnoredAndLinkNamesOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := listDirectory(t.Context(), root, ".")
-	want := "fichier\t\".cache.txt\"\nfichier\t\".gitignore\"\nfichier\t\"cache.txt\"\nrépertoire\t\"docs\"\nlien symbolique\t\"sortie\"\ntube\t\"tube\"\n"
+	want := "file\t\".cache.txt\"\nfile\t\".gitignore\"\nfile\t\"cache.txt\"\ndirectory\t\"docs\"\nsymbolic link\t\"sortie\"\npipe\t\"tube\"\n"
 	if err != nil || got != want {
 		t.Fatalf("liste : %q, %v", got, err)
 	}

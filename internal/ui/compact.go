@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	compactEmpty = "Aucun nouvel échange à résumer."
-	compactDone  = "Contexte compacté. Consultez /context pour voir le résumé."
+	compactEmpty = "No new messages to summarize."
+	compactDone  = "Context compacted. Use /context to view the summary."
 )
 
 type compactConsent int
@@ -29,17 +29,17 @@ const (
 func (session SessionInfo) destination() string {
 	destination := fmt.Sprintf("%s / %s", session.providerLabel(), strconv.QuoteToASCII(session.Model))
 	if session.Provider == "openai" && session.Profile != "" {
-		destination += " (profil " + strconv.QuoteToASCII(session.Profile) + ")"
+		destination += " (profile " + strconv.QuoteToASCII(session.Profile) + ")"
 	}
 	return destination
 }
 
 func compactWarning(session SessionInfo, consent compactConsent) string {
-	text := "Destinataire : " + session.destination() + "\n\n"
+	text := "Recipient: " + session.destination() + "\n\n"
 	if consent == consentAutoCompact {
-		return text + "Après un tour réussi, si le seuil de 75 % est atteint et que la marge le permet, Maki pourra renvoyer l’historique actif entier (résultats d’outils compris) pour le résumer. Au plus un envoi par tour, jusqu’à désactivation, changement de destinataire ou fermeture. Le résumé peut omettre ou déformer des informations."
+		return text + "After a successful turn, if context usage reaches 75% and enough space remains, Maki may resend the entire active history (including tool results) for summarization. At most once per turn until disabled, the recipient changes, or Maki closes. The summary may omit or distort information."
 	}
-	return text + "L’historique actif entier sera transmis pour produire un résumé qui peut omettre ou déformer des informations."
+	return text + "The entire active history will be sent for summarization. The summary may omit or distort information."
 }
 
 func (m *tui) requestCompact() {
@@ -57,14 +57,14 @@ func (m *tui) requestCompact() {
 }
 
 func (m *tui) compactConsentView() (string, bool) {
-	action := "envoyer"
+	action := "send"
 	if m.compactConsent == consentAutoCompact {
-		action = "activer"
+		action = "enable"
 	}
-	text := compactWarning(m.session, m.compactConsent) + "\n\nCtrl+Y pour " + action + " · Échap pour annuler"
+	text := compactWarning(m.session, m.compactConsent) + "\n\nCtrl+Y to " + action + " · Esc to cancel"
 	view := lipgloss.NewStyle().Width(m.width).Render(text)
 	if lipgloss.Height(view) > m.height {
-		return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render("Agrandis la fenêtre ou appuie sur Échap pour annuler."), false
+		return lipgloss.NewStyle().MaxWidth(m.width).MaxHeight(m.height).Render("Enlarge the window or press Esc to cancel."), false
 	}
 	return view, true
 }
@@ -92,24 +92,24 @@ func (m *tui) compactConsentKey(key tea.KeyMsg) tea.Cmd {
 }
 
 func (out *terminalText) confirmCompact(input *bufio.Scanner, consent compactConsent) (bool, error) {
-	action := "activer"
+	action := "enable"
 	if consent == consentManualCompact {
 		if !out.conversation.CanCompact() {
 			return false, out.printf("%s\n", compactEmpty)
 		}
-		action = "envoyer"
+		action = "send"
 	}
-	if err := out.printf("%s\nTapez oui pour %s, ou Entrée pour annuler : ", compactWarning(out.session, consent), action); err != nil {
+	if err := out.printf("%s\nType yes to %s, or press Enter to cancel: ", compactWarning(out.session, consent), action); err != nil {
 		return false, err
 	}
 	if !input.Scan() {
 		if err := input.Err(); err != nil {
-			return false, fmt.Errorf("lire la confirmation de compactage : %w", err)
+			return false, fmt.Errorf("read compaction confirmation: %w", err)
 		}
 		return false, nil
 	}
-	if strings.TrimSpace(input.Text()) != "oui" {
-		return false, out.printf("Compactage annulé.\n")
+	if strings.TrimSpace(input.Text()) != "yes" {
+		return false, out.printf("Compaction canceled.\n")
 	}
 	return true, nil
 }

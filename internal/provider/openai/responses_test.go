@@ -110,11 +110,11 @@ func TestStreamTraceExcludesRawErrors(t *testing.T) {
 func TestIncompleteStreams(t *testing.T) {
 	p := connectedProvider(t)
 	for _, tc := range []struct{ event, want string }{
-		{"", "interrompu"},
-		{`{"type":"response.incomplete"}`, "incomplète"},
-		{`{"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}`, "limite"},
-		{`{"type":"error","code":"subscription_sharing_usage_unavailable"}`, "indisponible"},
-		{`not-json`, "invalide"},
+		{"", "interrupted"},
+		{`{"type":"response.incomplete"}`, "incomplete"},
+		{`{"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}`, "limit"},
+		{`{"type":"error","code":"subscription_sharing_usage_unavailable"}`, "unavailable"},
+		{`not-json`, "invalid"},
 	} {
 		stream := fragment
 		if tc.event != "" {
@@ -145,7 +145,7 @@ func TestRemoteErrors(t *testing.T) {
 		}
 	}
 	p.client.Transport = transport(func(*http.Request) (*http.Response, error) { return reply(400, "") })
-	if err := p.Logout(t.Context()); err == nil || !strings.Contains(err.Error(), "non confirmée") {
+	if err := p.Logout(t.Context()); err == nil || !strings.Contains(err.Error(), "unconfirmed") {
 		t.Fatal("échec de révocation non signalé")
 	}
 	if _, err := p.token(t.Context(), false); !errors.Is(err, errExpired) {

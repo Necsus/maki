@@ -106,12 +106,12 @@ func TestLocalContextFooter(t *testing.T) {
 	finishModelTurn(t, m, "Q2")
 	for _, width := range []int{80, 48} {
 		m.resize(width, 24)
-		if !strings.HasSuffix(m.footer(), "Cache 83.3%  Contexte ≈14.0k 42.7%") {
+		if !strings.HasSuffix(m.footer(), "Cache 83.3%  Context ≈14.0k 42.7%") {
 			t.Fatal(m.footer())
 		}
 	}
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, "Reste estimé : 18768") || strings.Contains(m.inspection, "coupure") {
+	if !strings.Contains(m.inspection, "Estimated remaining: 18768") || strings.Contains(m.inspection, "coupure") {
 		t.Fatal(m.inspection)
 	}
 	if _, err := a.Ask(t.Context(), nil, "script", io.Discard); err != nil || !slices.Equal(tr.lookups, []int{1, 3}) {
@@ -161,18 +161,18 @@ func TestLocalContextRequests(t *testing.T) {
 			}
 			text := output.String()
 			for want, occurrences := range map[string]int{
-				"Instructions de Maki :\n" + agent.SystemInstructions:      6,
-				agent.SystemInstructions + "\n\nAucun échange en mémoire.": 1,
-				"Dernier tour réussi (tokens)\nInférence 1\n":              5,
-				"Inférence 2": 0,
-				"Entrée : 20   Sortie : 8\nCache : 0   Taux de cache : 0.0%":                            2,
-				"Contexte estimé : 28   Fenêtre : —   Remplissage : —\nReste estimé : —":                2,
-				"Cache : 10000   Taux de cache : 83.3%   Hors cache : 2000":                             1,
-				"Contexte estimé : 14000   Fenêtre : 32768   Remplissage : 42.7%\nReste estimé : 18768": 1,
-				"Contexte estimé : —   Fenêtre : 32768   Remplissage : —\nReste estimé : —":             2,
-				"user :\n Q1 \n\nassistant :\n R1\n suite ":                                             3,
-				"Entrée : 42   Sortie : —\nCache : —   Taux de cache : —":                               1,
-				"Entrée : —   Sortie : —\nCache : —   Taux de cache : —":                                1,
+				"Maki instructions:\n" + agent.SystemInstructions:       6,
+				agent.SystemInstructions + "\n\nNo messages in memory.": 1,
+				"Last successful turn (tokens)\nInference 1\n":          5,
+				"Inference 2": 0,
+				"Input: 20   Output: 8\nCached: 0   Cache rate: 0.0%":                                 2,
+				"Estimated context: 28   Window: —   Usage: —\nEstimated remaining: —":                2,
+				"Cached: 10000   Cache rate: 83.3%   Uncached: 2000":                                  1,
+				"Estimated context: 14000   Window: 32768   Usage: 42.7%\nEstimated remaining: 18768": 1,
+				"Estimated context: —   Window: 32768   Usage: —\nEstimated remaining: —":             2,
+				"user:\n Q1 \n\nassistant:\n R1\n suite ":                                             3,
+				"Input: 42   Output: —\nCached: —   Cache rate: —":                                    1,
+				"Input: —   Output: —\nCached: —   Cache rate: —":                                     1,
 			} {
 				if strings.Count(text, want) != occurrences {
 					t.Errorf("attendu %d fois %q dans %q", occurrences, want, text)

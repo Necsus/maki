@@ -114,16 +114,16 @@ func checkToolCatalogTurn(t *testing.T, name string) {
 	option := "echo_test, read, echo_test"
 	m := newTUI(t.Context(), a, SessionInfo{Provider: name, Model: "test", Tools: selectTestTools(t, &option, fake)}, false)
 	submitModelTest(m, "/context")
-	if tr.checks != 0 || !strings.Contains(m.inspection, "au prochain envoi") || strings.Contains(m.inspection, "proposé au prochain envoi") || strings.Contains(m.inspection, "proposés au prochain envoi") {
+	if tr.checks != 0 || !strings.Contains(m.inspection, "on the next request") || strings.Contains(m.inspection, "Tool available on the next request") || strings.Contains(m.inspection, "Tools available on the next request") {
 		t.Fatal(m.inspection)
 	}
 	finishModelTurn(t, m, "Bonjour")
 	submitModelTest(m, "/context")
-	_, rendered, found := strings.Cut(m.inspection, "Outils proposés au prochain envoi :\n")
-	rendered, _, _ = strings.Cut(rendered, "\n\nÉchanges avant la prochaine question :")
+	_, rendered, found := strings.Cut(m.inspection, "Tools available on the next request:\n")
+	rendered, _, _ = strings.Cut(rendered, "\n\nMessages before the next question:")
 	inspected := strings.Split(rendered, "\n\n")
 	if !found || (name != "omlx" && tr.checks != 1) || len(tr.requests) != 1 || len(inspected) != 2 ||
-		!strings.HasPrefix(inspected[0], "read :") || !strings.HasPrefix(inspected[1], "echo_test :") {
+		!strings.HasPrefix(inspected[0], "read:") || !strings.HasPrefix(inspected[1], "echo_test:") {
 		t.Fatal(m.inspection)
 	}
 	finishModelTurn(t, m, "Répète abricot")
@@ -139,7 +139,7 @@ func checkToolCatalogTurn(t *testing.T, name string) {
 	key(m, tea.KeyCtrlY)
 	finishCompact(t, m)
 	if text := transcript(m); called != 1 || len(tr.requests) != 4 || m.conversation != previous ||
-		!strings.Contains(text, `– echo_test  "{\"word\":\"r\u00e9sum\u00e9\"}"`) || !strings.Contains(text, "Le compactage n’exécute pas d’outil.") {
+		!strings.Contains(text, `– echo_test  "{\"word\":\"r\u00e9sum\u00e9\"}"`) || !strings.Contains(text, "Compaction does not run tools.") {
 		t.Fatalf("outil exécuté ou demande absente pendant le compactage : %s", text)
 	}
 }
@@ -159,8 +159,8 @@ func checkCatalogRoundTrip(t *testing.T, m *tui, requests []responses.Request, i
 		t.Fatalf("fenêtre : %+v", m.conversation.Estimate)
 	}
 	submitModelTest(m, "/context")
-	for _, want := range []string{"Inférence 1 (demande de echo_test)\nEntrée : 10   Sortie : 3", "Inférence 2 (après echo_test)\nEntrée : 20",
-		`Appel "echo_test" ("call_1")`, `Résultat ("call_1")`, *result.Output, strings.Join(inspected, "\n\n")} {
+	for _, want := range []string{"Inference 1 (request for echo_test)\nInput: 10   Output: 3", "Inference 2 (after echo_test)\nInput: 20",
+		`Call "echo_test" ("call_1")`, `Result ("call_1")`, *result.Output, strings.Join(inspected, "\n\n")} {
 		if !strings.Contains(m.inspection, want) {
 			t.Fatalf("%q absent de /context : %s", want, m.inspection)
 		}
@@ -194,17 +194,17 @@ func checkInspectedDefinitions(t *testing.T, request responses.Request, inspecte
 
 func TestToolCatalogRejectsUnannouncedOrInvalidCalls(t *testing.T) {
 	for _, tc := range []struct{ label, name, args, setup, reason string }{
-		{"inconnu", "unregistered", `{}`, "", "outil inconnu"},
-		{"inactif au démarrage", "echo_test", `{"word":"abricot"}`, "initial", "non proposé"},
-		{"désactivé", "echo_test", `{"word":"abricot"}`, "désactivé", "non proposé"},
-		{"modèle sans outils", "echo_test", `{"word":"abricot"}`, "incompatible", "non proposé"},
-		{"doublon", "echo_test", `{"word":"abricot","word":"poire"}`, "", "arguments invalides"},
-		{"paramètre supplémentaire", "echo_test", `{"word":"abricot","extra":0}`, "", "arguments invalides"},
-		{"JSON mal formé", "echo_test", `{"word":`, "", "arguments invalides"},
-		{"incomplet", "echo_test", `{"word":"abricot"}`, "incomplet", "demande incomplète"},
-		{"outil hors périmètre du lot", "echo_test", `{"word":"abricot"}`, "multiple", "outil non autorisé dans un lot"},
-		{"mauvais type", "echo_test", `{"word":0}`, "", "arguments invalides"},
-		{"manquant", "echo_test", `{}`, "", "arguments invalides"},
+		{"inconnu", "unregistered", `{}`, "", "unknown tool"},
+		{"inactif au démarrage", "echo_test", `{"word":"abricot"}`, "initial", "not offered"},
+		{"désactivé", "echo_test", `{"word":"abricot"}`, "désactivé", "not offered"},
+		{"modèle sans outils", "echo_test", `{"word":"abricot"}`, "incompatible", "not offered"},
+		{"doublon", "echo_test", `{"word":"abricot","word":"poire"}`, "", "invalid arguments"},
+		{"paramètre supplémentaire", "echo_test", `{"word":"abricot","extra":0}`, "", "invalid arguments"},
+		{"JSON mal formé", "echo_test", `{"word":`, "", "invalid arguments"},
+		{"incomplet", "echo_test", `{"word":"abricot"}`, "incomplet", "incomplete request"},
+		{"outil hors périmètre du lot", "echo_test", `{"word":"abricot"}`, "multiple", "tool not allowed in a batch"},
+		{"mauvais type", "echo_test", `{"word":0}`, "", "invalid arguments"},
+		{"manquant", "echo_test", `{}`, "", "invalid arguments"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			calls := 0
@@ -261,11 +261,11 @@ func TestToolsInitiallyDisabledCanBeEnabled(t *testing.T) {
 			a := readAgent(t, "ollama", tr)
 			m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "test", Tools: selectTestTools(t, &option, fake)}, false)
 			submitModelTest(m, "/tools")
-			if !strings.Contains(m.inspection, "echo_test : désactivé") {
+			if !strings.Contains(m.inspection, "echo_test: disabled") {
 				t.Fatal(m.inspection)
 			}
 			submitModelTest(m, "/context")
-			if strings.Contains(m.inspection, "echo_test : Répète") || len(tr.requests) != 0 {
+			if strings.Contains(m.inspection, "echo_test: Répète") || len(tr.requests) != 0 {
 				t.Fatal(m.inspection)
 			}
 			finishModelTurn(t, m, "Avant activation")
@@ -277,11 +277,11 @@ func TestToolsInitiallyDisabledCanBeEnabled(t *testing.T) {
 				t.Fatalf("catalogue initial inattendu : %+v", tr.requests)
 			}
 			submitModelTest(m, "/tools enable echo_test")
-			if !strings.Contains(m.inspection, "echo_test : activé") {
+			if !strings.Contains(m.inspection, "echo_test: enabled") {
 				t.Fatal(m.inspection)
 			}
 			submitModelTest(m, "/context")
-			if strings.Count(m.inspection, "echo_test : Répète") != 1 || len(tr.requests) != 1 {
+			if strings.Count(m.inspection, "echo_test: Répète") != 1 || len(tr.requests) != 1 {
 				t.Fatal(m.inspection)
 			}
 			finishModelTurn(t, m, "Après activation")
@@ -303,8 +303,8 @@ func TestToolsTextDebug(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := text.String()
-	if !strings.Contains(got, "read : indisponible (mode -debug)") || !strings.Contains(got, "read : désactivé") ||
-		strings.Contains(got, "Outil proposé") || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
+	if !strings.Contains(got, "read: unavailable (debug mode)") || !strings.Contains(got, "read: disabled") ||
+		strings.Contains(got, "Tool available") || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
 		t.Fatalf("commande non locale en mode debug : %q, %+v", got, tr.requests)
 	}
 }

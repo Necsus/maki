@@ -141,7 +141,7 @@ func showOpenCodeOffers(t *testing.T, m *tui, offer string) {
 	t.Helper()
 	submitModelTest(m, "/provider")
 	focusProvider(t, m, offer)
-	if view := m.selectionView(); !strings.Contains(view, "OpenCode (à l’usage)") || !strings.Contains(view, "OpenCode Go") ||
+	if view := m.selectionView(); !strings.Contains(view, "OpenCode (pay as you go)") || !strings.Contains(view, "OpenCode Go") ||
 		strings.Contains(view, "✓") || strings.Contains(view, "Sign out") {
 		t.Fatal(view)
 	}
@@ -226,11 +226,11 @@ func TestOpenCodeRestoreFailures(t *testing.T) {
 		{"sans clé", "", "", "OPENCODE_API_KEY", 0, selectProvider},
 		{"accès Go refusé", "403", "", "HTTP 403", 1, selectProvider},
 		{"accès perdu après la liste", available, "403", "HTTP 403", 2, selectProvider},
-		{"catalogue vide", `{"data":[]}`, "", "catalogue inexploitable", 1, selectProvider},
-		{"modèle absent", removed, "", "n’est plus disponible", 1, selectModel},
-		{"modèle retiré après la liste", available, removed, "modèle indisponible", 2, selectModel},
-		{"délai catalogue dépassé", "timeout", "", "délai dépassé", 1, selectProvider},
-		{"délai vérification dépassé", available, "timeout", "délai dépassé", 2, selectProvider},
+		{"catalogue vide", `{"data":[]}`, "", "no verifiable", 1, selectProvider},
+		{"modèle absent", removed, "", "no longer available", 1, selectModel},
+		{"modèle retiré après la liste", available, removed, "model unavailable", 2, selectModel},
+		{"délai catalogue dépassé", "timeout", "", "timed out", 1, selectProvider},
+		{"délai vérification dépassé", available, "timeout", "timed out", 2, selectProvider},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := temporaryChoicePath(t)

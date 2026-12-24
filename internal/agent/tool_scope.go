@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-var errOutsideToolScope = errors.New("accès refusé : chemin hors du dossier de lancement sans accord")
+var errOutsideToolScope = errors.New("access denied: path outside the launch directory without approval")
 
 func validToolPath(value string) bool {
 	if local, absolute := strings.CutPrefix(value, "/"); absolute {

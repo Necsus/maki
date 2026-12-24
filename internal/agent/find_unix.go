@@ -13,8 +13,8 @@ import (
 )
 
 var (
-	errFindChanged     = errors.New("recherche refusée : le périmètre a changé, aucun résultat transmis")
-	errFindInterrupted = errors.New("recherche interrompue : aucun résultat transmis")
+	errFindChanged     = errors.New("search denied: scope changed, no results sent")
+	errFindInterrupted = errors.New("search interrupted: no results sent")
 )
 
 func findFiles(ctx context.Context, root readRoot, start, pattern string) (string, error) {

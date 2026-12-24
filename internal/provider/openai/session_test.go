@@ -157,7 +157,7 @@ func TestCallback(t *testing.T) {
 	p.consent = func(_ context.Context, a attempt) grant {
 		return a.callback("", url.Values{"state": {a.state}, "error": {"access_denied"}})
 	}
-	if err := p.Connect(t.Context()); err == nil || !strings.Contains(err.Error(), "refusée") {
+	if err := p.Connect(t.Context()); err == nil || !strings.Contains(err.Error(), "denied") {
 		t.Fatalf("refus non signalé : %v", err)
 	}
 }
@@ -225,14 +225,14 @@ func TestSessionLifecycle(t *testing.T) {
 func TestVaultLockAndIntegrity(t *testing.T) {
 	p := testProvider(t)
 	if err := p.withProfile(func(v *vault, _ *profile) error {
-		if _, err := p.token(t.Context(), false); err == nil || !strings.Contains(err.Error(), "verrou") {
+		if _, err := p.token(t.Context(), false); err == nil || !strings.Contains(err.Error(), "lock") {
 			t.Fatalf("accès concurrent non bloqué : %v", err)
 		}
 		return os.WriteFile(v.path, []byte("données altérées"), 0600)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Connect(t.Context()); err == nil || !strings.Contains(err.Error(), "illisibles") {
+	if err := p.Connect(t.Context()); err == nil || !strings.Contains(err.Error(), "unreadable") {
 		t.Fatalf("altération du fichier non détectée : %v", err)
 	}
 }

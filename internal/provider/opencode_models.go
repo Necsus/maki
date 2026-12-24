@@ -94,13 +94,13 @@ func (p openCode) models(ctx context.Context) (map[string]agent.ModelCapabilitie
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, fmt.Errorf("%s : impossible de lire le catalogue dans la limite de 1 Mio", p.label())
+		return nil, fmt.Errorf("%s: could not read the catalog within the 1 MiB limit", p.label())
 	}
 	var catalog struct {
 		Data []json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(data, &catalog); err != nil || catalog.Data == nil {
-		return nil, fmt.Errorf("%s : catalogue invalide", p.label())
+		return nil, fmt.Errorf("%s: invalid catalog", p.label())
 	}
 	date := time.Now().UTC().Format(time.DateOnly)
 	models := make(map[string]agent.ModelCapabilities)
@@ -123,9 +123,9 @@ func (p openCode) models(ctx context.Context) (map[string]agent.ModelCapabilitie
 	}
 	if len(models) == 0 {
 		if p.goPlan {
-			return nil, fmt.Errorf("OpenCode Go : catalogue inexploitable, aucun modèle de conversation texte vérifiable")
+			return nil, fmt.Errorf("OpenCode Go: no verifiable text chat model in the catalog")
 		}
-		return nil, fmt.Errorf("OpenCode : catalogue inexploitable, aucun modèle de conversation texte payant vérifiable")
+		return nil, fmt.Errorf("OpenCode: no verifiable paid text chat model in the catalog")
 	}
 	return models, nil
 }
@@ -140,7 +140,7 @@ func (p openCode) ListModels(ctx context.Context) ([]string, error) {
 
 func (p openCode) CheckModel(ctx context.Context, model string) (agent.ModelCapabilities, error) {
 	if strings.Contains(model, p.key) {
-		return agent.ModelCapabilities{}, fmt.Errorf("%s : ne passez pas la clé de la Console dans -model", p.label())
+		return agent.ModelCapabilities{}, fmt.Errorf("%s: do not pass the Console key in -model", p.label())
 	}
 	models, err := p.models(ctx)
 	if err != nil {
@@ -153,5 +153,5 @@ func (p openCode) CheckModel(ctx context.Context, model string) (agent.ModelCapa
 	if p.goPlan {
 		name = "opencode-go"
 	}
-	return agent.ModelCapabilities{}, fmt.Errorf("%s : %w : %q ; utilisez -provider %s -model '?'", p.label(), agent.ErrModelUnavailable, model, name)
+	return agent.ModelCapabilities{}, fmt.Errorf("%s: %w: %q; use -provider %s -model '?'", p.label(), agent.ErrModelUnavailable, model, name)
 }

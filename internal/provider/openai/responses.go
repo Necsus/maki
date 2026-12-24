@@ -22,7 +22,7 @@ func (p *Provider) request(ctx context.Context, method, path string, body []byte
 	}
 	req, err := http.NewRequestWithContext(ctx, method, apiURL+path, bytes.NewReader(body))
 	if err != nil {
-		return nil, errors.New("requête ChatGPT invalide")
+		return nil, errors.New("invalid ChatGPT request")
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	if body != nil {
@@ -52,7 +52,7 @@ func (p *Provider) request(ctx context.Context, method, path string, body []byte
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errors.New("service ChatGPT inaccessible ou délai dépassé")
+		return nil, errors.New("ChatGPT service unreachable or request timed out")
 	}
 	if p.trace != nil {
 		p.trace("<<< HTTP %d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
@@ -83,7 +83,7 @@ func (p *Provider) ListModels(ctx context.Context) ([]string, error) {
 		} `json:"models"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&catalog); err != nil || catalog.Models == nil {
-		return nil, errors.New("catalogue de modèles ChatGPT invalide")
+		return nil, errors.New("invalid ChatGPT model catalog")
 	}
 	var available []string
 	for _, m := range catalog.Models {
@@ -104,26 +104,26 @@ func (p *Provider) CheckModel(ctx context.Context, model string) (agent.ModelCap
 		return caps, nil
 	}
 	if len(available) == 0 {
-		return agent.ModelCapabilities{}, errors.New("aucun modèle accessible pour ce profil ChatGPT")
+		return agent.ModelCapabilities{}, errors.New("no models available for this ChatGPT profile")
 	}
 	quoted := make([]string, len(available))
 	for i, id := range available {
 		quoted[i] = fmt.Sprintf("%q", id)
 	}
-	return agent.ModelCapabilities{}, fmt.Errorf("modèle %q indisponible pour ce profil ChatGPT ; modèles accessibles : %s", model, strings.Join(quoted, ", "))
+	return agent.ModelCapabilities{}, fmt.Errorf("model %q unavailable for this ChatGPT profile; available models: %s", model, strings.Join(quoted, ", "))
 }
 
 func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
 	noRedirect := prompt.HasToolData() || len(prompt.Tools) != 0
 	if p.trace != nil && noRedirect {
-		return agent.Usage{}, errors.New("ChatGPT : outils indisponibles en mode debug")
+		return agent.Usage{}, errors.New("ChatGPT: tools unavailable in debug mode")
 	}
 	request := responses.NewRequest(model, prompt)
 	store := false
 	request.Store = &store
 	body, err := json.Marshal(request)
 	if err != nil {
-		return agent.Usage{}, errors.New("encodage de la requête ChatGPT impossible")
+		return agent.Usage{}, errors.New("could not encode ChatGPT request")
 	}
 	resp, err := p.request(ctx, http.MethodPost, "/responses", body, noRedirect)
 	if err != nil {
@@ -137,13 +137,13 @@ func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, 
 		if errors.As(requests.Cause, &failure) {
 			requests.Cause = apiFailure(0, failure.Code)
 		}
-		return usage, fmt.Errorf("ChatGPT : %w", err)
+		return usage, fmt.Errorf("ChatGPT: %w", err)
 	}
 	if errors.As(err, &failure) {
 		return usage, apiFailure(0, failure.Code)
 	}
 	if err != nil {
-		return usage, fmt.Errorf("ChatGPT : %w", err)
+		return usage, fmt.Errorf("ChatGPT: %w", err)
 	}
 	return usage, nil
 }
@@ -151,18 +151,18 @@ func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, 
 func apiFailure(status int, code string) error {
 	switch {
 	case code == "context_length_exceeded":
-		return fmt.Errorf("ChatGPT : %w", agent.ErrContextWindowExceeded)
+		return fmt.Errorf("ChatGPT: %w", agent.ErrContextWindowExceeded)
 	case code == "subscription_sharing_usage_limit_exceeded" || status == http.StatusTooManyRequests:
-		return errors.New("limite d’utilisation ChatGPT atteinte : https://chatgpt.com/settings/usage")
+		return errors.New("ChatGPT usage limit reached: https://chatgpt.com/settings/usage")
 	case code == "subscription_sharing_usage_unavailable" || status == http.StatusServiceUnavailable:
-		return errors.New("forfait ChatGPT temporairement indisponible")
+		return errors.New("ChatGPT subscription temporarily unavailable")
 	case status == http.StatusUnauthorized:
-		return errors.New("session ChatGPT expirée ou refusée : vérifier le profil ou utiliser -logout puis se reconnecter")
+		return errors.New("ChatGPT session expired or rejected: check your profile or use -logout and sign in again")
 	case code == "subscription_sharing_user_not_eligible" || status == http.StatusForbidden:
-		return errors.New("forfait ChatGPT indisponible ou non autorisé pour ce compte")
+		return errors.New("ChatGPT subscription unavailable or not authorized for this account")
 	case status != 0:
-		return fmt.Errorf("ChatGPT : HTTP %d", status)
+		return fmt.Errorf("ChatGPT: HTTP %d", status)
 	default:
-		return errors.New("échec de la génération ChatGPT")
+		return errors.New("ChatGPT generation failed")
 	}
 }

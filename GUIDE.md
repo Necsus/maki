@@ -106,7 +106,7 @@ go run ./cmd/maki -provider opencode -model '?'
 go run ./cmd/maki -provider opencode -model IDENTIFIANT
 ```
 
-En plein écran, la première commande ouvre le même catalogue que la ligne **OpenCode (à l’usage)** dans `/provider`. `-model '?'` liste sans génération les identifiants de conversation texte dont le [catalogue](https://opencode.ai/docs/console/api/models/#inference-model-lists) établit le caractère payant. Les modèles gratuits réservés au client OpenCode et les entrées ambiguës sont exclus. Avec `-model IDENTIFIANT`, utilise l’identifiant exact. Maki ne remplace pas un modèle indisponible et n’essaie pas la route Go.
+En plein écran, la première commande ouvre le même catalogue que la ligne **OpenCode (pay as you go)** dans `/provider`. `-model '?'` liste sans génération les identifiants de conversation texte dont le [catalogue](https://opencode.ai/docs/console/api/models/#inference-model-lists) établit le caractère payant. Les modèles gratuits réservés au client OpenCode et les entrées ambiguës sont exclus. Avec `-model IDENTIFIANT`, utilise l’identifiant exact. Maki ne remplace pas un modèle indisponible et n’essaie pas la route Go.
 
 Chaque génération, y compris un compactage autorisé, peut débiter les crédits de l’espace. Maki envoie au [point d’accès Responses](https://opencode.ai/docs/console/harnesses/#base-urls) le modèle, la question et, en mode interactif, l’instruction de Maki et le contexte actif. Inspecte `/context` et tape `/clear` si tu ne veux pas transmettre les échanges précédents. Si le modèle annonce `capabilities.tools.supported: true`, Maki propose les outils activés en plein écran hors `-debug`. La clé n’est envoyée qu’en `Authorization: Bearer` à `https://opencode.ai`, sans suivre les redirections. Un identifiant aléatoire de conversation sert au routage et au cache : il change après `/clear`, au relancement et pour chaque ligne d’une entrée redirigée. Il reste en mémoire uniquement.
 
@@ -175,7 +175,7 @@ Dans le menu `/provider` :
 - Une coche indique un accès vérifié. Maki sonde brièvement Ollama et oMLX à l’ouverture du menu. Sur une ligne locale, `F1` ouvre la documentation officielle. Sur OpenAI ou GitHub Copilot sans coche, `Enter Check access` indique que Maki n’a pas encore vérifié l’accès.
 - Sur OpenAI, `Entrée` utilise directement le profil choisi avec `-account` ou `default`. Une autorisation dans le navigateur peut être nécessaire.
 - Sur GitHub Copilot, `Entrée` vérifie l’accès et charge le catalogue. Si aucune session n’est mémorisée, Maki peut afficher le [code d’appareil](#github-copilot-expérimental). Ouvrir le menu ou déplacer le curseur ne contacte pas Copilot.
-- Sur **OpenCode (à l’usage)** ou **OpenCode Go**, `Entrée` charge uniquement le catalogue de l’offre choisie. Ouvrir le menu ou déplacer le curseur ne contacte pas OpenCode. Maki ne lance pas de connexion par navigateur et n’affiche pas de coche pour ces lignes. Le libellé près du modèle indique la route, pas la provenance du paiement.
+- Sur **OpenCode (pay as you go)** ou **OpenCode Go**, `Entrée` charge uniquement le catalogue de l’offre choisie. Ouvrir le menu ou déplacer le curseur ne contacte pas OpenCode. Maki ne lance pas de connexion par navigateur et n’affiche pas de coche pour ces lignes. Le libellé près du modèle indique la route, pas la provenance du paiement.
 - Sur OpenAI ou GitHub Copilot, `Ctrl+D` demande confirmation avant la déconnexion locale. Le contexte et le choix mémorisé restent en place. Si tu déconnectes le fournisseur actif, valide un modèle avec `/provider` pour te reconnecter, ou choisis un autre fournisseur avant tout envoi.
 
 ## Raccourcis
@@ -199,18 +199,18 @@ Dans iTerm2, tu peux aussi associer `Maj+Espace` à `Send Hex Code` avec la vale
 
 Quand tu saisis une question au clavier, Maki envoie son instruction fixe dans `instructions`. Dans `input`, il envoie le résumé s’il y en a un, les échanges réussis qui ne sont pas résumés, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
 
-`/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, fais défiler le détail de `/context` et reviens avec `Échap`. En plein écran, `/clear` retire aussi les échanges affichés et revient à l’accueil sans changer de fournisseur ni de modèle. En mode texte, il affiche `Contexte réinitialisé.` sans effacer ce qui a déjà été imprimé. Cette commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
+`/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, fais défiler le détail de `/context` et reviens avec `Échap`. En plein écran, `/clear` retire aussi les échanges affichés et revient à l’accueil sans changer de fournisseur ni de modèle. En mode texte, il affiche `Context cleared.` sans effacer ce qui a déjà été imprimé. Cette commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
 
 ### Résumer les échanges à la demande
 
-1. Ouvre `/context` pour voir ce qui sera envoyé. Saisis `/compact`, vérifie le destinataire, puis confirme avec `Ctrl+Y` en plein écran ou `oui` en mode texte. Annule avec `Échap` en plein écran ou `Entrée` sans texte en mode texte.
+1. Ouvre `/context` pour voir ce qui sera envoyé. Saisis `/compact`, vérifie le destinataire, puis confirme avec `Ctrl+Y` en plein écran ou `yes` en mode texte. Annule avec `Échap` en plein écran ou `Entrée` sans texte en mode texte.
 2. Après un succès, rouvre `/context`. Le résumé apparaît comme un message de l’assistant, sans l’autorité d’une instruction. L’occupation est indisponible jusqu’à un tour mesuré avec le nouveau contexte. Les anciens échanges restent à l’écran, mais ne sont plus renvoyés. `/clear` retire aussi le résumé.
 
 La confirmation transmet l’historique actif entier au destinataire affiché, y compris les résultats d’outils et tout résumé dérivé. Le résumé peut omettre ou déformer des informations, et le gain de place n’est pas garanti. Sans nouvel échange, Maki n’envoie rien. En cas d’échec, d’appel d’outil ou d’interruption (`Échap` en plein écran, `Ctrl+C` en mode texte pendant l’inférence), Maki garde le contexte et les mesures précédents sans relancer.
 
 ### Activer le compactage automatique
 
-Au démarrage, le compactage automatique est désactivé. Tape `/autocompact`, vérifie le fournisseur et le modèle affichés, puis confirme avec `Ctrl+Y` en plein écran ou `oui` en mode texte. Cet accord autorise au plus un renvoi de l’historique actif entier par tour, y compris les résultats d’outils présents dans le contexte. Il n’est pas mémorisé et prend fin quand tu retapes `/autocompact`, que tu fermes Maki ou que tu sélectionnes un autre destinataire. Une nouvelle connexion au même fournisseur et modèle demande aussi un nouvel accord. `/clear` laisse l’accord en place et `/compact` demande toujours sa propre confirmation.
+Au démarrage, le compactage automatique est désactivé. Tape `/autocompact`, vérifie le fournisseur et le modèle affichés, puis confirme avec `Ctrl+Y` en plein écran ou `yes` en mode texte. Cet accord autorise au plus un renvoi de l’historique actif entier par tour, y compris les résultats d’outils présents dans le contexte. Il n’est pas mémorisé et prend fin quand tu retapes `/autocompact`, que tu fermes Maki ou que tu sélectionnes un autre destinataire. Une nouvelle connexion au même fournisseur et modèle demande aussi un nouvel accord. `/clear` laisse l’accord en place et `/compact` demande toujours sa propre confirmation.
 
 Après une réponse finale réussie, Maki tente le compactage si l’occupation estimée atteint **75 %** de la fenêtre avant arrondi, cache inclus, et qu’il reste au moins **1 024 tokens estimés** pour la consigne et le résumé. En dessous du seuil, il ne fait rien. Si l’occupation ou la fenêtre est inconnue, ou si la marge manque, il indique la raison et n’envoie rien. La marge n’est pas une limite de génération et ne garantit pas que la requête tiendra.
 
@@ -248,8 +248,8 @@ Appuie sur `Échap` pour interrompre la chaîne. En cas d’interruption, de ref
 
 Le modèle choisit s’il appelle l’outil. Pour garder l’inférence sur ta machine avec Ollama, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
 
-1. Lance Maki dans un dossier d’essai ne contenant que des données fictives, dont `docs/fictif.txt` avec trois lignes distinctes. Demande « Utilise read pour lire docs/fictif.txt en indiquant seulement le chemin ». Si le modèle n’envoie que `path`, le fil affiche `✓ read  docs/fictif.txt · départ 1 · limite 200 lignes` avant la réponse.
-2. Demande ensuite « Lis uniquement la deuxième ligne de docs/fictif.txt avec read ». Si le modèle demande cette plage, le fil affiche `✓ read  docs/fictif.txt · départ 2 · limite 1 ligne`. La plage indique la demande effective, pas le nombre de lignes lues. La trace ne recopie pas l’extrait ; la réponse du modèle peut le citer.
+1. Lance Maki dans un dossier d’essai ne contenant que des données fictives, dont `docs/fictif.txt` avec trois lignes distinctes. Demande « Utilise read pour lire docs/fictif.txt en indiquant seulement le chemin ». Si le modèle n’envoie que `path`, le fil affiche `✓ read  docs/fictif.txt · start 1 · limit 200 lines` avant la réponse.
+2. Demande ensuite « Lis uniquement la deuxième ligne de docs/fictif.txt avec read ». Si le modèle demande cette plage, le fil affiche `✓ read  docs/fictif.txt · start 2 · limit 1 line`. La plage indique la demande effective, pas le nombre de lignes lues. La trace ne recopie pas l’extrait ; la réponse du modèle peut le citer.
 3. Après la réponse finale, ouvre `/context` pour voir l’appel original, le résultat et les mesures de chaque inférence. Au changement de fournisseur, le contexte suit le prochain envoi, extraits et résumés compris.
 
 Le symbole et le nom de l’outil indiquent le statut local : `✓ read` en vert après un succès, `× read` en rouge si la lecture échoue, `– read` en gris si la demande n’est pas exécutée. Avec `NO_COLOR`, les symboles restent visibles sans couleur. Le motif d’un problème figure sous la trace. Une demande non exécutée montre les arguments reçus sans ajouter de valeurs par défaut. Un succès local reste affiché même si la relance échoue ou est interrompue.
@@ -288,7 +288,11 @@ Depuis le dossier de lancement, `ls` et `find` listent aussi les entrées caché
 
 Pour une cible extérieure, indique son chemin absolu sans lien symbolique. L’accord couvre la cible désignée, pas ses voisines. Un `grep` extérieur applique les exclusions à partir du dossier approuvé, y compris les `.gitignore` de son sous-arbre. Pour une lecture extérieure, l’accord porte sur ce fichier et peut autoriser sa lecture même s’il serait exclu. `find` et `grep` rendent les chemins extérieurs en absolu.
 
-Le dialogue montre l’outil, les arguments, le motif de l’exception, les données transmissibles et le destinataire. `Ctrl+Y` autorise cet appel, `Ctrl+G` autorise le même appel pour la session et `Échap` refuse et arrête le tour. `Entrée` ne valide rien. Dans un lot, un refus arrête les appels suivants et aucun résultat de ce lot n’est envoyé. Les appels antérieurs ne sont pas annulés.
+Un panneau remplace la zone de saisie sous la conversation. Il montre l’outil, les arguments, le motif de l’exception, les données transmissibles et le destinataire. Pour `edit`, les lignes `-` et `+` montrent le remplacement demandé, avant toute vérification du contenu sur disque.
+
+Aucune action n’est présélectionnée. Choisis avec `↑` ou `↓`, puis confirme avec `Entrée`. Les raccourcis directs restent disponibles : `Ctrl+Y` autorise cet appel, `Ctrl+G` autorise le même appel pour la session si cette option est proposée, et `Échap` refuse et arrête le tour. Si les détails ne tiennent pas à l’écran, agrandis la fenêtre pour pouvoir autoriser l’appel. Un redimensionnement efface la sélection.
+
+Dans un lot, un refus arrête les appels suivants et aucun résultat de ce lot n’est envoyé. Les appels antérieurs ne sont pas annulés.
 
 La même règle s’applique à tous les fournisseurs. Un accord de session vaut pour la même exception, le même outil, les mêmes arguments, le même dossier de lancement et la connexion active. Maki signale sa réutilisation et vérifie toujours les cibles et les plafonds. Les accords ne survivent ni au changement de destinataire (fournisseur, modèle ou compte), ni à une reconnexion, ni à la fermeture de Maki.
 
@@ -312,7 +316,7 @@ Dans le périmètre automatique, `grep` lit plusieurs fichiers et peut transmett
 
 ### Lire les compteurs
 
-Exemple en bas à droite de l’écran : `↑ 12.0k  ↓ 2.0k  ◈ 10.0k  Cache 83.3%  Contexte ≈14.0k 42.7%`.
+Exemple en bas à droite de l’écran : `↑ 12.0k  ↓ 2.0k  ◈ 10.0k  Cache 83.3%  Context ≈14.0k 42.7%`.
 
 Avec Copilot, le total d’entrée de Chat Completions inclut déjà le cache. Pour Messages, Maki additionne les tokens d’entrée hors cache, ceux écrits dans le cache et ceux relus. Seuls ces derniers comptent comme réutilisés.
 
@@ -355,7 +359,7 @@ go test ./internal/ui -run '^TestReadLoopSuccess$' -v
 
 ## Mode texte et scripts
 
-Si l’entrée ou la sortie est redirigée, si le terminal est incompatible avec le plein écran ou si les traces `-debug` partagent le terminal, Maki passe en mode texte. **`-model` est alors obligatoire**, même avec un choix mémorisé. Maki affiche `Me :`, lit une question par ligne et affiche `Agent :` puis la réponse.
+Si l’entrée ou la sortie est redirigée, si le terminal est incompatible avec le plein écran ou si les traces `-debug` partagent le terminal, Maki passe en mode texte. **`-model` est alors obligatoire**, même avec un choix mémorisé. Maki affiche `Me:`, lit une question par ligne et affiche `Agent:` puis la réponse.
 
 Exemple avec PowerShell :
 

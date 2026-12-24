@@ -19,13 +19,13 @@ func runCommand(command string, out io.Writer) error {
 	}
 	client := update.New()
 	if command != "--check" && !version.Stable(client.Current) {
-		return errors.New("un binaire de développement ne peut pas être remplacé")
+		return errors.New("a development build cannot be replaced")
 	}
 	if command == "--rollback" {
 		if err := client.Rollback(); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintln(out, "Version précédente restaurée. Vérifiez avec maki --version.")
+		_, err := fmt.Fprintln(out, "Previous version restored. Run maki --version to verify.")
 		return err
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -35,11 +35,11 @@ func runCommand(command string, out io.Writer) error {
 		return err
 	}
 	if !version.Stable(client.Current) {
-		_, err = fmt.Fprintln(out, "Version de développement. Dernière version stable :", release.Tag)
+		_, err = fmt.Fprintln(out, "Development build. Latest stable version:", release.Tag)
 		return err
 	}
 	if !version.Newer(release.Tag, client.Current) {
-		_, err = fmt.Fprintln(out, "Maki est à jour :", client.Current)
+		_, err = fmt.Fprintln(out, "Maki is up to date:", client.Current)
 		return err
 	}
 	fmt.Fprintf(out, "Maki %s → %s\n%s\n", client.Current, release.Tag, release.URL())
@@ -49,6 +49,6 @@ func runCommand(command string, out io.Writer) error {
 	if err := client.Install(ctx, release.Tag, func(step string) { fmt.Fprintln(out, step) }); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(out, "Maki installé :", release.Tag)
+	_, err = fmt.Fprintln(out, "Installed Maki version:", release.Tag)
 	return err
 }

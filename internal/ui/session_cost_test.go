@@ -73,7 +73,7 @@ func TestSessionCostLabels(t *testing.T) {
 		t.Fatal(s.detail())
 	}
 	s.add(costRoute{"opencode-go", "modele-inconnu"}, agent.Inference{})
-	if s.session.label(true) != "—" || !strings.Contains(s.detail(), "Tarif inconnu") {
+	if s.session.label(true) != "—" || !strings.Contains(s.detail(), "unknown pricing") {
 		t.Fatal(s.detail())
 	}
 	tariff := pricing.Decode([]byte(testTariff), "fictif", "2026-01-02", "api/fictif", true)
@@ -91,7 +91,7 @@ func TestSessionCostLabels(t *testing.T) {
 	if s.session.label(true) != "≈$0.01" || s.session.label(false) != "$0.0012*" {
 		t.Fatal(s.detail())
 	}
-	for _, want := range []string{"Équivalent API", "abonnement", "api/fictif", "Sous-total partiel", "fictif (consulté le 2026-01-02, UTC)"} {
+	for _, want := range []string{"API equivalent", "subscription", "api/fictif", "Partial subtotal", "fictif (accessed 2026-01-02, UTC)"} {
 		if !strings.Contains(s.detail(), want) {
 			t.Fatalf("%q absent de %q", want, s.detail())
 		}
@@ -266,7 +266,7 @@ func checkCostInspection(t *testing.T, m *tui) {
 	key(m, tea.KeyEnter)
 	detail := m.inspection
 	t.Logf("%s", detail)
-	for _, want := range []string{"Session : $0.0049* · 3 inférence(s)", "Dernier tour : $0.0029* · 2", "$0.0019", "Écriture cache : 100 tokens", "compteur(s) absent(s)", "https://opencode.ai/inference/v1/models"} {
+	for _, want := range []string{"Session: $0.0049* · Inferences: 3", "Last turn: $0.0029* · Inferences: 2", "$0.0019", "Cache write: 100 tokens", "Missing counts:", "https://opencode.ai/inference/v1/models"} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("%q absent de %q", want, detail)
 		}

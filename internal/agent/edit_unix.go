@@ -15,11 +15,11 @@ import (
 const editSupported = true
 
 var (
-	errEditDenied   = errors.New("écriture refusée : cible indisponible ou non autorisée")
-	errEditChanged  = errors.New("écriture refusée : la cible, son contenu ou ses règles ont changé")
-	errEditMetadata = errors.New("écriture refusée : métadonnées ou volume non pris en charge")
-	errEditWrite    = errors.New("écriture échouée : le fichier n’a pas été publié")
-	errEditCleanup  = errors.New("le fichier temporaire n’a pas pu être retiré")
+	errEditDenied   = errors.New("write denied: target unavailable or not permitted")
+	errEditChanged  = errors.New("write denied: the target, its contents, or its rules changed")
+	errEditMetadata = errors.New("write denied: unsupported metadata or volume")
+	errEditWrite    = errors.New("write failed: file not published")
+	errEditCleanup  = errors.New("could not remove the temporary file")
 )
 
 type editSnapshot struct {

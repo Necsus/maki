@@ -65,6 +65,7 @@ type tui struct {
 	conversation     *agent.Conversation
 	cost             sessionCost
 	inspection       string
+	inspectedContext []contextBlock
 	exchanges        []*exchange
 	history          string // rendu jusqu’à la dernière question incluse
 	turn             *turn
@@ -119,6 +120,9 @@ func (m *tui) resize(width, height int) {
 		return
 	}
 	width = max(1, width)
+	if m.toolConsent != nil {
+		m.toolConsent.cursor = -1
+	}
 	m.activity.resize(m.width, width)
 	m.width, m.height = width, max(1, height)
 	m.editor.SetWidth(m.width)
@@ -181,7 +185,7 @@ func (m *tui) layout(resized bool) {
 func launchDir() string {
 	dir, err := os.Getwd()
 	if err != nil {
-		return "Dossier indisponible"
+		return "Directory unavailable"
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		if rel, err := filepath.Rel(home, dir); err == nil && filepath.IsLocal(rel) {
@@ -336,6 +340,24 @@ func (m *tui) submit() tea.Cmd {
 		m.editor.Reset()
 		m.layout(false)
 		return m.chooseProvider()
+	case "/context":
+		m.editor.Reset()
+		m.layout(false)
+		heading := "Context · Esc to return"
+		if m.agent == nil || m.agent.NeedsModelCheck() {
+			heading += "\n\nThe model and its capabilities will be checked on the next request."
+		}
+		tools := m.session.offeredTools().Definitions(m.agent)
+		m.inspect(heading, contextBlocks(m.conversation, tools)...)
+		return nil
+	case "/clear":
+		m.editor.Reset()
+		m.layout(false)
+		contextCommand(m.conversation, question, nil)
+		m.exchanges = nil
+		m.history, m.inspection = "", ""
+		m.reflow()
+		return nil
 	case "/cost":
 		m.editor.Reset()
 		m.layout(false)
@@ -359,41 +381,30 @@ func (m *tui) submit() tea.Cmd {
 	if words := permissionsCommand(question); words != nil {
 		m.editor.Reset()
 		m.layout(false)
-		m.inspect("Accords d’outils · Échap pour revenir\n\n" + m.managePermissions(words))
+		m.inspect("Tool approvals · Esc to return\n\n" + m.managePermissions(words))
 		return nil
 	}
 	if text := m.session.toolsCommand(m.agent, question, true); text != "" {
 		m.editor.Reset()
 		m.layout(false)
-		m.inspect("Outils · Échap pour revenir\n\n" + text)
+		m.inspect("Tools · Esc to return\n\n" + text)
 		return nil
 	}
-	text := contextCommand(m.conversation, question, m.session.offeredTools().Definitions(m.agent))
-	if text == "" && m.requiresLogin() {
+	if m.requiresLogin() {
 		m.showLoginNotice()
 		return nil
 	}
 	m.editor.Reset()
-	if text == "" {
-		return m.startExchange(question, false)
-	}
-	m.layout(false)
-	if strings.TrimSpace(question) == "/clear" {
-		m.exchanges = nil
-		m.history, m.inspection = "", ""
-		m.reflow()
-		return nil
-	}
-	heading := "Contexte · Échap pour revenir\n\n"
-	if m.agent == nil || m.agent.NeedsModelCheck() {
-		heading += "Le modèle et ses capacités seront vérifiés au prochain envoi.\n\n"
-	}
-	m.inspect(heading + text)
-	return nil
+	return m.startExchange(question, false)
 }
 
-func (m *tui) inspect(text string) {
+func (m *tui) inspect(text string, blocks ...contextBlock) {
+	m.inspectedContext = nil
 	m.inspection = text
+	if len(blocks) > 0 {
+		m.inspectedContext = append([]contextBlock{{body: text}}, blocks...)
+		m.inspection = contextText(m.inspectedContext)
+	}
 	m.reflow()
 	m.viewport.GotoTop()
 }
@@ -455,11 +466,11 @@ func (m *tui) View() string {
 		return m.updateView()
 	}
 	if m.selection != nil {
-		return m.selectionScreen()
+		return m.screenWithPanel(m.selectionView())
 	}
 	if m.toolConsent != nil {
-		view, _ := m.toolConsentView()
-		return view
+		panel, _ := m.toolConsentView()
+		return m.screenWithPanel(panel)
 	}
 	if m.compactConsent != noCompactConsent {
 		view, _ := m.compactConsentView()

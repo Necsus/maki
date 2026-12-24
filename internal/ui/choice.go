@@ -19,7 +19,7 @@ type modelChoice struct {
 func (m *tui) useChoiceFile() {
 	dir, err := os.UserConfigDir()
 	if err != nil || !filepath.IsAbs(dir) {
-		m.saveChoice = func(modelChoice) error { return errors.New("répertoire de configuration indisponible") }
+		m.saveChoice = func(modelChoice) error { return errors.New("configuration directory unavailable") }
 		return
 	}
 	path := filepath.Join(dir, "maki", "state.json")
@@ -56,7 +56,7 @@ func (c modelChoice) save(path string) error {
 		return err
 	}
 	if len(data) > maxChoiceBytes {
-		return errors.New("choix trop volumineux")
+		return errors.New("saved selection too large")
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {

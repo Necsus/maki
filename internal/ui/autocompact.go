@@ -8,10 +8,10 @@ import (
 )
 
 const (
-	autoCompactActivated   = "Compactage automatique activé."
-	autoCompactDeactivated = "Compactage automatique désactivé."
-	autoCompactStarted     = "Compactage automatique : seuil de 75 % atteint."
-	autoCompactSkipped     = "Compactage automatique ignoré : "
+	autoCompactActivated   = "Automatic compaction enabled."
+	autoCompactDeactivated = "Automatic compaction disabled."
+	autoCompactStarted     = "Automatic compaction: 75% threshold reached."
+	autoCompactSkipped     = "Automatic compaction skipped: "
 	autoCompactReserve     = 1024 // 256 pour la consigne, 768 pour le résumé (estimations).
 )
 
@@ -21,11 +21,11 @@ func compactAfterTurn(authorized, active *agent.Agent, c *agent.Conversation) (r
 	case authorized == nil || c == nil:
 		return false, ""
 	case authorized != active:
-		return false, autoCompactSkipped + "destinataire non autorisé."
+		return false, autoCompactSkipped + "recipient not approved."
 	case c.Estimate == nil || c.Estimate.Occupied == nil || *c.Estimate.Occupied < 0:
-		return false, autoCompactSkipped + "occupation indisponible."
+		return false, autoCompactSkipped + "context usage unavailable."
 	case c.Estimate.Window == nil || *c.Estimate.Window <= 0:
-		return false, autoCompactSkipped + "fenêtre inconnue."
+		return false, autoCompactSkipped + "unknown context window."
 	}
 	occupied, window := *c.Estimate.Occupied, *c.Estimate.Window
 	// ceil(3 × fenêtre / 4), sans arrondi d’affichage ni multiplication.
@@ -33,7 +33,7 @@ func compactAfterTurn(authorized, active *agent.Agent, c *agent.Conversation) (r
 		return false, ""
 	}
 	if window-occupied < autoCompactReserve {
-		return false, autoCompactSkipped + "marge inférieure à 1 024 tokens."
+		return false, autoCompactSkipped + "fewer than 1,024 tokens remaining."
 	}
 	return true, ""
 }
@@ -76,7 +76,7 @@ func (out *terminalText) maybeAutoCompact(ctx context.Context, a *agent.Agent) e
 	if !ready {
 		return nil
 	}
-	if err := out.printf("%s Ctrl+C pour interrompre.\n", autoCompactStarted); err != nil {
+	if err := out.printf("%s Press Ctrl+C to interrupt.\n", autoCompactStarted); err != nil {
 		return err
 	}
 	return out.compact(ctx, a)

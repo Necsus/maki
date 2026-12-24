@@ -71,7 +71,7 @@ func TestRememberInteractiveChoices(t *testing.T) {
 			t.Fatalf("reprise de %s / %s : %s", provider, model, m.View())
 		}
 		submitModelTest(m, "/context")
-		if !strings.Contains(m.View(), "Aucun échange en mémoire.") || m.conversation.Usage.Input != nil {
+		if !strings.Contains(m.View(), "No messages in memory.") || m.conversation.Usage.Input != nil {
 			t.Fatal(m.View())
 		}
 		key(m, tea.KeyEsc)
@@ -259,7 +259,7 @@ func TestChoiceFileUnavailable(t *testing.T) {
 	m.useChoiceFile()
 	finishSelection(t, m, m.Init())
 	pickModel(t, m)
-	if !strings.Contains(m.View(), "n’a pas été mémorisé") {
+	if !strings.Contains(m.View(), "Could not save") {
 		t.Fatal(m.View())
 	}
 	entries, err := os.ReadDir(filepath.Dir(path))

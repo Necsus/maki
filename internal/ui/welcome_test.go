@@ -12,9 +12,9 @@ import (
 
 func TestProfileOutsideTUI(t *testing.T) {
 	for _, tc := range []struct{ provider, profile, want string }{
-		{"openai", "default", "Profil ChatGPT : default\n"},
-		{"openai", "travail", "Profil ChatGPT : travail\n"},
-		{"openai", "pro\x1b[2J\nfil", "Profil ChatGPT : pro[2J fil\n"},
+		{"openai", "default", "ChatGPT profile: default\n"},
+		{"openai", "travail", "ChatGPT profile: travail\n"},
+		{"openai", "pro\x1b[2J\nfil", "ChatGPT profile: pro[2J fil\n"},
 		{"ollama", "default", ""},
 		{"omlx", "default", ""},
 	} {

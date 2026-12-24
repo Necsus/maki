@@ -33,27 +33,35 @@ func (a *toolApprovals) remember(scope agent.ToolScope) {
 
 func (m *tui) sessionApprovalRestriction(scope agent.ToolScope) string {
 	if scope.Tool == "" {
-		return "Seul cet appel peut être autorisé."
+		return "Only this call can be approved."
 	}
 	if len(m.toolApprovals.entries) == maxToolApprovals {
-		return "Limite d’accords de session atteinte. Révoque un accord avec /permissions."
+		return "Session approval limit reached. Revoke an approval with /permissions."
 	}
 	return ""
 }
 
-func toolScopeArguments(s agent.ToolScope) string {
+func toolScopeTarget(s agent.ToolScope) string {
 	args := "path=" + strconv.QuoteToASCII(s.Path)
 	if s.Pattern != "" {
 		args += " · pattern=" + strconv.QuoteToASCII(s.Pattern)
 	}
+	if s.Operation != "" {
+		args += " · operation " + writeOperation(s.Operation, s.NewText)
+	}
+	if s.Start != 0 {
+		args += fmt.Sprintf(" · start_line=%d · line_count=%d", s.Start, s.Count)
+	}
+	return args
+}
+
+func toolScopeArguments(s agent.ToolScope) string {
+	args := toolScopeTarget(s)
 	if s.OldText != "" {
 		args += " · old_text=" + strconv.QuoteToASCII(s.OldText) + " · new_text=" + strconv.QuoteToASCII(s.NewText)
 	}
 	if s.Operation != "" {
-		args += " · opération " + writeOperation(s.Operation, s.NewText) + " · content=" + strconv.QuoteToASCII(s.NewText)
-	}
-	if s.Start != 0 {
-		args += fmt.Sprintf(" · start_line=%d · line_count=%d", s.Start, s.Count)
+		args += " · content=" + strconv.QuoteToASCII(s.NewText)
 	}
 	return args
 }
@@ -67,14 +75,14 @@ func permissionsCommand(text string) []string {
 }
 
 func (m *tui) managePermissions(words []string) string {
-	const help = "Utilisation : /permissions · /permissions revoke ID"
+	const help = "Usage: /permissions · /permissions revoke ID"
 	switch {
 	case len(words) == 1:
 		if len(m.toolApprovals.entries) == 0 {
-			return "Aucun accord de session.\n\n" + help
+			return "No session approvals.\n\n" + help
 		}
 		var b strings.Builder
-		fmt.Fprintf(&b, "Destinataire : %s\nDossier de lancement : %s\n", m.session.destination(), m.dir)
+		fmt.Fprintf(&b, "Recipient: %s\nLaunch directory: %s\n", m.session.destination(), m.dir)
 		for _, entry := range m.toolApprovals.entries {
 			fmt.Fprintf(&b, "\n#%d  %s  %s", entry.id, entry.scope.Tool, toolScopeArguments(entry.scope))
 		}
@@ -87,9 +95,9 @@ func (m *tui) managePermissions(words []string) string {
 		entries := m.toolApprovals.entries
 		if i := slices.IndexFunc(entries, func(entry toolApproval) bool { return entry.id == id }); i >= 0 {
 			m.toolApprovals.entries = slices.Delete(entries, i, i+1)
-			return fmt.Sprintf("Accord #%d révoqué. Le contexte est conservé.", id)
+			return fmt.Sprintf("Approval #%d revoked. Context retained.", id)
 		}
-		return fmt.Sprintf("Aucun accord de session #%d.", id)
+		return fmt.Sprintf("No session approval #%d.", id)
 	default:
 		return help
 	}

@@ -92,7 +92,7 @@ func TestToolLoopAccessAndSendOrder(t *testing.T) {
 			}
 			if tc.name == "outil désactivé" {
 				var requests *ToolRequests
-				if !errors.As(err, &requests) || requests.Calls[0].Problem != "outil non proposé pour cette inférence" {
+				if !errors.As(err, &requests) || requests.Calls[0].Problem != "tool not offered for this inference" {
 					t.Fatalf("permission non vérifiée : %v", err)
 				}
 			}

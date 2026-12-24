@@ -23,7 +23,7 @@ func (f *Failure) Error() string {
 	if err := f.Unwrap(); err != nil {
 		return err.Error()
 	}
-	return "échec de la génération"
+	return "generation failed"
 }
 
 func (f *Failure) Unwrap() error {
@@ -108,7 +108,7 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 		}
 		var e event
 		if err := json.Unmarshal(data, &e); err != nil || e.Type == "" {
-			return usage, calls.result(errors.New("événement Responses invalide"))
+			return usage, calls.result(errors.New("invalid Responses event"))
 		}
 		traceEvent(trace, e)
 		calls.record(e)
@@ -135,7 +135,7 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 				return usage, err
 			}
 			if !stream.HasText() {
-				return usage, errors.New("réponse vide")
+				return usage, errors.New("empty response")
 			}
 			return usage, nil
 		}
@@ -168,10 +168,10 @@ func (e event) failure() error {
 	case "response.failed", "error":
 		return &Failure{Code: e.Code, Message: e.Message}
 	case "response.incomplete":
-		return errors.New("réponse incomplète")
+		return errors.New("incomplete response")
 	case "response.completed":
 		if e.Response.Status != "" && e.Response.Status != "completed" {
-			return errors.New("réponse incomplète")
+			return errors.New("incomplete response")
 		}
 	}
 	return nil

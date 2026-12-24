@@ -74,7 +74,7 @@ func (m *tui) requiresLogin() bool {
 func (m *tui) showLoginNotice() {
 	m.inspection = ""
 	label := m.session.providerLabel()
-	notice := m.styles.red.paint(label + " est déconnecté. Lance /provider et choisis " + label + " pour te reconnecter.")
+	notice := m.styles.red.paint(label + " is signed out. Run /provider and select " + label + " to sign in again.")
 	if len(m.exchanges) == 0 || m.current().notice != notice {
 		m.exchanges = append(m.exchanges, &exchange{notice: notice})
 	}

@@ -39,7 +39,7 @@ func TestCopilotScriptNeverStartsLogin(t *testing.T) {
 		return ui.Catalog{}, nil
 	}
 	err = ui.Run(t.Context(), ui.SessionInfo{Provider: "copilot", Model: "exact"}, false, actions)
-	if err == nil || !strings.Contains(err.Error(), "se connecter") {
+	if err == nil || !strings.Contains(err.Error(), "sign in") {
 		t.Fatalf("accès absent : %v", err)
 	}
 }

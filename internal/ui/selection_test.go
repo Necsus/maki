@@ -179,7 +179,7 @@ func TestModelSelectionKeepsConversation(t *testing.T) {
 			finishModelTurn(t, m, "Q1")
 			before := m.conversation
 			submitModelTest(m, "/context")
-			if !strings.Contains(m.inspection, "Contexte estimé : 50") {
+			if !strings.Contains(m.inspection, "Estimated context: 50") {
 				t.Fatal(m.inspection)
 			}
 			key(m, tea.KeyEsc)
@@ -206,7 +206,7 @@ func TestModelSelectionKeepsConversation(t *testing.T) {
 			assertHistoricalUsage(t, m)
 			finishModelTurn(t, m, "Q2")
 			assertModelRequest(t, b.requests[1], b.models[1], letters("Q1", "R1", "Q2"))
-			if !strings.HasSuffix(m.footer(), "Contexte ≈50") {
+			if !strings.HasSuffix(m.footer(), "Context ≈50") {
 				t.Fatal(m.footer())
 			}
 			if cmd := submitModelTest(m, "/model"); cmd != nil || b.lists != 1 {
@@ -417,11 +417,11 @@ func TestProviderChangeIsTransactional(t *testing.T) {
 
 func assertHistoricalUsage(t *testing.T, m *tui) {
 	t.Helper()
-	if strings.Contains(m.inspection, "Contexte estimé : 50") || !strings.HasSuffix(m.footer(), "Contexte —") {
+	if strings.Contains(m.inspection, "Estimated context: 50") || !strings.HasSuffix(m.footer(), "Context —") {
 		t.Fatalf("ancienne estimation encore visible : %q / %q", m.inspection, m.footer())
 	}
 	submitModelTest(m, "/context")
-	for _, want := range []string{"Entrée : 42   Sortie : 8", "Contexte estimé : —", "user :\nQ1", "assistant :\nR1"} {
+	for _, want := range []string{"Input: 42   Output: 8", "Estimated context: —", "user:\nQ1", "assistant:\nR1"} {
 		if !strings.Contains(m.inspection, want) {
 			t.Fatal(m.inspection)
 		}
@@ -430,7 +430,7 @@ func assertHistoricalUsage(t *testing.T, m *tui) {
 
 func assertSuccessfulProviderChange(t *testing.T, m *tui, before *agent.Conversation, next *modelBackend, model string) {
 	t.Helper()
-	if m.conversation != before || !strings.Contains(m.history, "Q1") || !strings.Contains(m.history, "Contexte conservé") ||
+	if m.conversation != before || !strings.Contains(m.history, "Q1") || !strings.Contains(m.history, "Context retained") ||
 		!strings.Contains(m.welcome(), "Profile") || len(next.requests) != 0 || len(next.checked) != 0 {
 		t.Fatalf("successful switch: %+v / %q", m.conversation, m.history)
 	}

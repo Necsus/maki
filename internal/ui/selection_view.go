@@ -13,8 +13,7 @@ func (m *tui) selectionHeight() int {
 	return m.height - 2 - min(6, m.height/3)
 }
 
-func (m *tui) selectionScreen() string {
-	panel := m.selectionView()
+func (m *tui) screenWithPanel(panel string) string {
 	if m.height < 8 {
 		return panel
 	}

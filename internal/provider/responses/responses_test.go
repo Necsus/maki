@@ -36,11 +36,11 @@ func delta(text string) string {
 
 func TestStreamConfirmation(t *testing.T) {
 	for _, tc := range []struct{ stream, text, want string }{
-		{delta("") + delta("  ") + completed, "  ", "vide"},
-		{delta("A") + "data: [DONE]\n\n", "A", "invalide"},
-		{delta("A") + `data: {"type":"response.completed","error":{"code":"failed"}}` + "\n\n", "A", "échec"},
-		{delta("A") + strings.TrimSuffix(completed, "\n"), "A", "interrompu"},
-		{delta("A") + `data: {"type":"response.completed","response":{"status":"incomplete"}}` + "\n\n", "A", "incomplète"},
+		{delta("") + delta("  ") + completed, "  ", "empty"},
+		{delta("A") + "data: [DONE]\n\n", "A", "invalid"},
+		{delta("A") + `data: {"type":"response.completed","error":{"code":"failed"}}` + "\n\n", "A", "failed"},
+		{delta("A") + strings.TrimSuffix(completed, "\n"), "A", "interrupted"},
+		{delta("A") + `data: {"type":"response.completed","response":{"status":"incomplete"}}` + "\n\n", "A", "incomplete"},
 		{": keepalive\n\n" + delta("A") + completed + delta("B"), "A", ""},
 	} {
 		var text strings.Builder
@@ -109,14 +109,14 @@ func TestStreamLimits(t *testing.T) {
 		full := delta(strings.Repeat("a", maxAnswer))
 		var text strings.Builder
 		_, err := ReadStream(t.Context(), strings.NewReader(full+delta("b")+completed), &text, nil)
-		if err == nil || !strings.Contains(err.Error(), "trop volumineuse") || text.Len() != maxAnswer {
+		if err == nil || !strings.Contains(err.Error(), "too large") || text.Len() != maxAnswer {
 			t.Fatalf("taille reçue %d, erreur %v", text.Len(), err)
 		}
 	})
 	t.Run("événement multiligne", func(t *testing.T) {
 		line := "data: " + strings.Repeat(" ", maxEvent/2) + "\n"
 		_, err := ReadStream(t.Context(), strings.NewReader(line+line+delta("a")+completed), io.Discard, nil)
-		if err == nil || !strings.Contains(err.Error(), "trop volumineux") {
+		if err == nil || !strings.Contains(err.Error(), "too large") {
 			t.Fatalf("taille d’événement non contrôlée : %v", err)
 		}
 	})

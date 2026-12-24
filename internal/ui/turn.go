@@ -128,9 +128,9 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 		m.conversation = t.result
 	}
 	if t.ctx.Err() != nil {
-		message := "Génération interrompue."
+		message := "Generation interrupted."
 		if t.compact {
-			message = "Compactage interrompu."
+			message = "Compaction interrupted."
 		}
 		x.notice = m.styles.gray.paint(message)
 		if t.result != nil {
@@ -141,7 +141,7 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 		if !observed {
 			message := terminalSafe(err.Error())
 			if x.answer.Len() > 0 {
-				message = "Réponse partielle : " + message
+				message = "Partial response: " + message
 			}
 			x.notice = m.styles.red.paint(message)
 		}
@@ -153,7 +153,7 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 		}
 	}
 	if mutationProcessed && t.tool.Mutation.Preview != "" && (err != nil || t.ctx.Err() != nil) {
-		x.appendNotice(m.styles.gray.paint("La modification reste sur disque. Aucun réessai ni annulation implicite."))
+		x.appendNotice(m.styles.gray.paint("The change remains on disk. No automatic retry or rollback."))
 	}
 	if notice := transfer.Notice(); notice != "" {
 		x.appendNotice(m.styles.gray.paint(notice))
@@ -199,7 +199,7 @@ func (m *tui) finishToolTrace(t *turn, x *exchange) bool {
 		for _, call := range failed.Skipped {
 			lines = append(lines, m.styles.skippedCall(call.Name, call.Arguments))
 		}
-		x.addTools(append(lines, traceReason("Lot arrêté avant ces appels.")))
+		x.addTools(append(lines, traceReason("Batch stopped before these calls.")))
 	}
 	var requests *agent.ToolRequests
 	if !errors.As(t.err, &requests) {
@@ -207,7 +207,7 @@ func (m *tui) finishToolTrace(t *turn, x *exchange) bool {
 	}
 	reason := ""
 	if t.compact {
-		reason = "Le compactage n’exécute pas d’outil."
+		reason = "Compaction does not run tools."
 	}
 	x.addTools(m.styles.skippedTrace(requests, reason))
 	return true

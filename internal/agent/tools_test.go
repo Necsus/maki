@@ -28,7 +28,7 @@ func TestToolCatalogRejectsAmbiguousDefinitions(t *testing.T) {
 		})
 	}
 	duplicated := append(NativeTools(), NativeTools()...)
-	if selection, err := SelectTools(duplicated, nil); err == nil || !strings.Contains(err.Error(), "plusieurs fois") || selection != nil {
+	if selection, err := SelectTools(duplicated, nil); err == nil || !strings.Contains(err.Error(), "more than once") || selection != nil {
 		t.Fatalf("nom dupliqué accepté : %v", err)
 	}
 }

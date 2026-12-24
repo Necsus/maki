@@ -87,11 +87,11 @@ func assertCopilotReconnect(t *testing.T, m *tui, old *modelBackend) {
 			t.Fatalf("accès encore actif après déconnexion : %s", text)
 		}
 	}
-	if m.editor.Value() != "Q2" || m.catalog != nil || !m.requiresLogin() || !strings.Contains(m.View(), "GitHub Copilot est déconnecté") {
+	if m.editor.Value() != "Q2" || m.catalog != nil || !m.requiresLogin() || !strings.Contains(m.View(), "GitHub Copilot is signed out") {
 		t.Fatal(m.View())
 	}
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, "user :\nQ1") {
+	if !strings.Contains(m.inspection, "user:\nQ1") {
 		t.Fatal("contexte inaccessible après déconnexion")
 	}
 	remote := &modelBackend{models: []string{"first"}}

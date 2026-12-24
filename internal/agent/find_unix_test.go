@@ -131,7 +131,7 @@ func TestFindFailsClosedOnCancellationAndRootChange(t *testing.T) {
 		t.Fatalf("annulation : %q, %v", got, err)
 	}
 	t.Chdir(t.TempDir())
-	if got, err := findFiles(t.Context(), root, ".", "["); got != "" || err == nil || !strings.Contains(err.Error(), "motif") {
+	if got, err := findFiles(t.Context(), root, ".", "["); got != "" || err == nil || !strings.Contains(err.Error(), "pattern") {
 		t.Fatalf("racine examinée avant le motif : %q, %v", got, err)
 	}
 	if got, err := findFiles(t.Context(), root, ".", "*.txt"); got != "" || !errors.Is(err, errFindChanged) {
