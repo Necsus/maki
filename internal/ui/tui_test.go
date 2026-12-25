@@ -337,6 +337,17 @@ func TestTUILaunchDir(t *testing.T) {
 	}
 }
 
+func TestTUIAltEnterInsertsNewline(t *testing.T) {
+	m := newTUI(t.Context(), nil, SessionInfo{Provider: "local", Model: "test"}, false)
+	m.resize(40, 12)
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("un")})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("deux")})
+	if m.editor.Value() != "un\ndeux" || m.turn != nil {
+		t.Fatalf("Option+Entrée n’insère pas de ligne : %q / %+v", m.editor.Value(), m.turn)
+	}
+}
+
 func TestTUIEditorHeight(t *testing.T) {
 	m := newTUI(t.Context(), nil, SessionInfo{Provider: "local", Model: "test"}, false)
 	m.resize(20, 10)

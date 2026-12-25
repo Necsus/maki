@@ -198,7 +198,7 @@ En plein écran, saisis ta question entre les deux traits. Le fournisseur et le 
 | --- | --- |
 | `←` et `→` | Déplacer le curseur dans la ligne. |
 | `↑` et `↓` | Changer de ligne dans le brouillon. Sur la première ligne, `↑` rappelle les questions précédentes. Sur la dernière, `↓` revient aux plus récentes, puis au brouillon initial. |
-| `Ctrl+J` | Insérer une nouvelle ligne. |
+| `Ctrl+J`, `Maj+Entrée` ou `Ctrl+Entrée` | Insérer une nouvelle ligne. |
 | `Entrée` | Envoyer la question. |
 | `Échap` | Interrompre la génération, quitter `/context` ou annuler une sélection. |
 | Clic-glisser sur macOS | Sélectionner le texte visible dans la conversation ou `/context`. Relâcher pour le copier. |
@@ -213,7 +213,7 @@ Tu peux modifier une question rappelée sans changer l’original. Seule `Entré
 
 Un dégradé orange parcourt le trait supérieur de la saisie en aller-retour pendant le tour, de l’attente à la fin de la réponse. Avec `NO_COLOR`, une courte encoche suit le même trajet sans couleur. `Échap` interrompt la génération et le trait redevient continu. La réponse apparaît progressivement. Remonte pour relire un passage sans que les nouveaux fragments déplacent le texte. Reviens en bas pour reprendre le suivi. En cas d’échec après le premier fragment, Maki signale que la réponse est partielle. À la sortie, le terminal précédent réapparaît sans que Maki y réimprime la conversation.
 
-Dans iTerm2, tu peux aussi associer `Maj+Espace` à `Send Hex Code` avec la valeur `0x0a` dans `Settings > Profiles > Keys > Key Mappings` ([documentation](https://iterm2.com/documentation-preferences-profiles-keys.html)). Ce raccourci envoie le même octet que `Ctrl+J` et s’applique à tout le profil. Si un espace ordinaire apparaît dans Herdr, utilise `Ctrl+J`.
+En plein écran sur macOS et Linux, Maki active le protocole clavier Kitty (mode désambiguïsation) et `modifyOtherKeys` (niveau 1) sur l’écran alternatif, puis les désactive en quittant. `Maj+Entrée` et `Ctrl+Entrée` insèrent ainsi une nouvelle ligne dans Ghostty, Herdr et les terminaux compatibles ; `Option+Entrée` fonctionne aussi quand le terminal envoie `Échap` puis `Entrée`. Le contenu collé n’est pas réécrit. Si ton terminal ne rapporte pas les modificateurs sur `Entrée`, utilise `Ctrl+J` ou associe `Maj+Espace` dans iTerm2 à `Send Hex Code` avec la valeur `0x0a` dans `Settings > Profiles > Keys > Key Mappings` ([documentation](https://iterm2.com/documentation-preferences-profiles-keys.html)). Ce raccourci envoie le même octet que `Ctrl+J` et s’applique à tout le profil. Si un espace ordinaire apparaît dans Herdr, utilise `Ctrl+J`.
 
 ## Contexte et cache
 

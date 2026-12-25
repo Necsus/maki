@@ -29,6 +29,7 @@ func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	// Resolve before replacing the running executable (notably /proc/self/exe).
 	path, pathErr := os.Executable()
 	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(os.Stdin),
+		tea.WithOutput(newEnhancedKeysOutput(os.Stdout)),
 		tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	// Une fermeture externe du terminal peut court-circuiter les touches de sortie.
 	if m.turn != nil {
@@ -137,7 +138,7 @@ func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 		// NO_COLOR neutralise aussi la vidéo inverse du curseur de Bubbles.
 		m.editor.Cursor.Style = lipgloss.NewStyle().Transform(tint("7").paint)
 	}
-	m.editor.KeyMap.InsertNewline.SetKeys("ctrl+j")
+	m.editor.KeyMap.InsertNewline.SetKeys("ctrl+j", "alt+enter")
 	m.editor.MaxWidth = 0
 	m.editor.Focus()
 	m.resize(80, 24)
@@ -267,6 +268,10 @@ func (m *tui) initSelection() tea.Cmd {
 }
 
 func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	msg = decodeExtendedKey(msg)
+	if msg == nil {
+		return m, nil
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
@@ -367,7 +372,7 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 		case tea.KeyEnter:
-			if m.turn == nil && m.acpTurn == nil && !m.quitting {
+			if !msg.Alt && m.turn == nil && m.acpTurn == nil && !m.quitting {
 				return m, m.submit()
 			}
 		}
