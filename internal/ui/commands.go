@@ -27,6 +27,7 @@ var localCommands = [...]localCommand{
 }
 
 var antigravityCommands = [...]localCommand{
+	{"/model", "Choose a model"},
 	{"/harness", "Switch between Maki and Antigravity"},
 	{"/quit", "Exit Maki"},
 }

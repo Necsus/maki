@@ -89,6 +89,7 @@ type tui struct {
 	acp              acpSession
 	makiSaved        *makiSnapshot
 	harnessUI        *harnessPanel
+	acpModel         *acpModelPanel
 	acpConsent       *acpConsent
 	startAntigravity func(context.Context, string) (acpSession, error)
 	compactConsent   compactConsent
@@ -306,6 +307,8 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.receiveSelection(msg)
 	case harnessStartMsg:
 		return m, m.receiveHarnessStart(msg)
+	case acpModelResultMsg:
+		return m, m.receiveACPModelResult(msg)
 	case tea.KeyMsg:
 		m.mark, m.copyFailed = textSelection{}, false
 		if m.acpConsent != nil && msg.Type != tea.KeyCtrlC {
@@ -314,6 +317,9 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.harnessUI != nil && msg.Type != tea.KeyCtrlC {
 			return m, m.harnessKey(msg)
+		}
+		if m.acpModel != nil && msg.Type != tea.KeyCtrlC {
+			return m, m.acpModelKey(msg)
 		}
 		if m.toolConsent != nil && msg.Type != tea.KeyCtrlC {
 			m.toolConsentKey(msg)
@@ -343,7 +349,7 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.viewport.PageDown()
 			return m, nil
 		case tea.KeyCtrlC:
-			if m.acpConsent != nil || m.harnessUI != nil || m.toolConsent != nil || m.modePicker != nil || m.compactConsent != noCompactConsent || m.quitting {
+			if m.acpConsent != nil || m.harnessUI != nil || m.acpModel != nil || m.toolConsent != nil || m.modePicker != nil || m.compactConsent != noCompactConsent || m.quitting {
 				return m, m.quit()
 			}
 			return m, m.clearOrQuit(time.Now())
@@ -450,6 +456,12 @@ func (m *tui) submit() tea.Cmd {
 		return nil
 	}
 	if m.harness == harnessAntigravity {
+		if words := strings.Fields(command); len(words) > 0 && words[0] == "/model" {
+			m.editor.Reset()
+			m.layout(false)
+			m.openACPModelMenu()
+			return nil
+		}
 		if cmd, ok := makiOnlyCommand(question); ok {
 			m.handleMakiOnlyUnderAntigravity(cmd)
 			return nil
@@ -574,17 +586,9 @@ func (m *tui) header() string {
 	model := lipgloss.NewStyle().MaxWidth(modelWidth).Render(m.model)
 	cost := " " + m.cost.session.label(true)
 	available := m.width - lipgloss.Width(model) - lipgloss.Width(badge)
-	harnessTag := " Maki"
-	if badge != "" {
-		harnessTag = " · Maki"
-	}
 	left := ""
-	if lipgloss.Width(harnessTag)+lipgloss.Width(cost)+2 <= available {
-		left = harnessTag + " " + cost
-	} else if lipgloss.Width(cost)+2 <= available {
+	if lipgloss.Width(cost)+2 <= available {
 		left = cost
-	} else if lipgloss.Width(harnessTag)+2 <= available {
-		left = harnessTag
 	}
 	gap := max(0, available-lipgloss.Width(left))
 	return m.styles.red.paint(badge) + m.styles.gray.paint(left+strings.Repeat(" ", gap)+model)
@@ -595,15 +599,31 @@ func (m *tui) antigravityHeader() string {
 	if m.width < lipgloss.Width(left) {
 		return m.styles.green.paint(lipgloss.NewStyle().MaxWidth(m.width).Render("Antigravity"))
 	}
-	right := "Google AI Pro"
+	plan := "Google AI Pro"
+	model := ""
 	if m.acp != nil {
-		if info := m.acp.Info(); info.TierName != "" {
-			right = statusText(info.TierName)
+		info := m.acp.Info()
+		if info.TierName != "" {
+			plan = statusText(info.TierName)
 		}
+		model = antigravityModelLabel(info)
+	}
+	right := plan
+	if model != "" {
+		right = plan + " · " + model
 	}
 	available := m.width - lipgloss.Width(left)
 	if lipgloss.Width(right)+2 > available {
-		right = ""
+		switch {
+		case model != "" && lipgloss.Width(model)+2 <= available:
+			right = model
+		case lipgloss.Width(plan)+2 <= available:
+			right = plan
+		case model != "" && available >= 6:
+			right = lipgloss.NewStyle().MaxWidth(available-3).Render(model) + "…"
+		default:
+			right = ""
+		}
 	}
 	gap := max(0, available-lipgloss.Width(right))
 	return m.styles.green.paint(left) + m.styles.gray.paint(strings.Repeat(" ", gap)+right)
@@ -720,6 +740,9 @@ func (m *tui) View() string {
 	if m.harnessUI != nil {
 		panel, _ := m.harnessView()
 		return m.screenWithPanel(panel)
+	}
+	if m.acpModel != nil {
+		return m.screenWithPanel(m.acpModelView())
 	}
 	if m.toolConsent != nil {
 		panel, _ := m.toolConsentView()

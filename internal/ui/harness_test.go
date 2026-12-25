@@ -45,14 +45,43 @@ func startFakeSubprocessACP(t *testing.T, scenario string) func(context.Context,
 }
 
 type mockACPSession struct {
-	info     acp.SessionInfo
-	mu       sync.Mutex
-	prompts  []string
-	closed   atomic.Bool
-	promptFn func(context.Context, string, func(acp.Event)) (acp.TurnResult, error)
+	info       acp.SessionInfo
+	mu         sync.Mutex
+	prompts    []string
+	setModels  []string
+	closed     atomic.Bool
+	promptFn   func(context.Context, string, func(acp.Event)) (acp.TurnResult, error)
+	setModelFn func(context.Context, string) error
 }
 
-func (s *mockACPSession) Info() acp.SessionInfo { return s.info }
+func (s *mockACPSession) Info() acp.SessionInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.info
+}
+
+func (s *mockACPSession) SetModel(ctx context.Context, modelID string) error {
+	s.mu.Lock()
+	s.setModels = append(s.setModels, modelID)
+	fn := s.setModelFn
+	s.mu.Unlock()
+	if fn != nil {
+		if err := fn(ctx, modelID); err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	s.info.ModelID = modelID
+	s.info.ModelName = modelID
+	for _, opt := range s.info.AvailableModels {
+		if opt.ID == modelID {
+			s.info.ModelName = opt.Name
+			break
+		}
+	}
+	s.mu.Unlock()
+	return nil
+}
 func (s *mockACPSession) Prompt(ctx context.Context, text string, emit func(acp.Event)) (acp.TurnResult, error) {
 	s.mu.Lock()
 	s.prompts = append(s.prompts, text)
@@ -173,9 +202,9 @@ func TestHarnessSubprocessTwoTurnsIsolationMakiCommandsAndRestore(t *testing.T) 
 	}
 	m.resize(80, 24)
 
-	// Command menu under Antigravity exposes only /harness and /quit.
+	// Command menu under Antigravity exposes /model, /harness, and /quit.
 	typeKeys(m, "/")
-	if len(m.commands.matches) != 2 || !strings.Contains(m.commandMenuView(), "/harness") || !strings.Contains(m.commandMenuView(), "/quit") {
+	if len(m.commands.matches) != 3 || !strings.Contains(m.commandMenuView(), "/model") || !strings.Contains(m.commandMenuView(), "/harness") || !strings.Contains(m.commandMenuView(), "/quit") {
 		t.Fatalf("unexpected Antigravity command menu: %s", m.commandMenuView())
 	}
 	key(m, tea.KeyEsc)
@@ -214,7 +243,7 @@ func TestHarnessSubprocessTwoTurnsIsolationMakiCommandsAndRestore(t *testing.T) 
 	m.editor.Reset()
 
 	// Maki-only commands explain how to return to Maki without modifying Maki or sending to CLI.
-	for _, cmdText := range []string{"/provider", "/model", "/context", "/tools", "/tools enable grep", "/mode yolo", "/clear"} {
+	for _, cmdText := range []string{"/provider", "/context", "/tools", "/tools enable grep", "/mode yolo", "/clear"} {
 		submitModelTest(m, cmdText)
 		if m.acpTurn != nil || m.selection != nil || m.mode == agent.ToolModeYOLO {
 			t.Fatalf("%s triggered action under Antigravity", cmdText)
@@ -253,7 +282,7 @@ func TestHarnessSubprocessTwoTurnsIsolationMakiCommandsAndRestore(t *testing.T) 
 	if m.harness != harnessMaki || m.acp != nil || m.harnessUI != nil {
 		t.Fatalf("did not cleanly return to Maki: harness=%v acp=%v ui=%v", m.harness, m.acp, m.harnessUI)
 	}
-	if m.session.Provider != "ollama" || m.session.Model != "maki-model" || !strings.Contains(m.header(), "ollama · maki-model") {
+	if m.session.Provider != "ollama" || m.session.Model != "maki-model" || !strings.Contains(m.header(), "ollama · maki-model") || strings.Contains(ansi.Strip(m.header()), "Maki") {
 		t.Fatalf("Maki provider/model not restored: %+v / %q", m.session, m.header())
 	}
 	if !strings.Contains(transcript(m), "Maki secret question") || strings.Contains(transcript(m), "coquelicot") {
@@ -488,6 +517,240 @@ func TestACPConsentRejectsAllowAlwaysOnlyOption(t *testing.T) {
 	}
 }
 
+func TestAntigravityModelPickerSwitchIsolationAndErrors(t *testing.T) {
+	backend := &modelBackend{models: []string{"maki-model"}}
+	m := newTUI(t.Context(), agent.NewFromCatalog(backend, "maki-model"), SessionInfo{Provider: "ollama", Model: "maki-model"}, false)
+	m.resize(90, 24)
+	savedCount := 0
+	m.saveChoice = func(modelChoice) error {
+		savedCount++
+		return nil
+	}
+	m.startAntigravity = startFakeSubprocessACP(t, "full-flow")
+
+	// Activate Antigravity.
+	submitModelTest(m, "/harness")
+	key(m, tea.KeyDown)
+	key(m, tea.KeyEnter)
+	m.Update(key(m, tea.KeyCtrlY)())
+	t.Cleanup(m.closeAntigravity)
+
+	// Header and welcome screen display active Antigravity model alongside Google AI Pro.
+	header := ansi.Strip(m.header())
+	if !strings.Contains(header, "Google AI Pro") || !strings.Contains(header, "Gemini Neon (High)") {
+		t.Fatalf("Antigravity header missing plan or model: %q", header)
+	}
+	welcome := ansi.Strip(m.welcome())
+	if !strings.Contains(welcome, "Gemini Neon (High)") || !strings.Contains(welcome, "/model") {
+		t.Fatalf("Antigravity welcome missing model or /model:\n%s", welcome)
+	}
+	// Narrow header truncates cleanly without wrapping.
+	m.resize(34, 24)
+	narrowHeader := ansi.Strip(m.header())
+	if lipgloss.Width(narrowHeader) > 34 || strings.Contains(narrowHeader, "\n") {
+		t.Fatalf("narrow Antigravity header overflowed: %q", narrowHeader)
+	}
+	m.resize(90, 24)
+
+	// Remember a word in the session before switching model.
+	submitModelTest(m, "Retiens le mot coquelicot")
+	finishACPTurn(t, m)
+
+	// Open /model, move cursor, cancel with Esc -> model unchanged.
+	submitModelTest(m, "/model")
+	if m.acpModel == nil || m.acpModel.cursor != 0 {
+		t.Fatalf("unexpected model picker state: %+v", m.acpModel)
+	}
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "Gemini Neon (High) (current)") || !strings.Contains(view, "Gemini Carbon (Medium)") {
+		t.Fatalf("model picker missing entries:\n%s", view)
+	}
+	key(m, tea.KeyDown)
+	key(m, tea.KeyEsc)
+	if m.acpModel != nil || m.acp.Info().ModelID != "gemini-4-neon-high" {
+		t.Fatalf("cancel altered Antigravity model: panel=%v info=%+v", m.acpModel, m.acp.Info())
+	}
+
+	// Open /model, select Gemini Carbon (Medium) and confirm.
+	submitModelTest(m, "/model")
+	key(m, tea.KeyDown)
+	cmd := key(m, tea.KeyEnter)
+	if cmd == nil || m.acpModel == nil || m.acpModel.task == nil {
+		t.Fatalf("expected async SetModel task: cmd=%v panel=%+v", cmd, m.acpModel)
+	}
+	m.Update(cmd())
+	if m.acpModel != nil {
+		t.Fatalf("model picker did not close on success: %+v", m.acpModel)
+	}
+	if !strings.Contains(ansi.Strip(m.header()), "Gemini Carbon (Medium)") {
+		t.Fatalf("header did not update to new model: %q", ansi.Strip(m.header()))
+	}
+
+	// Next turn continues in the SAME Antigravity session (recalls coquelicot + uses new model).
+	submitModelTest(m, "Quel mot ?")
+	finishACPTurn(t, m)
+	if !strings.Contains(transcript(m), "Le mot est coquelicot (gemini-4-carbon-medium).") {
+		t.Fatalf("turn after model switch lost session or model:\n%s", transcript(m))
+	}
+
+	// Return to Maki: Maki provider, model, and saved state remain untouched.
+	submitModelTest(m, "/harness")
+	key(m, tea.KeyUp)
+	key(m, tea.KeyEnter)
+	key(m, tea.KeyEnter)
+	if m.session.Provider != "ollama" || m.session.Model != "maki-model" || savedCount != 0 {
+		t.Fatalf("Maki state mutated by Antigravity model switch: session=%+v saved=%d", m.session, savedCount)
+	}
+}
+
+func TestAntigravityModelPickerEdgeCases(t *testing.T) {
+	backend := &modelBackend{models: []string{"maki-model"}}
+
+	t.Run("empty availableModels shows notice without SetModel", func(t *testing.T) {
+		m := newTUI(t.Context(), agent.NewFromCatalog(backend, "maki-model"), SessionInfo{Provider: "ollama", Model: "maki-model"}, false)
+		sess := &mockACPSession{
+			info: acp.SessionInfo{SessionID: "s-empty", TierID: acp.RequiredTierID, TierName: "Google AI Pro"},
+		}
+		m.activateAntigravity(sess)
+
+		submitModelTest(m, "/model")
+		if m.acpModel == nil || !strings.Contains(ansi.Strip(m.View()), "did not report any selectable models") {
+			t.Fatalf("expected empty-models notice, got panel=%+v view=%s", m.acpModel, m.View())
+		}
+		key(m, tea.KeyEnter)
+		if m.acpModel != nil || len(sess.setModels) != 0 {
+			t.Fatalf("empty models should close without SetModel: panel=%+v calls=%v", m.acpModel, sess.setModels)
+		}
+	})
+
+	t.Run("rpc error keeps model and avoids raw diagnostics", func(t *testing.T) {
+		m := newTUI(t.Context(), agent.NewFromCatalog(backend, "maki-model"), SessionInfo{Provider: "ollama", Model: "maki-model"}, false)
+		sess := &mockACPSession{
+			info: acp.SessionInfo{
+				SessionID: "s-err",
+				TierID:    acp.RequiredTierID,
+				TierName:  "Google AI Pro",
+				ModelID:   "m1",
+				ModelName: "Model One",
+				AvailableModels: []acp.ModelOption{
+					{ID: "m1", Name: "Model One"},
+					{ID: "m2", Name: "Model Two"},
+				},
+			},
+			setModelFn: func(context.Context, string) error {
+				return errors.New("raw internal stack trace")
+			},
+		}
+		m.activateAntigravity(sess)
+
+		submitModelTest(m, "/model")
+		key(m, tea.KeyDown)
+		cmd := key(m, tea.KeyEnter)
+		m.Update(cmd())
+
+		view := ansi.Strip(m.View())
+		if m.acpModel == nil || m.harness != harnessAntigravity || len(backend.requests) != 0 {
+			t.Fatalf("unexpected state on SetModel error: panel=%+v harness=%v", m.acpModel, m.harness)
+		}
+		if strings.Contains(view, "raw internal stack") || !strings.Contains(view, "Current model kept.") {
+			t.Fatalf("raw error leaked or message missing:\n%s", view)
+		}
+		if m.acp.Info().ModelID != "m1" {
+			t.Fatalf("model changed despite error: %+v", m.acp.Info())
+		}
+	})
+
+	t.Run("protocol break closes session without reconnect", func(t *testing.T) {
+		m := newTUI(t.Context(), agent.NewFromCatalog(backend, "maki-model"), SessionInfo{Provider: "ollama", Model: "maki-model"}, false)
+		sess := &mockACPSession{
+			info: acp.SessionInfo{
+				SessionID: "s-proto",
+				TierID:    acp.RequiredTierID,
+				TierName:  "Google AI Pro",
+				ModelID:   "m1",
+				ModelName: "Model One",
+				AvailableModels: []acp.ModelOption{
+					{ID: "m1", Name: "Model One"},
+					{ID: "m2", Name: "Model Two"},
+				},
+			},
+			setModelFn: func(context.Context, string) error {
+				return acp.ErrProtocol
+			},
+		}
+		m.activateAntigravity(sess)
+
+		submitModelTest(m, "/model")
+		key(m, tea.KeyDown)
+		cmd := key(m, tea.KeyEnter)
+		m.Update(cmd())
+
+		if m.acp != nil || !sess.closed.Load() || m.acpModel == nil || !m.acpModel.disconnected {
+			t.Fatalf("protocol break did not close session cleanly: acp=%v closed=%v panel=%+v", m.acp, sess.closed.Load(), m.acpModel)
+		}
+		if !strings.Contains(ansi.Strip(m.View()), "Antigravity connection interrupted.") {
+			t.Fatalf("missing protocol break message:\n%s", m.View())
+		}
+		key(m, tea.KeyEsc)
+		if m.acpModel != nil {
+			t.Fatal("Esc did not close disconnected panel")
+		}
+	})
+
+	t.Run("late response after cancel or return to Maki is ignored", func(t *testing.T) {
+		m := newTUI(t.Context(), agent.NewFromCatalog(backend, "maki-model"), SessionInfo{Provider: "ollama", Model: "maki-model"}, false)
+		sess := &mockACPSession{
+			info: acp.SessionInfo{
+				SessionID: "s-late",
+				TierID:    acp.RequiredTierID,
+				TierName:  "Google AI Pro",
+				ModelID:   "m1",
+				ModelName: "Model One",
+				AvailableModels: []acp.ModelOption{
+					{ID: "m1", Name: "Model One"},
+					{ID: "m2", Name: "Model Two"},
+				},
+			},
+		}
+		m.activateAntigravity(sess)
+
+		submitModelTest(m, "/model")
+		key(m, tea.KeyDown)
+		cmd := key(m, tea.KeyEnter)
+		// Return to Maki before async result arrives.
+		m.returnToMaki()
+		m.Update(cmd())
+		if m.harness != harnessMaki || m.acpModel != nil || m.session.Model != "maki-model" {
+			t.Fatalf("late SetModel result affected Maki: harness=%v panel=%v model=%q", m.harness, m.acpModel, m.session.Model)
+		}
+	})
+
+	t.Run("blocked during active turn or permission prompt", func(t *testing.T) {
+		m := newTUI(t.Context(), agent.NewFromCatalog(backend, "maki-model"), SessionInfo{Provider: "ollama", Model: "maki-model"}, false)
+		sess := &mockACPSession{
+			info: acp.SessionInfo{
+				SessionID:       "s-busy",
+				TierID:          acp.RequiredTierID,
+				TierName:        "Google AI Pro",
+				ModelID:         "m1",
+				AvailableModels: []acp.ModelOption{{ID: "m1", Name: "Model One"}},
+			},
+		}
+		m.activateAntigravity(sess)
+		m.acpTurn = &acpTurn{}
+		m.openACPModelMenu()
+		if m.acpModel != nil {
+			t.Fatal("model picker opened during active ACP turn")
+		}
+		m.acpTurn = nil
+		m.acpConsent = &acpConsent{}
+		m.openACPModelMenu()
+		if m.acpModel != nil {
+			t.Fatal("model picker opened during active ACP consent")
+		}
+	})
+}
+
 // TestUIACPHelperProcess provides a fake ACP subprocess for TUI integration tests.
 func TestUIACPHelperProcess(t *testing.T) {
 	if os.Getenv("GO_WANT_UI_ACP_HELPER") != "1" {
@@ -518,6 +781,7 @@ func TestUIACPHelperProcess(t *testing.T) {
 	}()
 
 	remembered := ""
+	activeModel := "gemini-4-neon-high"
 	permResp := make(chan string, 1)
 	cancelCh := make(chan struct{}, 1)
 
@@ -564,10 +828,28 @@ func TestUIACPHelperProcess(t *testing.T) {
 				"id":      env.ID,
 				"result": map[string]any{
 					"sessionId": "ui-sess-1",
-					"modes":     map[string]any{"currentModeId": "default", "availableModes": []map[string]any{{"id": "default"}}},
-					"_meta":     map[string]any{"antigravity": map[string]any{"tier": map[string]any{"id": acp.RequiredTierID, "name": "Google AI Pro"}}},
+					"models": map[string]any{
+						"currentModelId": activeModel,
+						"availableModels": []map[string]any{
+							{"modelId": "gemini-4-neon-high", "name": "Gemini Neon (High)"},
+							{"modelId": "gemini-4-carbon-medium", "name": "Gemini Carbon (Medium)"},
+							{"modelId": "claude-sonnet-5-5-high", "name": "Claude Sonnet 5.5 (High)"},
+						},
+					},
+					"modes": map[string]any{"currentModeId": "default", "availableModes": []map[string]any{{"id": "default"}}},
+					"_meta": map[string]any{"antigravity": map[string]any{"tier": map[string]any{"id": acp.RequiredTierID, "name": "Google AI Pro"}}},
 				},
 			})
+		case "session/set_model":
+			var p struct {
+				SessionID string `json:"sessionId"`
+				ModelID   string `json:"modelId"`
+			}
+			_ = json.Unmarshal(env.Params, &p)
+			if p.SessionID == "ui-sess-1" && p.ModelID != "" {
+				activeModel = p.ModelID
+			}
+			writeMsg(map[string]any{"jsonrpc": "2.0", "id": env.ID, "result": map[string]any{}})
 		case "session/cancel":
 			select {
 			case cancelCh <- struct{}{}:
@@ -618,6 +900,10 @@ func TestUIACPHelperProcess(t *testing.T) {
 						},
 					})
 				} else if remembered != "" {
+					reply := "Le mot est " + remembered + "."
+					if activeModel != "gemini-4-neon-high" {
+						reply = "Le mot est " + remembered + " (" + activeModel + ")."
+					}
 					writeMsg(map[string]any{
 						"jsonrpc": "2.0",
 						"method":  "session/update",
@@ -625,7 +911,7 @@ func TestUIACPHelperProcess(t *testing.T) {
 							"sessionId": p.SessionID,
 							"update": map[string]any{
 								"sessionUpdate": "agent_message_chunk",
-								"content":       map[string]any{"type": "text", "text": "Le mot est " + remembered + "."},
+								"content":       map[string]any{"type": "text", "text": reply},
 							},
 						},
 					})

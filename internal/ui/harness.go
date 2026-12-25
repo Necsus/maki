@@ -24,6 +24,7 @@ const (
 
 type acpSession interface {
 	Info() acp.SessionInfo
+	SetModel(ctx context.Context, modelID string) error
 	Prompt(ctx context.Context, text string, emit func(acp.Event)) (acp.TurnResult, error)
 	Close() error
 }
@@ -108,6 +109,7 @@ func (m *tui) cancelHarnessStartup() {
 
 func (m *tui) closeAntigravity() {
 	m.cancelHarnessStartup()
+	m.cancelACPModelSwitch()
 	if m.acp != nil {
 		session := m.acp
 		m.acp = nil
@@ -172,6 +174,7 @@ func (m *tui) activateAntigravity(session acpSession) {
 	m.harness = harnessAntigravity
 	m.acp = session
 	m.harnessUI = nil
+	m.acpModel = nil
 	m.exchanges = nil
 	m.history, m.historyRows = "", 0
 	m.inspection, m.inspectedContext = "", nil
@@ -186,6 +189,7 @@ func (m *tui) activateAntigravity(session acpSession) {
 func (m *tui) returnToMaki() {
 	m.closeAntigravity()
 	m.acpConsent = nil
+	m.acpModel = nil
 	m.harnessUI = nil
 	m.harness = harnessMaki
 	if m.makiSaved != nil {
@@ -384,7 +388,7 @@ func makiOnlyCommand(question string) (string, bool) {
 		return "", false
 	}
 	switch words[0] {
-	case "/provider", "/model", "/context", "/tools", "/permissions", "/mode",
+	case "/provider", "/context", "/tools", "/permissions", "/mode",
 		"/clear", "/compact", "/cost", "/autocompact", "/update":
 		return words[0], true
 	default:

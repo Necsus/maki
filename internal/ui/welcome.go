@@ -68,15 +68,23 @@ func (m *tui) antigravityWelcome(logo, margin string, column int, label string) 
 		lines = append(lines, m.welcomeRow(column, "Version", m.versionLabel(s.green), s.gray, ""))
 	}
 	plan := "Google AI Pro"
+	model := ""
 	mode := "Default (sandbox)"
 	if m.acp != nil {
-		if info := m.acp.Info(); info.TierName != "" {
+		info := m.acp.Info()
+		if info.TierName != "" {
 			plan = statusText(info.TierName)
 		}
+		model = antigravityModelLabel(info)
 	}
 	lines = append(lines,
 		m.welcomeRow(column, "Harness", "Antigravity (agy acp)", s.gray, s.green),
 		m.welcomeRow(column, "Plan", plan, s.gray, s.green),
+	)
+	if model != "" {
+		lines = append(lines, m.welcomeRow(column, "Model", model, s.gray, s.green))
+	}
+	lines = append(lines,
 		m.welcomeRow(column, "Mode", mode, s.gray, s.gray),
 		m.welcomeRow(column, "Isolation", "Separate conversation and input recall; shared working directory", s.gray, s.gray),
 		"",

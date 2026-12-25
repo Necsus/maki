@@ -288,6 +288,92 @@ func TestProtocolBreakAndQuotaErrors(t *testing.T) {
 	})
 }
 
+func TestSessionModelsAndSetModel(t *testing.T) {
+	t.Run("decode filter and switch in same session", func(t *testing.T) {
+		client, err := Start(t.Context(), fakeACPConfig(t, "models-flow"))
+		if err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+		defer client.Close()
+
+		info := client.Info()
+		if info.ModelID != "gemini-4-neon-high" || info.ModelName != "Gemini Neon (High)" {
+			t.Fatalf("unexpected initial model: %+v", info)
+		}
+		want := []ModelOption{
+			{ID: "gemini-4-neon-high", Name: "Gemini Neon (High)"},
+			{ID: "gemini-4-carbon-medium", Name: "Gemini Carbon (Medium)"},
+			{ID: "claude-sonnet-5-5-high", Name: "claude-sonnet-5-5-high"},
+		}
+		if len(info.AvailableModels) != len(want) {
+			t.Fatalf("expected %d filtered models, got %+v", len(want), info.AvailableModels)
+		}
+		for i := range want {
+			if info.AvailableModels[i] != want[i] {
+				t.Fatalf("model[%d] = %+v, want %+v", i, info.AvailableModels[i], want[i])
+			}
+		}
+
+		// Empty model ID is rejected locally without hitting the subprocess.
+		if err := client.SetModel(t.Context(), "   "); err == nil {
+			t.Fatal("expected error for empty model ID")
+		}
+
+		// Switch model and verify Info() and subsequent Prompt() use the same session.
+		if err := client.SetModel(t.Context(), "gemini-4-carbon-medium"); err != nil {
+			t.Fatalf("SetModel failed: %v", err)
+		}
+		info = client.Info()
+		if info.ModelID != "gemini-4-carbon-medium" || info.ModelName != "Gemini Carbon (Medium)" || info.ModeID != RequiredModeID {
+			t.Fatalf("unexpected Info after SetModel: %+v", info)
+		}
+		var reply strings.Builder
+		if _, err := client.Prompt(t.Context(), "which model", func(ev Event) {
+			reply.WriteString(ev.Text)
+		}); err != nil {
+			t.Fatalf("Prompt after SetModel failed: %v", err)
+		}
+		if reply.String() != "ACTIVE:gemini-4-carbon-medium" {
+			t.Fatalf("unexpected prompt reply: %q", reply.String())
+		}
+	})
+
+	t.Run("rpc error keeps previous model", func(t *testing.T) {
+		client, err := Start(t.Context(), fakeACPConfig(t, "set-model-error"))
+		if err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+		defer client.Close()
+
+		err = client.SetModel(t.Context(), "gemini-4-carbon-medium")
+		if !errors.Is(err, ErrModelRejected) {
+			t.Fatalf("expected ErrModelRejected, got %v", err)
+		}
+		if strings.Contains(err.Error(), "raw internal") {
+			t.Fatalf("raw diagnostic leaked: %v", err)
+		}
+		if got := client.Info().ModelID; got != "gemini-4-neon-high" {
+			t.Fatalf("ModelID changed on error: %q", got)
+		}
+	})
+
+	t.Run("protocol break during set_model", func(t *testing.T) {
+		client, err := Start(t.Context(), fakeACPConfig(t, "set-model-crash"))
+		if err != nil {
+			t.Fatalf("Start failed: %v", err)
+		}
+		defer client.Close()
+
+		err = client.SetModel(t.Context(), "gemini-4-carbon-medium")
+		if !errors.Is(err, ErrProtocol) {
+			t.Fatalf("expected ErrProtocol, got %v", err)
+		}
+		if got := client.Info().ModelID; got != "gemini-4-neon-high" {
+			t.Fatalf("ModelID changed on crash: %q", got)
+		}
+	})
+}
+
 func TestCloseKillsStubbornProcess(t *testing.T) {
 	client, err := Start(t.Context(), fakeACPConfig(t, "ignore-eof"))
 	if err != nil {
@@ -328,6 +414,7 @@ func TestACPHelperProcess(t *testing.T) {
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	remembered := ""
+	activeModel := "gemini-4-neon-high"
 	pendingCancel := make(chan struct{}, 1)
 	permResp := make(chan string, 1)
 
@@ -405,16 +492,63 @@ func TestACPHelperProcess(t *testing.T) {
 			if tier != nil {
 				meta["antigravity"] = map[string]any{"tier": tier}
 			}
+			modelsPayload := map[string]any{"currentModelId": activeModel}
+			if scenario == "models-flow" || scenario == "set-model-error" || scenario == "set-model-crash" {
+				modelsPayload["availableModels"] = []map[string]any{
+					{"modelId": "", "name": "Ignored empty"},
+					{"modelId": "gemini-4-neon-high", "name": "Gemini Neon (High)"},
+					{"modelId": "gemini-4-neon-high", "name": "Duplicate ignored"},
+					{"modelId": "gemini-4-carbon-medium", "name": "Gemini Carbon (Medium)"},
+					{"modelId": "claude-sonnet-5-5-high", "name": ""},
+				}
+			}
 			writeMsg(map[string]any{
 				"jsonrpc": "2.0",
 				"id":      env.ID,
 				"result": map[string]any{
 					"sessionId": "sess-42",
-					"models":    map[string]any{"currentModelId": "gemini-4-neon-high"},
+					"models":    modelsPayload,
 					"modes":     map[string]any{"currentModeId": mode, "availableModes": avail},
 					"_meta":     meta,
 				},
 			})
+
+		case "session/set_model":
+			var p struct {
+				SessionID string `json:"sessionId"`
+				ModelID   string `json:"modelId"`
+			}
+			_ = json.Unmarshal(env.Params, &p)
+			switch scenario {
+			case "set-model-error":
+				writeMsg(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      env.ID,
+					"error":   map[string]any{"code": -32602, "message": "raw internal model rejection"},
+				})
+			case "set-model-crash":
+				os.Exit(1)
+			default:
+				if p.SessionID != "sess-42" || p.ModelID == "" {
+					writeMsg(map[string]any{
+						"jsonrpc": "2.0",
+						"id":      env.ID,
+						"error":   map[string]any{"code": -32602, "message": "bad params"},
+					})
+					continue
+				}
+				activeModel = p.ModelID
+				// Mimic agy acp emitting a session/update notification during set_model.
+				writeMsg(map[string]any{
+					"jsonrpc": "2.0",
+					"method":  "session/update",
+					"params": map[string]any{
+						"sessionId": p.SessionID,
+						"update":    map[string]any{"sessionUpdate": "config_option_update"},
+					},
+				})
+				writeMsg(map[string]any{"jsonrpc": "2.0", "id": env.ID, "result": map[string]any{}})
+			}
 
 		case "session/set_mode":
 			if scenario == "set-mode-fail" {
@@ -453,6 +587,20 @@ func TestACPHelperProcess(t *testing.T) {
 			}
 
 			switch scenario {
+			case "models-flow":
+				writeMsg(map[string]any{
+					"jsonrpc": "2.0",
+					"method":  "session/update",
+					"params": map[string]any{
+						"sessionId": p.SessionID,
+						"update": map[string]any{
+							"sessionUpdate": "agent_message_chunk",
+							"content":       map[string]any{"type": "text", "text": "ACTIVE:" + activeModel},
+						},
+					},
+				})
+				writeMsg(map[string]any{"jsonrpc": "2.0", "id": env.ID, "result": map[string]any{"stopReason": "end_turn"}})
+
 			case "auto-switch-and-chat":
 				if strings.Contains(promptText, "coquelicot") {
 					remembered = "coquelicot"

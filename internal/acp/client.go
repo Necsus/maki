@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,7 @@ var (
 	ErrCLINotFound   = errors.New("Antigravity CLI (agy) was not found in PATH")
 	ErrAuthRequired  = errors.New("Antigravity requires sign-in. Run `agy login` in a terminal, then try again")
 	ErrQuotaExceeded = errors.New("Antigravity quota reached. Wait for quota reset before sending again")
+	ErrModelRejected = errors.New("Antigravity could not switch to that model")
 	ErrProtocol      = errors.New("Antigravity connection interrupted")
 )
 
@@ -43,15 +45,23 @@ type Config struct {
 	StartupTimeout time.Duration
 }
 
+// ModelOption describes one model variant advertised by the ACP session.
+type ModelOption struct {
+	ID   string
+	Name string
+}
+
 // SessionInfo summarizes the verified ACP session metadata.
 type SessionInfo struct {
-	SessionID    string
-	TierID       string
-	TierName     string
-	ModeID       string
-	ModelID      string
-	AgentName    string
-	AgentVersion string
+	SessionID       string
+	TierID          string
+	TierName        string
+	ModeID          string
+	ModelID         string
+	ModelName       string
+	AvailableModels []ModelOption
+	AgentName       string
+	AgentVersion    string
 }
 
 // Event is emitted during a prompt turn for streamed text, tool activity,
@@ -128,6 +138,7 @@ type TurnResult struct {
 type Client struct {
 	cmd       *exec.Cmd
 	stdin     io.WriteCloser
+	infoMu    sync.RWMutex
 	info      SessionInfo
 	canClose  bool
 	writeMu   sync.Mutex
@@ -304,7 +315,11 @@ func (c *Client) handshake(ctx context.Context, cwd, clientName, clientVersion s
 	var sessRes struct {
 		SessionID string `json:"sessionId"`
 		Models    struct {
-			CurrentModelID string `json:"currentModelId"`
+			CurrentModelID  string `json:"currentModelId"`
+			AvailableModels []struct {
+				ModelID string `json:"modelId"`
+				Name    string `json:"name"`
+			} `json:"availableModels"`
 		} `json:"models"`
 		Modes struct {
 			CurrentModeID  string `json:"currentModeId"`
@@ -367,21 +382,98 @@ func (c *Client) handshake(ctx context.Context, cwd, clientName, clientVersion s
 	if tierName == "" {
 		tierName = "Google AI Pro"
 	}
-	c.info = SessionInfo{
-		SessionID:    sessRes.SessionID,
-		TierID:       tier.ID,
-		TierName:     tierName,
-		ModeID:       modeID,
-		ModelID:      strings.TrimSpace(sessRes.Models.CurrentModelID),
-		AgentName:    strings.TrimSpace(initRes.AgentInfo.Name),
-		AgentVersion: strings.TrimSpace(initRes.AgentInfo.Version),
+	availableModels := make([]ModelOption, 0, len(sessRes.Models.AvailableModels))
+	seenModels := make(map[string]struct{}, len(sessRes.Models.AvailableModels))
+	for _, raw := range sessRes.Models.AvailableModels {
+		id := strings.TrimSpace(raw.ModelID)
+		if id == "" {
+			continue
+		}
+		if _, dup := seenModels[id]; dup {
+			continue
+		}
+		seenModels[id] = struct{}{}
+		name := strings.TrimSpace(raw.Name)
+		if name == "" {
+			name = id
+		}
+		availableModels = append(availableModels, ModelOption{ID: id, Name: name})
 	}
+	modelID := strings.TrimSpace(sessRes.Models.CurrentModelID)
+	c.infoMu.Lock()
+	c.info = SessionInfo{
+		SessionID:       sessRes.SessionID,
+		TierID:          tier.ID,
+		TierName:        tierName,
+		ModeID:          modeID,
+		ModelID:         modelID,
+		ModelName:       lookupModelName(availableModels, modelID),
+		AvailableModels: availableModels,
+		AgentName:       strings.TrimSpace(initRes.AgentInfo.Name),
+		AgentVersion:    strings.TrimSpace(initRes.AgentInfo.Version),
+	}
+	c.infoMu.Unlock()
 	return nil
 }
 
-// Info returns the verified ACP session metadata.
+func lookupModelName(models []ModelOption, id string) string {
+	for _, m := range models {
+		if m.ID == id {
+			return m.Name
+		}
+	}
+	return id
+}
+
+// Info returns a snapshot of the verified ACP session metadata.
 func (c *Client) Info() SessionInfo {
-	return c.info
+	c.infoMu.RLock()
+	info := c.info
+	info.AvailableModels = slices.Clone(c.info.AvailableModels)
+	c.infoMu.RUnlock()
+	return info
+}
+
+// SetModel switches the active model for the current ACP session without
+// changing the review mode or starting a new session.
+func (c *Client) SetModel(ctx context.Context, modelID string) error {
+	modelID = strings.TrimSpace(modelID)
+	if modelID == "" {
+		return errors.New("missing ACP model identifier")
+	}
+
+	c.promptMu.Lock()
+	defer c.promptMu.Unlock()
+
+	select {
+	case <-c.closed:
+		return ErrProtocol
+	default:
+	}
+
+	c.infoMu.RLock()
+	sessionID := c.info.SessionID
+	c.infoMu.RUnlock()
+	if sessionID == "" {
+		return ErrProtocol
+	}
+
+	rpcErr, err := c.callRPC(ctx, "session/set_model", map[string]any{
+		"sessionId": sessionID,
+		"modelId":   modelID,
+	}, nil)
+	if err != nil {
+		return err
+	}
+	if rpcErr != nil {
+		return mapSetModelRPCError(rpcErr)
+	}
+
+	c.infoMu.Lock()
+	c.info.ModelID = modelID
+	c.info.ModelName = lookupModelName(c.info.AvailableModels, modelID)
+	c.infoMu.Unlock()
+	return nil
 }
 
 // Prompt sends one user message to the active ACP session and streams updates
@@ -509,30 +601,41 @@ func (c *Client) Close() error {
 }
 
 func (c *Client) call(ctx context.Context, method string, params any, out any) error {
-	id, ch, err := c.sendRequest(method, params)
+	rpcErr, err := c.callRPC(ctx, method, params, out)
 	if err != nil {
 		return err
+	}
+	if rpcErr != nil {
+		return mapRPCError(rpcErr)
+	}
+	return nil
+}
+
+func (c *Client) callRPC(ctx context.Context, method string, params any, out any) (*rpcError, error) {
+	id, ch, err := c.sendRequest(method, params)
+	if err != nil {
+		return nil, err
 	}
 	defer c.dropPending(id)
 
 	select {
 	case resp := <-ch:
 		if resp.broken {
-			return ErrProtocol
+			return nil, ErrProtocol
 		}
 		if resp.err != nil {
-			return mapRPCError(resp.err)
+			return resp.err, nil
 		}
 		if out != nil && len(resp.result) > 0 {
 			if err := json.Unmarshal(resp.result, out); err != nil {
-				return ErrProtocol
+				return nil, ErrProtocol
 			}
 		}
-		return nil
+		return nil, nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	case <-c.closed:
-		return ErrProtocol
+		return nil, ErrProtocol
 	}
 }
 
@@ -973,4 +1076,19 @@ func mapRPCError(e *rpcError) error {
 		return ErrQuotaExceeded
 	}
 	return ErrProtocol
+}
+
+func mapSetModelRPCError(e *rpcError) error {
+	if e == nil {
+		return ErrProtocol
+	}
+	if e.Code == -32002 {
+		return ErrProtocol
+	}
+	switch mapped := mapRPCError(e); mapped {
+	case ErrAuthRequired, ErrQuotaExceeded:
+		return mapped
+	default:
+		return ErrModelRejected
+	}
 }
