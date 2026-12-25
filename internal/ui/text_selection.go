@@ -40,7 +40,7 @@ func (m *tui) mouse(msg tea.MouseMsg) tea.Cmd {
 		m.viewport, _ = m.viewport.Update(msg)
 		return nil
 	}
-	if m.copyText == nil || m.copying || m.toolConsent != nil || m.compactConsent != noCompactConsent {
+	if m.copyText == nil || m.copying || m.toolConsent != nil || m.modePicker != nil || m.compactConsent != noCompactConsent {
 		return nil
 	}
 	if len(m.inspectedContext) == 0 && (m.inspection != "" || len(m.exchanges) == 0) {

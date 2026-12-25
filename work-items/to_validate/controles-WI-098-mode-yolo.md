@@ -1,0 +1,9 @@
+# Recette du [WI-098](WI-098-mode-yolo.md)
+
+Arbitrages retenus : activation en session via `/mode` (choix `Normal` ou `YOLO`, ou `/mode normal` / `/mode yolo`), levée des confirmations du shell et de la limite au dossier de lancement, tout en conservant les exclusions `.agentignore` pour les outils de fichiers. Effectuer la recette dans des dossiers d’essai sans secrets.
+
+- [ ] Préparer deux dossiers d’essai voisins, avec un fichier texte fictif `visible.txt` dans le second et un fichier `secret.txt` exclu par `.agentignore` dans le premier. Lancer Maki dans le premier (mode `Normal` par défaut) et demander à `read` de lire `visible.txt` du dossier voisin par son chemin absolu : un accord est demandé. Refuser avec `Échap` : aucune lecture n’a lieu.
+- [ ] Taper `/mode`, choisir `YOLO` avec `↓` puis `Entrée` et répéter la lecture de `visible.txt` du dossier voisin : l’indicateur `YOLO` est visible (y compris avec `NO_COLOR=1`) et la lecture aboutit sans confirmation. Demander ensuite à `read` de lire `secret.txt` (exclu par `.agentignore`) : un accord est toujours demandé. Consulter `/permissions` : le mode `YOLO` et le maintien des règles `.agentignore` sont explicites.
+- [ ] Dans un environnement isolé, demander au modèle d’exécuter `echo maki` via le shell en mode `Normal` et refuser : la commande ne démarre pas. Passer en `YOLO` via `/mode` et répéter : la commande s’exécute une seule fois sans confirmation.
+- [ ] Taper `/clear`, puis changer de modèle avec `/model` : l’indicateur `YOLO` reste visible. Désactiver `read` avec `/tools disable read` : `/tools` le montre toujours désactivé. Lancer `/compact` (après un échange) : la confirmation manuelle reste exigée.
+- [ ] Quitter et relancer Maki : l’indicateur `YOLO` a disparu, le mode est revenu à `Normal` et la même lecture extérieure nécessite à nouveau un accord.

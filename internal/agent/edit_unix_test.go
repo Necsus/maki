@@ -113,7 +113,7 @@ func TestEditChecksSnapshotBeforePublishing(t *testing.T) {
 				}
 				writeReadFile(t, path, baseline)
 			case "règles":
-				writeReadFile(t, ".gitignore", "*.go\n")
+				writeReadFile(t, ".agentignore", "*.go\n")
 			case "panne d’écriture":
 				// Utiliser un descripteur non répertoire fait échouer la création du temporaire.
 				file, err := os.Open(path)

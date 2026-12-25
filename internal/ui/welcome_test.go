@@ -168,7 +168,7 @@ func TestWelcomeConversation(t *testing.T) {
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m.resize(64, 18)
-	for range 2 {
+	for range 3 {
 		m.Update(tea.KeyMsg{Type: tea.KeyPgUp})
 	}
 	log := transcript(m)

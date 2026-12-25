@@ -29,7 +29,13 @@ Le binaire publié vérifie les mises à jour sur GitHub au démarrage en plein 
 
 ### Lancer depuis les sources
 
-**En plein écran, Maki sélectionne par défaut `read`, le shell natif, `edit` et `write` et ne propose au modèle que les outils disponibles.** Dans le dossier de lancement, `read` peut transmettre sans confirmation tout fichier texte non ignoré par `.gitignore`, même caché ou sensible et même à un modèle distant. [`edit` peut modifier un passage](GUIDE.md#modifier-un-passage) et [`write` peut créer ou réécrire un fichier texte](GUIDE.md#creer-ou-reecrire-un-fichier), sans confirmation dans le même périmètre (sauf pour modifier `.gitignore`). [`bash` (macOS/Linux) ou `powershell` (Windows)](GUIDE.md#exécuter-une-commande-shell) exécute des commandes locales avec les droits de l’utilisateur sans confirmation et peut transmettre leur sortie au modèle. Ce shell a accès au réseau, à l’environnement et aux fichiers accessibles à l’utilisateur, même hors du projet ou ignorés par Git. Maki demande un [accord ponctuel pour chaque exception des outils de fichiers](GUIDE.md#autoriser-un-accès-hors-périmètre). Ajoute `-tools=` pour démarrer sans outils. [Les outils facultatifs](GUIDE.md#choisir-les-outils-proposés) `ls` et `find` peuvent transmettre des noms cachés ou ignorés, et `grep` des lignes de fichiers admissibles, sans confirmation.
+**En mode interactif, Maki transmet automatiquement les [consignes `AGENTS.md`](GUIDE.md#consignes-agentsmd) au modèle sélectionné.** Il lit `~/.maki/AGENTS.md` puis `./AGENTS.md` au lancement, même sans outils. Dans un projet inconnu, inspecte `/context` avant le premier envoi. `/clear` conserve les consignes.
+
+**En plein écran, Maki sélectionne par défaut `read`, le shell natif, `edit` et `write` et ne propose au modèle que les outils disponibles.** Dans le dossier de lancement, `read` peut transmettre sans confirmation tout fichier texte non exclu par [`.agentignore`](GUIDE.md#exclusions-avec-agentignore), même caché ou sensible et même à un modèle distant. **Maki n’utilise pas `.gitignore`, même en l’absence de `.agentignore`.** [`edit` peut modifier un passage](GUIDE.md#modifier-un-passage) et [`write` peut créer ou réécrire un fichier texte](GUIDE.md#creer-ou-reecrire-un-fichier), sans confirmation dans le même périmètre (sauf pour créer ou modifier `.agentignore`). Maki demande un [accord ponctuel pour chaque exception des outils de fichiers](GUIDE.md#autoriser-un-accès-hors-périmètre).
+
+**Chaque lancement de [`bash` (macOS/Linux) ou `powershell` (Windows)](GUIDE.md#exécuter-une-commande-shell) exige ton accord.** Pour `pwd` et, sous PowerShell, `Get-Location`, Maki renvoie directement au modèle le chemin du dossier de lancement, sans confirmation ni processus. Une commande approuvée s’exécute avec tes droits et sa sortie est transmise au modèle. Elle peut accéder au réseau, à l’environnement et aux fichiers hors projet ou exclus par `.agentignore`. En plein écran, `/mode` permet de passer temporairement en [mode `YOLO`](GUIDE.md#mode-dautorisation-normal-et-yolo) (non mémorisé, recommandé uniquement dans un environnement isolé sans secrets).
+
+Ajoute `-tools=` pour démarrer sans outils. [Les outils facultatifs](GUIDE.md#choisir-les-outils-proposés) `ls` et `find` peuvent transmettre des noms cachés ou ignorés, et `grep` des lignes de fichiers admissibles, sans confirmation.
 
 Avec **Go 1.24 ou plus récent**, à la racine du dépôt :
 
@@ -37,7 +43,7 @@ Avec **Go 1.24 ou plus récent**, à la racine du dépôt :
 go run ./cmd/maki
 ```
 
-Au premier lancement, choisis [un fournisseur](GUIDE.md#fournisseurs), puis un modèle. Pour Ollama ou oMLX, démarre d’abord le serveur avec un modèle disponible. Les lancements suivants reprennent le dernier choix s’il est disponible, mais la conversation repart de zéro. En plein écran, `-provider opencode` et `-provider opencode-go` ouvrent directement le catalogue de l’offre demandée. Hors plein écran, précise également `-model IDENTIFIANT`.
+Au premier lancement, choisis [un fournisseur](GUIDE.md#fournisseurs), puis un modèle. Pour Ollama ou oMLX, démarre d’abord le serveur avec un modèle disponible. Les lancements suivants reprennent le [dernier choix](GUIDE.md#choix-mémorisé) enregistré dans `~/.maki/state.json` s’il est disponible, mais la conversation repart de zéro. En plein écran, `-provider opencode` et `-provider opencode-go` ouvrent directement le catalogue de l’offre demandée. Hors plein écran, précise également `-model IDENTIFIANT`.
 
 ## Conversation
 

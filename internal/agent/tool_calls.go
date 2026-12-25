@@ -102,6 +102,7 @@ type ToolExecution struct {
 	Mutation          *MutationResult // Aperçu local : jamais copié dans un ToolExchange.
 	Output            string          // Aperçu local borné, jamais copié dans un ToolExchange.
 	CommandFailed     bool            // Statut de la commande, distinct d’une erreur de l’outil.
+	ShellDirect       bool            // Réponse du harnais sans démarrer de processus.
 }
 
 // ToolProgress décrit un aperçu local transitoire pendant l’exécution d’un outil.
@@ -114,10 +115,13 @@ type ToolProgress struct {
 // ToolScope identifie l’exception et les arguments exacts autorisés pour cet appel.
 type ToolScope struct {
 	Tool, Path, Pattern string
+	Command             string
+	TimeoutSec          int
 	Operation           string
 	OldText, NewText    string
 	Start, Count        int
 	Outside             bool
+	Ignored             bool
 	IgnoreRule          bool
 }
 
@@ -136,8 +140,16 @@ const (
 	ToolApproved
 )
 
+type ToolMode uint8
+
+const (
+	ToolModeNormal ToolMode = iota
+	ToolModeYOLO
+)
+
 // Sans Approve, un outil soumis à confirmation ne peut pas s’exécuter.
 type ToolHooks struct {
+	Mode     ToolMode
 	Observe  func(ToolExecution)
 	Approve  func(ToolConsent) ToolDecision
 	Progress func(ToolProgress)
@@ -145,10 +157,25 @@ type ToolHooks struct {
 
 type toolProgressKey struct{}
 type toolExecutionKey struct{}
+type toolModeKey struct{}
 
 func toolProgressFromContext(ctx context.Context) func(ToolProgress) {
 	fn, _ := ctx.Value(toolProgressKey{}).(func(ToolProgress))
 	return fn
+}
+
+func toolModeYOLO(ctx context.Context) bool {
+	mode, _ := ctx.Value(toolModeKey{}).(ToolMode)
+	return mode == ToolModeYOLO
+}
+
+// YOLO lève les confirmations du shell et du périmètre hors dossier de lancement,
+// mais conserve les règles d’exclusion .agentignore des outils de fichiers.
+func yoloAllows(scope ToolScope) bool {
+	if scope.IgnoreRule || scope.Ignored {
+		return false
+	}
+	return IsShellTool(scope.Tool) || scope.Outside
 }
 
 func checkCall(call ToolCall, offered, known []catalogTool) (Tool, map[string]any, string) {
@@ -301,11 +328,17 @@ func runTool(ctx context.Context, tool Tool, args map[string]any, received strin
 	if hooks.Progress != nil {
 		ctx = context.WithValue(ctx, toolProgressKey{}, hooks.Progress)
 	}
+	if hooks.Mode == ToolModeYOLO {
+		ctx = context.WithValue(ctx, toolModeKey{}, ToolModeYOLO)
+	}
 	ctx = context.WithValue(ctx, toolExecutionKey{}, &event)
 	authorize := func(consent ToolConsent) error {
 		if err := ctx.Err(); err != nil {
 			event.Refused = true
 			return err
+		}
+		if hooks.Mode == ToolModeYOLO && yoloAllows(consent.Scope) {
+			return nil
 		}
 		decision := ToolRefused
 		if hooks.Approve != nil {
@@ -317,6 +350,12 @@ func runTool(ctx context.Context, tool Tool, args map[string]any, received strin
 		}
 		if decision != ToolApproved {
 			event.Refused = true
+			if IsShellTool(tool.Name) {
+				if hooks.Approve == nil {
+					return errShellNoApproval
+				}
+				return errors.New("Approval denied: command not run.")
+			}
 			return errors.New("Approval denied: the target was not accessed and no result was sent for this call.")
 		}
 		return nil

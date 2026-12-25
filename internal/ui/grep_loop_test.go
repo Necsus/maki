@@ -21,7 +21,7 @@ func TestAutomaticGrepAndHistoryAcrossProviders(t *testing.T) {
 	writeToolFixture(t, "docs/exemple.txt", "axb voisin\na.b à transmettre\nvoisin du dessous\n"+strings.Repeat("a.b ", 1200))
 	writeToolFixture(t, "docs/binaire.txt", "a.b fichier binaire\n\x00")
 	writeToolFixture(t, "docs/ignore.txt", "a.b fichier ignoré")
-	writeToolFixture(t, ".gitignore", "docs/ignore.txt\n")
+	writeToolFixture(t, ".agentignore", "docs/ignore.txt\n")
 	if err := os.Symlink("exemple.txt", "docs/lien.txt"); err != nil {
 		t.Fatal(err)
 	}

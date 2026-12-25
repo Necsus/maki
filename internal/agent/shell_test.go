@@ -16,6 +16,8 @@ type fakeShellExecutor struct {
 	run func(context.Context, ShellRequest) (ShellResult, error)
 }
 
+func (fakeShellExecutor) LaunchDir() string { return "/test/project" }
+
 func (f fakeShellExecutor) Run(ctx context.Context, req ShellRequest) (ShellResult, error) {
 	return f.run(ctx, req)
 }
@@ -39,10 +41,10 @@ func TestShellArgumentValidation(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"", "   \n\t ", "echo \x00", strings.Repeat("a", maxShellCommandBytes+1)} {
-		if _, err := runShellTool(t.Context(), bashName, fakeShellExecutor{run: func(context.Context, ShellRequest) (ShellResult, error) {
-			t.Fatal("ne doit pas exécuter une commande invalide")
-			return ShellResult{}, nil
-		}}, map[string]any{"command": bad, "timeout": 10}); !errors.Is(err, errShellInvalidCommand) {
+		if _, err := tool.Run(t.Context(), map[string]any{"command": bad, "timeout": 10}, func(ToolConsent) error {
+			t.Fatal("demande d’accord pour une commande invalide")
+			return nil
+		}); !errors.Is(err, errShellInvalidCommand) {
 			t.Errorf("commande invalide %q : err=%v", bad[:min(len(bad), 20)], err)
 		}
 	}
@@ -136,6 +138,7 @@ func TestShellTwoSuccessiveCommandsInOneTurn(t *testing.T) {
 	})
 	a := NewFromCatalog(p, "fictif")
 	conv, err := a.AskWithTools(t.Context(), NewConversation(), "Deux commandes", io.Discard, selection, ToolHooks{
+		Approve:  func(ToolConsent) ToolDecision { return ToolApproved },
 		Progress: func(tp ToolProgress) { progressSeen = append(progressSeen, tp.Output) },
 	})
 	if err != nil || launches != 2 || len(prompts) != 3 || !slices.Equal(progressSeen, []string{"", "progression-intermediaire", "", "progression-intermediaire"}) {
@@ -172,7 +175,11 @@ func TestShellDisallowedInBatch(t *testing.T) {
 		}}
 	})
 	a := NewFromCatalog(p, "fictif")
-	if _, err := a.AskWithTools(t.Context(), NewConversation(), "Lot", io.Discard, selection, ToolHooks{}); err == nil || launches != 0 {
+	hooks := ToolHooks{Approve: func(ToolConsent) ToolDecision {
+		t.Fatal("demande d’accord avant rejet du lot")
+		return ToolRefused
+	}}
+	if _, err := a.AskWithTools(t.Context(), NewConversation(), "Lot", io.Discard, selection, hooks); err == nil || launches != 0 {
 		t.Fatalf("lot non bloqué : err=%v launches=%d", err, launches)
 	}
 }
@@ -220,7 +227,9 @@ func TestShellOutcomesAndNoReplay(t *testing.T) {
 				return Usage{}, err
 			})
 			a := NewFromCatalog(p, "fictif")
-			conv, err := a.AskWithTools(t.Context(), NewConversation(), "Essai", io.Discard, selection, ToolHooks{})
+			conv, err := a.AskWithTools(t.Context(), NewConversation(), "Essai", io.Discard, selection, ToolHooks{
+				Approve: func(ToolConsent) ToolDecision { return ToolApproved },
+			})
 			if (err != nil) != tc.wantErr || launches != 1 || sends != tc.wantSends {
 				t.Fatalf("err=%v (wantErr=%v), launches=%d, sends=%d (want %d)", err, tc.wantErr, launches, sends, tc.wantSends)
 			}
@@ -264,7 +273,7 @@ func TestPowerShellToolContract(t *testing.T) {
 	if args == nil || args["timeout"] != defaultShellTimeoutSec {
 		t.Fatalf("arguments powershell invalides : %+v", args)
 	}
-	out, err := tool.Run(t.Context(), args, nil)
+	out, err := tool.Run(t.Context(), args, func(ToolConsent) error { return nil })
 	if err != nil || gotCmd != "Write-Output PS_OK" || !strings.Contains(out, "PS_OK") {
 		t.Fatalf("powershell : out=%q err=%v", out, err)
 	}

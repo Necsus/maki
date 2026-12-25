@@ -4,7 +4,7 @@
 
 ## Lancement
 
-**En plein écran, le [shell](#exécuter-une-commande-shell) est activé par défaut quand il est disponible.** Le modèle peut exécuter des commandes sans confirmation avec tes droits et recevoir leur sortie. Pour commencer sans outils, utilise `go run ./cmd/maki -tools=`.
+**En plein écran, le [shell](#exécuter-une-commande-shell) est activé par défaut quand il est disponible.** Maki te demande un accord avant chaque lancement du shell. Les commandes approuvées s’exécutent avec tes droits et leur sortie est transmise au modèle. Pour commencer sans outils, utilise `go run ./cmd/maki -tools=`.
 
 Les exemples utilisent les sources depuis la racine du dépôt. Avec une version installée, remplace `go run ./cmd/maki` par `maki`. Remplace `qwen3:4b` par le nom d’un modèle installé chez toi.
 
@@ -27,13 +27,9 @@ Le chargement du catalogue et la vérification du modèle ont chacun un délai d
 
 ### Choix mémorisé
 
-Dès que tu valides un modèle dans un menu, même sans poser de question, Maki enregistre uniquement `provider` et `model` dans `maki/state.json` sous le [répertoire de configuration utilisateur](https://pkg.go.dev/os#UserConfigDir). Ce choix est commun à tous les dossiers de lancement. `opencode` et `opencode-go` restent deux valeurs distinctes de `provider`, même si elles proposent le même identifiant de modèle.
+Dès que tu valides un modèle dans un menu, même sans poser de question, Maki enregistre uniquement `provider` et `model` dans `~/.maki/state.json`. `~` désigne ton [dossier personnel](https://pkg.go.dev/os#UserHomeDir) (`%USERPROFILE%` sous Windows). Maki ne consulte plus l’ancien emplacement et ne déplace pas l’ancien fichier. Sélectionne à nouveau ton modèle pour enregistrer le choix au nouvel emplacement.
 
-| Système | Emplacement par défaut |
-| --- | --- |
-| Windows | `%AppData%\maki\state.json` |
-| macOS | `~/Library/Application Support/maki/state.json` |
-| Linux | `$XDG_CONFIG_HOME/maki/state.json` ou `~/.config/maki/state.json` |
+Ce choix est commun à tous les dossiers de lancement. `opencode` et `opencode-go` restent deux valeurs distinctes de `provider`, même si elles proposent le même identifiant de modèle.
 
 Annuler une sélection, lancer Maki avec `-model`, utiliser un script, taper `/clear` ou se déconnecter ne remplace pas ce choix. Si le fichier est absent ou invalide, les menus restent disponibles. Si l’écriture échoue, Maki te prévient et tu peux continuer la conversation.
 
@@ -140,15 +136,29 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | --- | --- |
 | `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
 | `/model` | Changer de modèle dans le catalogue du fournisseur actif. |
-| `/context` | Inspecter l’instruction de Maki, les définitions d’outils proposées, les échanges du prochain envoi et les mesures du dernier tour réussi. |
+| `/context` | Inspecter l’instruction de Maki, les [consignes `AGENTS.md`](#consignes-agentsmd), les outils proposés, les échanges du prochain envoi et les mesures du dernier tour réussi. |
 | `/cost` | [Consulter le coût estimé de la session](#lire-le-coût-estimé), sans envoi. Disponible en plein écran. |
 | `/tools` | Afficher ou [modifier la sélection d’outils](#choisir-les-outils-proposés) sans contacter le fournisseur. |
-| `/permissions` | Consulter la [règle d’accord des outils](#autoriser-un-accès-hors-périmètre) en plein écran, sans contacter le fournisseur. |
+| `/permissions` | Consulter les règles d’accord des [outils de fichiers](#autoriser-un-accès-hors-périmètre) et du [shell](#exécuter-une-commande-shell) en plein écran, sans contacter le fournisseur. |
+| `/mode` | Choisir le [mode d’autorisation](#mode-dautorisation-normal-et-yolo) (`Normal` ou `YOLO`) pour la session en cours, en plein écran. |
+| `/harness` | [Choisir le harnais actif](#choisir-un-harnais-avec-harness) (`Maki` ou `Antigravity`) pour la session en cours, en plein écran. |
 | `/clear` | Vider le contexte et ses mesures, puis revenir à l’accueil en plein écran. |
 | `/compact` | Demander au modèle de remplacer les échanges en mémoire par un résumé, après confirmation. |
 | `/autocompact` | Activer le compactage automatique après confirmation, ou le désactiver. |
 | `/update` | Vérifier les mises à jour et proposer l’installation. |
 | `/quit` | Quitter Maki. |
+
+### Choisir un harnais avec `/harness`
+
+En plein écran, `/harness` choisit l’agent qui conduit la conversation entre **Maki** (actif au démarrage) et **Antigravity**. `/provider` reste dédié au fournisseur d’inférence du harnais Maki. Le choix de `/harness` n’est pas mémorisé d’un lancement à l’autre et n’existe pas en mode texte. Parcourir le menu ou l’annuler avec `Échap` ne lance aucun processus et ne modifie pas la conversation.
+
+**Prérequis pour Antigravity.** Installe le [CLI officiel `agy`](https://antigravity.google/docs/cli/acp/) et connecte-toi au préalable avec ton compte **Google AI Pro** (`agy login`). Avant de lancer `agy acp --sandbox`, Maki affiche le dossier de travail, le périmètre d’accès du CLI et les conditions de consommation, puis attend ta confirmation.
+
+**Vérifications et limites du forfait.** Avant tout envoi, Maki retire les variables d’environnement susceptibles de basculer vers une clé API ou un projet Google Cloud (`GEMINI_API_KEY`, `AGY_ADC_AUTH`, `GOOGLE_CLOUD_*`), vérifie `~/.gemini/antigravity-cli/settings.json` (blocage si `modelProvider`, `gcp.project`, `useG1Credits: true`, `toolPermission: "always-proceed"`, `allowNonWorkspaceAccess: true` ou des règles `permissions.allow` sont présents), puis contrôle dans ACP le forfait `g1-pro-tier` (`Google AI Pro`) et le mode de revue `default`. Si l’une de ces conditions manque, l’activation est bloquée sans rediriger le message vers Maki. Comme `agy acp` n’expose pas le réglage serveur des crédits IA, vérifie dans Antigravity que le dépassement payant par crédits reste désactivé sur ton compte et compare ton relevé si besoin.
+
+**Commandes disponibles et isolation.** Sous Antigravity, son nom apparaît près de l’éditeur et les compteurs de Maki sont masqués. Les messages ordinaires vont à la même session Antigravity, avec réponses au fil de l’eau, actions et demandes de permission ACP que Maki n’approuve jamais automatiquement (`Échap` interrompt le tour en cours). Antigravity conserve sa propre boucle, ses outils, ses appels au modèle, ses hooks et ses serveurs MCP, et ne suit pas `.agentignore` pour les lectures dans le dossier de travail. Seules `/harness` et `/quit` s’exécutent localement ; les commandes propres à Maki (`/provider`, `/model`, `/context`, `/tools`, `/permissions`, `/mode`, `/clear`, `/compact`, `/cost`, `/autocompact`, `/update`) expliquent comment revenir sur Maki sans modifier sa session ni rien envoyer au CLI.
+
+**Retour sur Maki.** Les conversations et le rappel de saisie restent isolés dans les deux sens, mais le dossier de travail est partagé : changer de harnais n’annule aucune modification de fichier. Revenir sur Maki via `/harness` demande confirmation, ferme le processus Antigravity et restaure la conversation, le fournisseur et le modèle de Maki. Une nouvelle activation d’Antigravity ouvre toujours une session vierge.
 
 ### Mises à jour
 
@@ -207,9 +217,21 @@ Dans iTerm2, tu peux aussi associer `Maj+Espace` à `Send Hex Code` avec la vale
 
 ## Contexte et cache
 
-Quand tu saisis une question au clavier, Maki envoie son instruction fixe dans `instructions`. Dans `input`, il envoie le résumé s’il y en a un, les échanges réussis qui ne sont pas résumés, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
+Quand tu saisis une question au clavier, Maki envoie son instruction fixe puis les consignes `AGENTS.md` actives dans `instructions` sur la route Responses. Dans `input`, il envoie le résumé s’il y en a un, les échanges réussis qui ne sont pas résumés, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
 
 `/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, fais défiler le détail de `/context` et reviens avec `Échap`. En plein écran, `/clear` retire aussi les échanges affichés et revient à l’accueil sans changer de fournisseur ni de modèle. En mode texte, il affiche `Context cleared.` sans effacer ce qui a déjà été imprimé. Cette commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
+
+### Consignes `AGENTS.md`
+
+**En mode interactif, Maki charge les consignes au démarrage et les transmet sans confirmation à chaque modèle sélectionné, même distant.** Vérifie `/context` avant ta première question dans un projet inconnu. Les consignes peuvent apparaître dans les traces `-debug`. N’y mets pas de secrets. `-tools=` ne désactive pas ce chargement.
+
+1. Pour tes préférences, crée `~/.maki/AGENTS.md` (sous Windows, `%USERPROFILE%\.maki\AGENTS.md`).
+2. Pour les conventions du projet, crée `AGENTS.md` dans le dossier où tu lances Maki. Pour l’exclure, ajoute `/AGENTS.md` au [`.agentignore`](#exclusions-avec-agentignore) de ce dossier avant le lancement. Maki ne cherche ni dans les parents ni dans les sous-dossiers.
+3. Tape `/context` : tu vois l’instruction de Maki, puis la source globale et la source du projet avec leur état. Le texte du projet peut préciser les conventions globales. Ces consignes ne déclenchent aucun outil et ne modifient pas les permissions du harnais. Les chemins des sources et leur état ne sont pas ajoutés aux instructions transmises.
+
+Chaque fichier doit être un fichier texte UTF-8 ordinaire de 32 Kio au maximum (64 Kio cumulés). Maki ne crée pas ces fichiers et ne suit ni les liens ni les références dans leur contenu. Un fichier absent ou vide n’ajoute rien. Un fichier illisible, invalide ou trop long reste inactif en entier. Si les deux emplacements coïncident, Maki ne charge le fichier qu’une fois, comme source globale.
+
+Le préfixe reste identique après `/clear`, compactage et changement de fournisseur. Relance Maki pour prendre en compte un changement, y compris une exclusion. Avec une entrée redirigée, Maki ne lit aucun des deux fichiers.
 
 ### Résumer les échanges à la demande
 
@@ -234,7 +256,7 @@ Par défaut, Maki sélectionne `read`, le shell natif (`bash` sur macOS/Linux, `
 
 Tape `/tools` pour voir la sélection (`enabled` ou `disabled`) et les motifs d’indisponibilité (`unavailable`). Pour ajouter `grep` au prochain envoi, tape `/tools enable grep`, même après un démarrage sans outils. Retire-le avec `/tools disable grep`. Ces choix survivent à `/clear` et au changement de fournisseur ou de modèle, mais pas à un redémarrage. La commande fonctionne aussi en mode texte interactif et avec `-debug`, où les outils restent indisponibles.
 
-`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Les [accords ponctuels](#autoriser-un-accès-hors-périmètre) concernent les outils de fichiers. Le shell n’est pas soumis à ces contrôles. Pour n’autoriser que les outils de lecture dédiés, démarre avec `-tools read,ls,find,grep`.
+`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Les [exceptions des outils de fichiers](#autoriser-un-accès-hors-périmètre) et les [lancements du shell](#exécuter-une-commande-shell) nécessitent chacun un accord ponctuel. Pour n’autoriser que les outils de lecture dédiés, démarre avec `-tools read,ls,find,grep`.
 
 Pour ajouter un outil natif depuis les sources, suis la [procédure de développement](DEVELOPPEMENT.md#ajouter-un-outil-natif).
 
@@ -268,9 +290,25 @@ Le modèle choisit s’il appelle l’outil. Pour garder l’inférence sur ta m
 
 Le symbole et le nom de l’outil indiquent le statut local : `✓ read` en vert après un succès, `× read` en rouge si la lecture échoue, `– read` en gris si la demande n’est pas exécutée. Avec `NO_COLOR`, les symboles restent visibles sans couleur. Le motif d’un problème figure sous la trace. Une demande non exécutée montre les arguments reçus sans ajouter de valeurs par défaut. Un succès local reste affiché même si la relance échoue ou est interrompue.
 
-`read` ne filtre pas les fichiers par nom, caractère, extension, caractère caché ou présomption de sensibilité. Maki lit des extraits UTF-8 sans octet NUL dans les fichiers ordinaires, y compris les fichiers cachés, Unicode ou sans extension. **Sans règle `.gitignore` applicable, un fichier sensible dans le dossier de lancement peut être lu, modifié ou transmis automatiquement, même à un modèle distant.** Même sous accord, Maki refuse `..`, les liens symboliques, les fichiers à plusieurs liens physiques et les changements de périphérique pendant la lecture depuis la racine autorisée. Une lecture est limitée à 200 lignes, 32 Kio de résultat et 1 Mio parcouru. Une troncature par ces limites est signalée. Si la première ligne demandée n’est pas atteinte, Maki n’envoie pas d’extrait.
+`read` ne filtre pas les fichiers par nom, caractère, extension, caractère caché ou présomption de sensibilité. Maki lit des extraits UTF-8 sans octet NUL dans les fichiers ordinaires, y compris les fichiers cachés, Unicode ou sans extension. **Sans règle `.agentignore` applicable, un fichier sensible dans le dossier de lancement peut être lu, modifié ou transmis automatiquement, même à un modèle distant.** Même sous accord, Maki refuse `..`, les liens symboliques, les fichiers à plusieurs liens physiques et les changements de périphérique pendant la lecture depuis la racine autorisée. Une lecture est limitée à 200 lignes, 32 Kio de résultat et 1 Mio parcouru. Une troncature par ces limites est signalée. Si la première ligne demandée n’est pas atteinte, Maki n’envoie pas d’extrait.
 
-Par défaut, seuls les `.gitignore` entre le dossier de lancement et le dossier du fichier définissent des exclusions automatiques de contenu, même si Git suit le fichier. Une lecture explicite sur un fichier ignoré demande un accord ponctuel sur ce fichier et la plage de lignes demandée. Maki évalue les motifs avec la casse exacte des noms, sans consulter la configuration de Git, son index, `.git/info/exclude` ni les exclusions globales. Il lit au plus 64 Kio par fichier de règles et 256 Kio au total par appel. Si les règles ou le nom exact de la cible ne peuvent pas être vérifiés dans les limites du contrôle, Maki refuse la lecture sans proposer d’exception. Ni les règles ni un extrait refusé ne sont envoyés.
+### Exclusions avec `.agentignore`
+
+Pour exclure des fichiers des accès automatiques de `read`, `grep`, `edit` et `write`, crée un `.agentignore` dans le dossier de lancement ou un sous-dossier. **Maki n’applique jamais les règles de `.gitignore`**, même si `.agentignore` est absent ou vide. Un fichier suivi par Git peut être exclu, et inversement.
+
+```gitignore
+# Exclure les fichiers locaux, sauf le modèle d’exemple
+.env
+.env.*
+!.env.example
+/private/
+```
+
+Les motifs reprennent la syntaxe de `.gitignore`. Dans cet exemple, les trois premiers motifs s’appliquent aussi aux sous-dossiers. `/private/` ne vise que le dossier `private` situé à côté du fichier de règles. Maki lit les `.agentignore` du dossier de lancement jusqu’au dossier de la cible. La dernière règle applicable l’emporte, avec la casse exacte. Une négation `!` ne réinclut pas un fichier dont le dossier parent reste exclu.
+
+Une lecture explicite d’un fichier exclu demande un [accord ponctuel](#autoriser-un-accès-hors-périmètre) sur ce fichier et la plage de lignes demandée. `ls` et `find` peuvent toujours en révéler le nom. Le [shell](#exécuter-une-commande-shell) n’applique pas ces règles.
+
+Maki lit au plus 64 Kio par fichier de règles et 256 Kio au total par appel à `read`. Si les règles ou le nom exact de la cible ne peuvent pas être vérifiés dans les limites du contrôle, Maki refuse la lecture sans proposer d’exception. Ni les règles ni un extrait refusé ne sont envoyés.
 
 ### Modifier un passage
 
@@ -294,13 +332,13 @@ Sur une copie jetable, demande « Crée `Makefile` avec `couleur=bleu` en mode `
 
 **Avec `ls` actif, Maki transmet sans confirmation les listes dans le dossier de lancement, même à un modèle distant.** Pour empêcher de nouvelles listes, tape `/tools disable ls` avant ta question. Pour essayer uniquement `ls`, lance Maki avec `-tools ls` dans un dossier de données fictives et demande « Utilise `ls` sur `.` ». Le chemin est relatif au dossier de lancement.
 
-La liste contient uniquement les noms et types d’entrées immédiates, y compris les noms masqués et ignorés par Git. Les liens sont signalés sans être suivis. Aucun fichier n’est ouvert et aucun sous-répertoire n’est parcouru. Voir un nom dans la liste ne donne pas le droit de lire le fichier : `read` demande un accord ponctuel s’il est ignoré par `.gitignore`. Maki examine au plus 501 entrées et renvoie au plus 500 noms triés dans 50 Kio de résultat. Au-delà d’un plafond, il signale la troncature ; un répertoire vide est signalé séparément. Après un tour réussi, `/context` montre le résultat réutilisé sans nouvel accès au disque. `/clear` le retire des prochains envois.
+La liste contient uniquement les noms et types d’entrées immédiates, y compris les noms masqués et exclus par `.agentignore`. Les liens sont signalés sans être suivis. Aucun fichier n’est ouvert et aucun sous-répertoire n’est parcouru. Voir un nom dans la liste ne donne pas le droit de lire le fichier : `read` demande un accord ponctuel s’il est exclu par `.agentignore`. Maki examine au plus 501 entrées et renvoie au plus 500 noms triés dans 50 Kio de résultat. Au-delà d’un plafond, il signale la troncature ; un répertoire vide est signalé séparément. Après un tour réussi, `/context` montre le résultat réutilisé sans nouvel accès au disque. `/clear` le retire des prochains envois.
 
 ### Autoriser un accès hors périmètre
 
-Depuis le dossier de lancement, `ls` et `find` listent aussi les entrées cachées ou ignorées. `read`, `edit`, `write` et `grep` appliquent uniquement les exclusions `.gitignore`. Un `read`, `edit` ou `write` sur un fichier ignoré, une création ou modification de `.gitignore`, ou un `grep` sur un dossier de départ ignoré demande un accord ponctuel. Un `grep` dans un dossier admis saute les descendants ignorés sans demander d’accord. Si tu autorises un dossier ignoré, les exclusions sous ce dossier restent actives. Sans `.gitignore` applicable, un fichier sensible présent dans le dossier de lancement peut être lu, modifié ou transmis automatiquement, même à un modèle distant.
+Depuis le dossier de lancement, `ls` et `find` listent aussi les entrées cachées ou ignorées. Un `read`, `edit` ou `write` sur un fichier exclu par [`.agentignore`](#exclusions-avec-agentignore), une création ou modification de `.agentignore`, ou un `grep` sur un dossier de départ exclu demande un accord ponctuel. Un `grep` dans un dossier admis saute les descendants ignorés sans demander d’accord. Si tu autorises un dossier ignoré, les exclusions sous ce dossier restent actives.
 
-Pour une cible extérieure, indique son chemin absolu sans lien symbolique. Un chemin absolu situé dans le dossier de lancement reste intérieur ; un dossier voisin au préfixe commun reste extérieur. L’accord couvre uniquement cette opération sur la cible désignée, pas ses voisines ni un appel suivant. Un `grep` extérieur applique les exclusions à partir du dossier approuvé, y compris les `.gitignore` de son sous-arbre. Pour une lecture extérieure, l’accord porte sur ce fichier et peut autoriser sa lecture même s’il serait ignoré. `find` et `grep` rendent les chemins extérieurs en absolu.
+Pour une cible extérieure, indique son chemin absolu sans lien symbolique. Un chemin absolu situé dans le dossier de lancement reste intérieur ; un dossier voisin au préfixe commun reste extérieur. L’accord couvre uniquement cette opération sur la cible désignée, pas ses voisines ni un appel suivant. Un `grep` extérieur applique les exclusions à partir du dossier approuvé, y compris les `.agentignore` de son sous-arbre. Pour une lecture extérieure, l’accord porte sur ce fichier et peut autoriser sa lecture même s’il serait ignoré. `find` et `grep` rendent les chemins extérieurs en absolu.
 
 Un panneau remplace la zone de saisie sous la conversation. Il montre l’outil, les arguments, le motif de l’exception, les données transmissibles et le destinataire. Pour `edit` et `write`, l’aperçu montre la modification demandée avant toute vérification du contenu sur disque.
 
@@ -310,11 +348,20 @@ Dans un lot, un refus arrête les appels suivants et aucun résultat de ce lot n
 
 La même règle s’applique à tous les fournisseurs. Chaque accord vaut pour ce seul appel et n’est jamais réutilisé pour la session : un second appel identique déclenche une nouvelle demande. Les résultats déjà transmis restent dans le contexte après un changement de fournisseur ; `/clear` les retire des prochains envois sans annuler un envoi passé. `/permissions` rappelle cette règle localement, sans requête au modèle.
 
+### Mode d’autorisation (`Normal` et `YOLO`)
+
+Par défaut, Maki démarre toujours en mode `Normal`. En plein écran, tape `/mode` pour choisir entre `Normal` et `YOLO` (ou directement `/mode yolo` et `/mode normal`).
+
+**En mode `YOLO`, Maki autorise sans confirmation les commandes du shell et les accès des outils de fichiers hors du dossier de lancement.** Un indicateur `YOLO` reste affiché en permanence dans l’interface, même avec `NO_COLOR`, et `/permissions` rappelle le mode actif. Cet état survit à `/clear` et aux changements de fournisseur ou de modèle, mais n’est jamais mémorisé : quitter puis relancer Maki revient au mode `Normal`.
+
+- **Ce que `YOLO` conserve** : les exclusions [`.agentignore`](#exclusions-avec-agentignore) et la création ou modification de `.agentignore` exigent toujours ton accord pour les outils de fichiers (`read`, `grep`, `edit`, `write`). Les outils désactivés ou indisponibles, la validation des arguments, les contrôles d’intégrité, l’interruption (`Échap`) et les confirmations propres aux commandes utilisateur (`/compact`, `/autocompact`, `/update`, déconnexion) restent inchangés.
+- **Risque du shell** : le shell natif n’applique pas `.agentignore` et n’est pas confiné. En `YOLO`, une commande demandée par le modèle peut modifier des fichiers hors projet, utiliser le réseau et transmettre des données à un fournisseur distant avec tes droits. Utilise `YOLO` uniquement dans un environnement isolé sans secrets : un dossier jetable seul ne confine pas le shell.
+
 ### Retrouver des fichiers par nom
 
 Dans un dossier d’essai, lance Maki avec `-tools find` et demande « Utilise `find` dans `src` avec le motif `*.go` ». `path` vaut `.` pour le dossier de lancement ou un chemin relatif pour un sous-dossier. Le motif, limité à 255 octets, porte sur le nom seul et respecte la casse. Il accepte `*`, `?`, les classes comme `[0-9]` et l’échappement par `\`, mais pas `/`. La recherche est déjà récursive : `**` n’a pas de signification particulière.
 
-Dans le dossier de lancement, `find` peut transmettre les chemins trouvés sans confirmation, même à un modèle distant. Pour empêcher de nouveaux parcours, tape `/tools disable find` avant ta question. Comme `ls`, `find` inclut les noms masqués et ignorés par Git. Il ne suit pas les liens symboliques, ne traverse pas de changement de périphérique et n’ouvre aucun fichier. Seuls les chemins correspondants de fichiers ordinaires sont renvoyés, par exemple `"src/pkg/main.go"`, relativement au dossier de lancement pour cette recherche.
+Dans le dossier de lancement, `find` peut transmettre les chemins trouvés sans confirmation, même à un modèle distant. Pour empêcher de nouveaux parcours, tape `/tools disable find` avant ta question. Comme `ls`, `find` inclut les noms masqués et exclus par `.agentignore`. Il ne suit pas les liens symboliques, ne traverse pas de changement de périphérique et n’ouvre aucun fichier. Seuls les chemins correspondants de fichiers ordinaires sont renvoyés, par exemple `"src/pkg/main.go"`, relativement au dossier de lancement pour cette recherche.
 
 Une recherche couvre au plus 8 niveaux de sous-dossiers depuis le départ et 2 000 entrées examinées, même sans correspondance. Elle renvoie au plus 500 chemins dans 50 Kio. Si un plafond empêche de terminer le parcours ou de renvoyer tous les chemins, le résultat est marqué incomplet. Seul un parcours complet peut conclure à l’absence de correspondance. Après un tour réussi, `/context` montre le résultat réutilisé sans nouveau parcours, même après un changement de fournisseur. `/clear` le retire des prochains envois.
 
@@ -324,13 +371,20 @@ Dans un dossier de données fictives, crée `exemple.txt` avec `axb` puis `a.b` 
 
 Dans le périmètre automatique, `grep` lit plusieurs fichiers et peut transmettre chaque ligne correspondante sans confirmation, même à un modèle distant. La ligne peut contenir des données sensibles en plus de la chaîne cherchée. Tape `/tools disable grep` pour empêcher de nouveaux parcours. Après un tour réussi, les extraits restent dans `/context` et suivent le prochain envoi, même après un changement de fournisseur, sans rouvrir les fichiers. `/clear` les retire du contexte mais n’annule pas un envoi déjà effectué. La trace du fil montre la demande et son statut, sans recopier les lignes.
 
-`grep` reprend les [exclusions `.gitignore` de `read`](#observer-une-lecture), sans filtrer par extension, et vérifie que chaque fichier ordinaire non ignoré est entièrement en UTF-8 et sans octet NUL. Il n’ouvre pas un fichier non ordinaire ni ne suit un lien. La recherche couvre au plus 8 niveaux et 2 000 entrées de parcours. Maki lit au plus 1 Mio par fichier et 8 Mio au total, lectures répétées des règles `.gitignore` comprises. Il renvoie au plus 100 lignes dans 32 Kio et omet celles de plus de 4 Kio. Les guillemets délimitent le chemin et le texte ; les caractères de contrôle sont échappés. Si une limite force une omission ou qu’une lecture dans le sous-arbre ne peut pas être vérifiée, le résultat est marqué incomplet, même sans correspondance.
+`grep` reprend les [exclusions `.agentignore` de `read`](#exclusions-avec-agentignore), sans filtrer par extension, et vérifie que chaque fichier ordinaire non ignoré est entièrement en UTF-8 et sans octet NUL. Il n’ouvre pas un fichier non ordinaire ni ne suit un lien. La recherche couvre au plus 8 niveaux et 2 000 entrées de parcours. Maki lit au plus 1 Mio par fichier et 8 Mio au total, lectures répétées des règles `.agentignore` comprises. Il renvoie au plus 100 lignes dans 32 Kio et omet celles de plus de 4 Kio. Les guillemets délimitent le chemin et le texte ; les caractères de contrôle sont échappés. Si une limite force une omission ou qu’une lecture dans le sous-arbre ne peut pas être vérifiée, le résultat est marqué incomplet, même sans correspondance.
 
 ### Exécuter une commande shell
 
-**Avec `bash` (macOS et Linux, affiché `$`) ou `powershell` (Windows, affiché `PS>`) actif, Maki exécute des commandes locales non interactives avec les droits de l’utilisateur, sans confirmation ni confinement noyau, et renvoie leur sortie combinée au modèle, même distant.** Le shell hérite de l’environnement et peut accéder au réseau, lire ou modifier des fichiers ignorés ou extérieurs au projet. Ni `.gitignore` ni la désactivation des outils de fichiers ne l’en empêchent. Tape `/tools disable bash` (ou `/tools disable powershell` sous Windows) pour empêcher de nouvelles exécutions. Les résultats déjà transmis restent dans `/context` après un changement de fournisseur ; `/clear` les retire des prochains envois sans annuler un envoi passé ni annuler les effets locaux de la commande.
+**Maki te demande ton accord avant chaque lancement de `bash` (macOS et Linux, affiché `$`) ou `powershell` (Windows, affiché `PS>`).** Tape `/permissions` pour consulter les règles sans contacter le fournisseur.
 
-Chaque appel lance un nouveau shell non interactif dans le dossier de lancement (`/bin/bash`, puis `bash`, `/bin/sh` ou `sh` par ordre de préférence sur Unix ; `pwsh.exe` sinon `powershell.exe` avec sortie UTF-8 sur Windows). Un `cd` n’affecte pas les appels suivants. Le modèle fournit `command` et un délai facultatif `timeout` (1 à 600 s, 120 s par défaut). La sortie combinée (`stdout` et `stderr`) est tronquée en mémoire aux dernières 2 000 lignes ou 50 Kio ; le fil affiche `… $` ou `… PS>` dès le début, même sans sortie, puis `✓` en cas de succès ou `×` en cas d’échec. La progression reste locale, sans interprétation des séquences du terminal ni doublon dans le contexte.
+- **Réponse automatique** : pour `pwd` avec les deux outils ou `Get-Location` avec PowerShell, Maki renvoie le chemin du dossier de lancement sans démarrer de processus ni demander d’accord. Le fil indique `automatic (no shell started)`. Le résultat contient le chemin seul, sans tableau PowerShell. Le nom, la casse et les espaces doivent correspondre exactement.
+- **Accord ponctuel** : toute autre commande valide, y compris `pwd -P`, `pwd; echo suite` ou `git status`, attend ton accord. Le panneau affiche la commande entière entre guillemets, le délai, le dossier de lancement, le motif et le destinataire. Les caractères de contrôle sont échappés : `\n` représente un saut de ligne. Maki exécute la commande originale, sans la réécrire.
+
+Choisis `Allow once` puis `Entrée`, ou utilise `Ctrl+Y`. Si les détails ne tiennent pas à l’écran, agrandis la fenêtre pour pouvoir confirmer. `Échap` refuse et arrête le tour sans exécuter la commande ni transmettre de résultat pour cet appel. Une commande identique redemande ton accord, même dans le même tour.
+
+Une commande approuvée s’exécute **avec tes droits, sans confinement**. Le modèle reçoit sa sortie, même à distance. Le shell hérite de l’environnement et peut accéder au réseau, lire ou modifier des fichiers ignorés ou extérieurs au projet. Ni `.agentignore` ni la désactivation des outils de fichiers ne l’en empêchent. Tape `/tools disable bash` (ou `/tools disable powershell` sous Windows) pour empêcher de nouvelles exécutions. Les résultats déjà transmis restent dans `/context` après un changement de fournisseur ; `/clear` les retire des prochains envois sans annuler un envoi passé ni annuler les effets locaux de la commande.
+
+Chaque commande approuvée démarre un nouveau shell non interactif dans le dossier de lancement (`/bin/bash`, puis `bash`, `/bin/sh` ou `sh` par ordre de préférence sur Unix ; `pwsh.exe` sinon `powershell.exe` avec sortie UTF-8 sur Windows). Un `cd` n’affecte pas les appels suivants. Le modèle fournit `command` et un délai facultatif `timeout` (1 à 600 s, 120 s par défaut). La sortie combinée (`stdout` et `stderr`) est tronquée en mémoire aux dernières 2 000 lignes ou 50 Kio ; le fil affiche `… $` ou `… PS>` dès le début, même sans sortie, puis `✓` en cas de succès ou `×` en cas d’échec. La progression reste locale, sans interprétation des séquences du terminal ni doublon dans le contexte.
 
 À l’annulation (`Échap`), à l’échéance du délai ou à la fin du shell, Maki arrête le groupe de processus sur Unix ou le *Job Object* associé à PowerShell sur Windows. Sur Unix, un enfant qui quitte le groupe et ferme ses sorties peut échapper à cet arrêt. Si Maki ne peut pas confirmer l’arrêt du groupe, il le signale et interrompt le tour. Il ne rejoue pas la commande et n’annule pas ses effets. Si aucun shell compatible n’est trouvé, l’outil reste indisponible et n’apparaît pas dans `/context`.
 
@@ -395,7 +449,7 @@ Exemple avec PowerShell :
 "Combien font 2 + 2 ?", "Combien font 3 + 3 ?" | go run ./cmd/maki -model qwen3:4b
 ```
 
-Avec une entrée redirigée, chaque question est indépendante et part sans instruction de Maki. `/context`, `/clear`, `/tools`, `/compact` et `/autocompact` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
+Avec une entrée redirigée, chaque question est indépendante et part sans instruction de Maki ni consigne `AGENTS.md`. `/context`, `/clear`, `/tools`, `/compact` et `/autocompact` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
 
 En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute pas de couleurs aux sorties redirigées ni lorsque `NO_COLOR` est défini. En plein écran, sans couleur, les questions sont plus en retrait que les réponses.
 

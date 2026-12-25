@@ -61,13 +61,15 @@ func runScopedRead(ctx context.Context, launch readRoot, request ReadRequest, au
 		return "", errReadRange
 	}
 	request.Path = target
-	if root.external {
+	if root.external && !toolModeYOLO(ctx) {
 		return readFile(ctx, root, request, true)
 	}
 	text, err := readFile(ctx, root, request, false)
 	if !errors.Is(err, errReadIgnored) {
 		return text, err
 	}
+	scope.Outside = root.external
+	scope.Ignored = true
 	if err := requireToolException(authorize, scope, warning, err); err != nil {
 		return "", err
 	}

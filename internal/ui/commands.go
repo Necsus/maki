@@ -14,14 +14,28 @@ var localCommands = [...]localCommand{
 	{"/provider", "Choose a provider"},
 	{"/model", "Choose a model"},
 	{"/context", "Inspect conversation context"},
-	{"/tools", "Select tools and check availability (commands can run without asking)"},
+	{"/tools", "Select tools and check availability"},
 	{"/permissions", "Inspect tool approval policy"},
+	{"/mode", "Switch approval mode (Normal or YOLO)"},
+	{"/harness", "Switch between Maki and Antigravity"},
 	{"/clear", "Clear the conversation"},
 	{"/compact", "Summarize conversation context"},
 	{"/cost", "Inspect estimated session cost"},
 	{"/autocompact", "Toggle automatic context compaction"},
 	{"/update", "Check for updates"},
 	{"/quit", "Exit Maki"},
+}
+
+var antigravityCommands = [...]localCommand{
+	{"/harness", "Switch between Maki and Antigravity"},
+	{"/quit", "Exit Maki"},
+}
+
+func (m *tui) activeCommands() []localCommand {
+	if m.harness == harnessAntigravity {
+		return antigravityCommands[:]
+	}
+	return localCommands[:]
 }
 
 func (m *tui) description(command localCommand) string {
@@ -52,7 +66,7 @@ func (m *tui) refreshCommandMenu() {
 	menu.draft, menu.cursor = draft, 0
 	menu.matches = menu.matches[:0]
 	if draft != "" {
-		for _, command := range localCommands {
+		for _, command := range m.activeCommands() {
 			if strings.HasPrefix(command.name, draft) {
 				menu.matches = append(menu.matches, command)
 			}

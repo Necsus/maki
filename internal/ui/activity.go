@@ -53,12 +53,17 @@ func (a activity) rule(width int, p palette) string {
 }
 
 func (m *tui) animating() bool {
-	return m.turn != nil && m.turn.ctx.Err() == nil
+	return (m.turn != nil && m.turn.ctx.Err() == nil) ||
+		(m.acpTurn != nil && m.acpTurn.ctx.Err() == nil)
 }
 
 func (m *tui) activityTick() tea.Cmd {
 	if !m.animating() {
 		return nil
+	}
+	if m.acpTurn != nil {
+		t := m.acpTurn
+		return tea.Tick(activityInterval, func(time.Time) tea.Msg { return acpTickMsg{t} })
 	}
 	turn := m.turn
 	return tea.Tick(activityInterval, func(time.Time) tea.Msg { return tickMsg{turn} })

@@ -15,17 +15,6 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
-func awaitToolConsent(t *testing.T, m *tui, tool string) {
-	t.Helper()
-	t.Cleanup(m.turn.cancel)
-	for m.turn != nil && m.toolConsent == nil {
-		m.Update(m.turn.next())
-	}
-	if m.toolConsent == nil || m.toolConsent.request.Scope.Tool != tool {
-		t.Fatalf("demande de %s attendue : %s", tool, transcript(m))
-	}
-}
-
 func externalToolFixture(t *testing.T) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -59,7 +48,7 @@ func TestExternalToolApprovalIsAlwaysOneShot(t *testing.T) {
 		t.Run(tool, func(t *testing.T) {
 			dir := externalToolFixture(t)
 			if tool == "grep" {
-				writeToolFixture(t, filepath.Join(dir, ".gitignore"), "ignore.txt\n")
+				writeToolFixture(t, filepath.Join(dir, ".agentignore"), "ignore.txt\n")
 				writeToolFixture(t, filepath.Join(dir, "ignore.txt"), "témoin ignoré\n")
 			}
 			args := externalToolArgs(t, tool, dir)

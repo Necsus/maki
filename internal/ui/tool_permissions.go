@@ -31,5 +31,18 @@ func permissionsCommand(text string) []string {
 }
 
 func (m *tui) managePermissions([]string) string {
-	return fmt.Sprintf("Recipient: %s\nLaunch directory: %s\n\nNo session approvals. File tool exceptions are approved for one call only.", m.session.destination(), m.dir)
+	if m.mode == agent.ToolModeYOLO {
+		return fmt.Sprintf(`Mode: YOLO (use /mode to switch back to Normal)
+Recipient: %s
+Launch directory: %s
+
+Shell commands and file tool access outside the launch directory are allowed without confirmation.
+.agentignore exclusions and .agentignore edits still require approval for file tools. The shell does not enforce .agentignore.`, m.session.destination(), m.dir)
+	}
+	return fmt.Sprintf(`Mode: Normal (use /mode to switch to YOLO)
+Recipient: %s
+Launch directory: %s
+
+No session approvals. File tool exceptions and shell launches require approval for one call only.
+Automatic: Maki returns the launch directory without starting a shell for exactly "pwd" (bash or powershell) or "Get-Location" (powershell only).`, m.session.destination(), m.dir)
 }

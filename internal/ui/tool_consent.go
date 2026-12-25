@@ -80,12 +80,21 @@ func (m *tui) consentPanel(width int, hint string) string {
 	if s.Tool != "" {
 		b.WriteString(p.gray.paint("  ·  Tool: "))
 		b.WriteString(s.Tool)
-		reason := "Target ignored by .gitignore."
+	}
+	if agent.IsShellTool(s.Tool) {
+		field("Command", strconv.QuoteToASCII(s.Command))
+		field("Timeout", fmt.Sprintf("%ds", s.TimeoutSec))
+		field("Launch dir", strconv.QuoteToASCII(s.Path))
+		field("Reason", "Requires a local shell process.")
+	} else if s.Tool != "" {
+		reason := "Target ignored by .agentignore."
 		switch {
+		case s.IgnoreRule:
+			reason = "Modifies .agentignore exclusion rules."
+		case s.Ignored:
+			reason = "Target ignored by .agentignore."
 		case s.Outside:
 			reason = "Target outside the launch directory."
-		case s.IgnoreRule:
-			reason = "Modifies .gitignore exclusion rules."
 		}
 		field("Target", toolScopeTarget(s))
 		field("Launch dir", m.dir)

@@ -77,23 +77,23 @@ func TestAutomaticEditInUI(t *testing.T) {
 	}
 }
 
-func TestEditGitignoreRequiresOneShotApprovalInUI(t *testing.T) {
+func TestEditAgentIgnoreRequiresOneShotApprovalInUI(t *testing.T) {
 	m, tr := newNativeToolLoop(t,
-		numberedToolCall(1, "edit", editCallArgs(t, ".gitignore", "secret.txt", "")),
-		numberedToolCall(2, "edit", editCallArgs(t, ".gitignore", "secret.txt", "")),
+		numberedToolCall(1, "edit", editCallArgs(t, ".agentignore", "secret.txt", "")),
+		numberedToolCall(2, "edit", editCallArgs(t, ".agentignore", "secret.txt", "")),
 	)
-	writeToolFixture(t, ".gitignore", "secret.txt\n")
-	submitModelTest(m, "Retire secret.txt de .gitignore")
+	writeToolFixture(t, ".agentignore", "secret.txt\n")
+	submitModelTest(m, "Retire secret.txt de .agentignore")
 	awaitToolConsent(t, m, "edit")
 	view := strings.Join(strings.Fields(m.View()), " ")
-	if !strings.Contains(view, "Modifies .gitignore exclusion rules.") || strings.Contains(view, "Ctrl+G") {
+	if !strings.Contains(view, "Modifies .agentignore exclusion rules.") || strings.Contains(view, "Ctrl+G") {
 		t.Fatal(view)
 	}
 	key(m, tea.KeyEsc)
 	finishToolTurnWithoutPrompt(t, m)
-	data, err := os.ReadFile(".gitignore")
+	data, err := os.ReadFile(".agentignore")
 	if err != nil || string(data) != "secret.txt\n" || len(tr.requests) != 1 {
-		t.Fatalf(".gitignore modifié ou relance après refus : %q, %v, %d requêtes", data, err, len(tr.requests))
+		t.Fatalf(".agentignore modifié ou relance après refus : %q, %v, %d requêtes", data, err, len(tr.requests))
 	}
 }
 

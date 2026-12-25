@@ -15,7 +15,7 @@ import (
 
 func TestListIncludesHiddenIgnoredAndLinkNamesOnly(t *testing.T) {
 	makeReadRoot(t)
-	writeReadFile(t, ".gitignore", "cache.txt\n")
+	writeReadFile(t, ".agentignore", "cache.txt\n")
 	writeReadFile(t, "cache.txt", "contenu interne fictif")
 	writeReadFile(t, ".cache.txt", "contenu masqué fictif")
 	writeReadFile(t, "docs/guide/b.txt", "contenu imbriqué fictif")
@@ -32,7 +32,7 @@ func TestListIncludesHiddenIgnoredAndLinkNamesOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := listDirectory(t.Context(), root, ".")
-	want := "file\t\".cache.txt\"\nfile\t\".gitignore\"\nfile\t\"cache.txt\"\ndirectory\t\"docs\"\nsymbolic link\t\"sortie\"\npipe\t\"tube\"\n"
+	want := "file\t\".agentignore\"\nfile\t\".cache.txt\"\nfile\t\"cache.txt\"\ndirectory\t\"docs\"\nsymbolic link\t\"sortie\"\npipe\t\"tube\"\n"
 	if err != nil || got != want {
 		t.Fatalf("liste : %q, %v", got, err)
 	}
@@ -40,7 +40,7 @@ func TestListIncludesHiddenIgnoredAndLinkNamesOnly(t *testing.T) {
 		t.Fatalf("read a accepté %q après ls : %q, %v", "cache.txt", text, err)
 	}
 	if text, err := runIgnoredRead(t, ".cache.txt"); err != nil || !strings.Contains(text, "contenu masqué fictif") {
-		t.Fatalf("read n’a pas lu %q hors .gitignore : %q, %v", ".cache.txt", text, err)
+		t.Fatalf("read n’a pas lu %q hors .agentignore : %q, %v", ".cache.txt", text, err)
 	}
 	for _, path := range []string{"sortie", "sortie/ailleurs", "cache.txt", "absent"} {
 		if got, err := listDirectory(t.Context(), root, path); got != "" || !errors.Is(err, errListDenied) {

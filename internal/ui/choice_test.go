@@ -15,17 +15,12 @@ import (
 func temporaryChoicePath(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("AppData", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
-	config, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rel, err := filepath.Rel(dir, config); err != nil || !filepath.IsLocal(rel) {
+	t.Setenv("USERPROFILE", dir)
+	if makiDir() != filepath.Join(dir, ".maki") {
 		t.Fatal("le répertoire de configuration doit être isolé dans le dossier temporaire")
 	}
-	return filepath.Join(config, "maki", "state.json")
+	return filepath.Join(dir, ".maki", "state.json")
 }
 
 func assertChoice(t *testing.T, path, provider, model string) {
@@ -274,6 +269,12 @@ func TestRedirectedInputIgnoresChoice(t *testing.T) {
 	if err := (modelChoice{"omlx", "second"}).save(path); err != nil {
 		t.Fatal(err)
 	}
+	t.Chdir(t.TempDir())
+	for _, name := range []string{filepath.Join(filepath.Dir(path), "AGENTS.md"), "AGENTS.md"} {
+		if err := os.WriteFile(name, []byte("not for scripts"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	script := filepath.Join(t.TempDir(), "input")
 	if err := os.WriteFile(script, []byte("Q1\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -294,7 +295,7 @@ func TestRedirectedInputIgnoresChoice(t *testing.T) {
 	if err := Run(t.Context(), SessionInfo{Provider: "ollama", Model: "first"}, false, actions); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.requests) != 1 || b.requests[0].model != "first" {
+	if len(b.requests) != 1 || b.requests[0].model != "first" || b.requests[0].instructions != "" {
 		t.Fatalf("le script doit utiliser le modèle explicite : %+v", b.requests)
 	}
 	assertChoice(t, path, "omlx", "second")

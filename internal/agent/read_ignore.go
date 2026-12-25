@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"errors"
+	"io"
+	"os"
 	"regexp"
 	"regexp/syntax"
 	"slices"
@@ -11,15 +13,16 @@ import (
 )
 
 const (
-	readIgnoreName = ".gitignore"
-	maxIgnoreFile  = 64 << 10
-	maxIgnoreRead  = 256 << 10
-	maxIgnoreWork  = 32 << 20
+	readIgnoreName       = ".agentignore"
+	maxIgnoreFile        = 64 << 10
+	maxIgnoreRead        = 256 << 10
+	maxIgnoreWork        = 32 << 20
+	maxIgnoreNameLookups = 16 << 10
 )
 
 var (
-	errReadIgnoreRules = errors.New("read denied: could not verify .gitignore rules")
-	errReadIgnored     = errors.New("read denied: path ignored by .gitignore")
+	errReadIgnoreRules = errors.New("read denied: could not verify " + readIgnoreName + " rules")
+	errReadIgnored     = errors.New("read denied: path ignored by " + readIgnoreName)
 )
 
 type readIgnoreRule struct {
@@ -241,6 +244,27 @@ func writeClassRune(expr *strings.Builder, r rune) {
 		expr.WriteByte('\\')
 	}
 	expr.WriteRune(r)
+}
+
+// Sur un volume insensible à la casse, un alias ne doit pas contourner les exclusions.
+func checkExactName(ctx context.Context, file *os.File, name string, budget *int) error {
+	for *budget > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		names, err := file.Readdirnames(min(64, *budget))
+		*budget -= len(names)
+		if err != nil && err != io.EOF {
+			return errReadIgnoreRules
+		}
+		if slices.Contains(names, name) {
+			return nil
+		}
+		if err == io.EOF || len(names) == 0 {
+			break
+		}
+	}
+	return errReadIgnoreRules
 }
 
 func ignoredReadPath(ctx context.Context, rules []readIgnoreRule, path, name string, dir bool, work *int) (bool, error) {

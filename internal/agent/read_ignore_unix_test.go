@@ -17,14 +17,15 @@ func runIgnoredRead(t *testing.T, path string) (string, error) {
 	return tool.Run(t.Context(), tool.parseArguments(`{"path":"`+path+`"}`), nil)
 }
 
-func TestReadUsesScopedGitignore(t *testing.T) {
+func TestReadUsesScopedAgentIgnore(t *testing.T) {
 	makeReadRoot(t)
-	writeReadFile(t, ".gitignore", "cache.txt\n/ferme/\n!/ferme/visible.txt\n")
-	writeReadFile(t, "docs/.gitignore", "!/cache.txt\n/cache.md\n")
+	writeReadFile(t, ".agentignore", "cache.txt\n/ferme/\n!/ferme/visible.txt\n")
+	writeReadFile(t, "docs/.agentignore", "!/cache.txt\n/cache.md\n")
+	writeReadFile(t, "docs/.gitignore", "cache.txt\n!cache.md\n")
 	if err := os.Mkdir("ferme", 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeReadFile(t, "ferme/.gitignore", "!visible.txt\n")
+	writeReadFile(t, "ferme/.agentignore", "!visible.txt\n")
 	for path, ignored := range map[string]bool{
 		"cache.txt": true, "docs/cache.txt": false, "docs/cache.md": true,
 		"docs/guide/cache.txt": true, "docs/guide/cache.md": false, "ferme/visible.txt": true,
@@ -39,7 +40,7 @@ func TestReadUsesScopedGitignore(t *testing.T) {
 
 func TestReadIgnoreRejectsNameAlias(t *testing.T) {
 	makeReadRoot(t)
-	writeReadFile(t, ".gitignore", "cache.txt\n!Cache.txt\n")
+	writeReadFile(t, ".agentignore", "cache.txt\n!Cache.txt\n")
 	writeReadFile(t, "cache.txt", "contenu fictif")
 	got, err := runIgnoredRead(t, "Cache.txt")
 	if got != "" || !errors.Is(err, errReadIgnoreRules) {
@@ -55,20 +56,20 @@ func TestReadIgnoreRejectsUnavailableRules(t *testing.T) {
 			var err error
 			switch kind {
 			case "lien symbolique":
-				err = os.Symlink("visible.txt", ".gitignore")
+				err = os.Symlink("visible.txt", ".agentignore")
 			case "lien physique":
-				err = os.Link("visible.txt", ".gitignore")
+				err = os.Link("visible.txt", ".agentignore")
 			case "tube":
-				err = unix.Mkfifo(".gitignore", 0600)
+				err = unix.Mkfifo(".agentignore", 0600)
 			case "illisible":
 				if os.Geteuid() == 0 {
 					t.Skip("le superutilisateur peut lire un fichier sans permissions")
 				}
-				err = os.WriteFile(".gitignore", []byte("# commentaire"), 0)
+				err = os.WriteFile(".agentignore", []byte("# commentaire"), 0)
 			case "hors limite":
-				writeReadFile(t, ".gitignore", strings.Repeat("#", maxIgnoreFile+1))
+				writeReadFile(t, ".agentignore", strings.Repeat("#", maxIgnoreFile+1))
 			case "binaire":
-				writeReadFile(t, ".gitignore", "# commentaire\x00\n")
+				writeReadFile(t, ".agentignore", "# commentaire\x00\n")
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -87,14 +88,14 @@ func TestReadIgnoreTotalBytes(t *testing.T) {
 	}
 	data := strings.Repeat("#", maxIgnoreFile)
 	for _, dir := range []string{".", "docs", "docs/guide", "docs/guide/a"} {
-		writeReadFile(t, dir+"/.gitignore", data)
+		writeReadFile(t, dir+"/.agentignore", data)
 	}
 	const path = "docs/guide/a/b/visible.txt"
 	writeReadFile(t, path, "contenu fictif")
 	if got, err := runIgnoredRead(t, path); got != readHeader+"contenu fictif" || err != nil {
 		t.Fatalf("plafond exact refusé : %q, %v", got, err)
 	}
-	writeReadFile(t, "docs/guide/a/b/.gitignore", "\n")
+	writeReadFile(t, "docs/guide/a/b/.agentignore", "\n")
 	if got, err := runIgnoredRead(t, path); got != "" || !errors.Is(err, errReadIgnoreRules) {
 		t.Fatalf("plafond cumulé ignoré : %q, %v", got, err)
 	}
@@ -107,7 +108,7 @@ func TestReadRechecksIgnoreRules(t *testing.T) {
 			const path = "docs/guide/visible.txt"
 			writeReadFile(t, path, "contenu fictif")
 			if action != "création" {
-				writeReadFile(t, "docs/.gitignore", "#isible.txt")
+				writeReadFile(t, "docs/.agentignore", "#isible.txt")
 			}
 			root, err := captureReadRoot()
 			if err != nil {
@@ -131,12 +132,12 @@ func TestReadRechecksIgnoreRules(t *testing.T) {
 			}
 			switch action {
 			case "création", "modification":
-				writeReadFile(t, "docs/.gitignore", "visible.txt")
+				writeReadFile(t, "docs/.agentignore", "visible.txt")
 			case "remplacement":
 				writeReadFile(t, "docs/autre", "visible.txt")
-				err = os.Rename("docs/autre", "docs/.gitignore")
+				err = os.Rename("docs/autre", "docs/.agentignore")
 			case "suppression":
-				err = os.Remove("docs/.gitignore")
+				err = os.Remove("docs/.agentignore")
 			}
 			if err != nil {
 				t.Fatal(err)

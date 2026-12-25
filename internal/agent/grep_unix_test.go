@@ -36,8 +36,8 @@ func TestGrepUsesReadPerimeter(t *testing.T) {
 		"original.txt":               "a.b à plusieurs liens",
 		"docs/guide/cache/local.txt": "a.b dossier ignoré",
 		".git/info/exclude":          "docs/guide/code.go\n",
-		".gitignore":                 "docs/guide/ignore.txt\ndocs/guide/cache/\ndocs/guide/*.go\n",
-		"docs/guide/.gitignore":      "!code.go\n!réinclus.go\n",
+		".agentignore":               "docs/guide/ignore.txt\ndocs/guide/cache/\ndocs/guide/*.go\n",
+		"docs/guide/.agentignore":    "!code.go\n!réinclus.go\n",
 	} {
 		writeReadFile(t, name, text)
 	}
@@ -51,7 +51,7 @@ func TestGrepUsesReadPerimeter(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Une règle non vérifiable ne doit pas être ouverte dans une branche ignorée.
-	if err := os.Symlink("../../../.gitignore", "docs/guide/cache/.gitignore"); err != nil {
+	if err := os.Symlink("../../../.agentignore", "docs/guide/cache/.agentignore"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := grepFiles(t.Context(), root, "docs/guide", "a.b", "")
@@ -91,7 +91,7 @@ func TestGrepBudgetCountsRulesAndFileReads(t *testing.T) {
 	if got, err := grepFiles(t.Context(), root, ".", "absent", ""); err != nil || got != grepEmpty {
 		t.Fatalf("lecture complète à la limite : %q, %v", got, err)
 	}
-	writeReadFile(t, ".gitignore", "# règle sans exclusion\n")
+	writeReadFile(t, ".agentignore", "# règle sans exclusion\n")
 	if got, err := grepFiles(t.Context(), root, ".", "absent", ""); err != nil || got != grepIncomplete {
 		t.Fatalf("les règles n’ont pas consommé le budget : %q, %v", got, err)
 	}
@@ -100,7 +100,7 @@ func TestGrepBudgetCountsRulesAndFileReads(t *testing.T) {
 func TestGrepOversizeAndUnverifiableReadAreIncomplete(t *testing.T) {
 	for _, tc := range []struct{ path, text string }{
 		{"grand.txt", "a.b\n" + strings.Repeat("x", maxGrepFile)},
-		{".gitignore", "#" + strings.Repeat("x", maxIgnoreFile)},
+		{".agentignore", "#" + strings.Repeat("x", maxIgnoreFile)},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			t.Chdir(t.TempDir())

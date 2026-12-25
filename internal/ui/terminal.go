@@ -131,9 +131,25 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 			return fmt.Errorf("display provider and model: %w", err)
 		}
 	}
-	output.conversation = initialContext(interactive)
+	if err := output.initContext(ctx, interactive, os.Stderr); err != nil {
+		return err
+	}
 	output.session = session
 	return output.runText(ctx, a, os.Stdin, buffered)
+}
+
+func (output *terminalText) initContext(ctx context.Context, interactive bool, notices io.Writer) error {
+	output.conversation = initialContext(interactive)
+	if !interactive {
+		return nil
+	}
+	output.conversation.Files = agent.LoadInstructionFiles(ctx, makiDir())
+	if notice := instructionNotice(output.conversation.Files); notice != "" {
+		if _, err := fmt.Fprintln(notices, "AGENTS.md · "+notice); err != nil {
+			return fmt.Errorf("display instruction sources: %w", err)
+		}
+	}
+	return nil
 }
 
 func useTUI(input, output, sharedDebug bool) bool {
@@ -165,6 +181,9 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 		}
 		if output.conversation != nil && permissionsCommand(text) != nil {
 			local = "Tool approvals are available in full-screen mode."
+		}
+		if output.conversation != nil && modeCommand(text) != nil {
+			local = "Approval modes are available in full-screen mode."
 		}
 		if output.conversation != nil && text == "/update" {
 			local = "Run maki update in the terminal."

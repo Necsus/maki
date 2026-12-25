@@ -24,8 +24,9 @@ func runNativeScopeTest(t *testing.T, tool Tool, args map[string]any, approve fu
 	return runTool(t.Context(), tool, parsed, string(data), ToolHooks{Approve: approve})
 }
 
-func TestToolScopesWithoutGitignore(t *testing.T) {
+func TestToolScopesDoNotFallBackToGitignore(t *testing.T) {
 	makeReadRoot(t)
+	writeReadFile(t, ".gitignore", "*\n")
 	root, err := captureReadRoot()
 	if err != nil {
 		t.Fatal(err)
@@ -46,11 +47,12 @@ func TestToolScopesWithoutGitignore(t *testing.T) {
 		{grepDefinition(), map[string]any{"path": ".", "pattern": "témoin"}, []string{"témoin caché", "témoin libre", "témoin unicode go", "témoin sans extension"}},
 		{editDefinition(), map[string]any{"path": ".cache.txt", "old_text": "caché", "new_text": "modifié"}, []string{editApplied}},
 		{writeDefinition(), map[string]any{"path": ".nouveau-café.toml", "operation": writeCreate, "content": "ok\n"}, []string{writeCreated}},
+		{editDefinition(), map[string]any{"path": ".gitignore", "old_text": "*", "new_text": "*.tmp"}, []string{editApplied}},
 	} {
 		asked := false
 		got, err := runNativeScopeTest(t, tc.tool, tc.args, func(ToolConsent) ToolDecision { asked = true; return ToolRefused })
 		if asked || err != nil {
-			t.Fatalf("%s sans .gitignore : accord %v, erreur %v", tc.tool.Name, asked, err)
+			t.Fatalf("%s sans .agentignore : accord %v, erreur %v", tc.tool.Name, asked, err)
 		}
 		for _, want := range tc.want {
 			if !strings.Contains(got, want) {
@@ -62,7 +64,8 @@ func TestToolScopesWithoutGitignore(t *testing.T) {
 
 func TestToolScopesInsideLaunchDirectory(t *testing.T) {
 	makeReadRoot(t)
-	writeReadFile(t, ".gitignore", "ignore.txt\nferme/\n")
+	writeReadFile(t, ".agentignore", "ignore.txt\nferme/\n")
+	writeReadFile(t, ".gitignore", "visible.txt\n!ignore.txt\n")
 	writeReadFile(t, "visible.txt", "témoin visible")
 	writeReadFile(t, "Makefile", "témoin sans extension")
 	writeReadFile(t, "exemple.toml", "témoin autre extension")
@@ -101,7 +104,7 @@ func TestToolScopesInsideLaunchDirectory(t *testing.T) {
 
 func TestExplicitReadExclusionRequiresAnException(t *testing.T) {
 	makeReadRoot(t)
-	writeReadFile(t, ".gitignore", "ignore.txt\n")
+	writeReadFile(t, ".agentignore", "ignore.txt\n")
 	const contents = "témoin exclu"
 	writeReadFile(t, "ignore.txt", contents)
 	root, err := captureReadRoot()
@@ -114,7 +117,7 @@ func TestExplicitReadExclusionRequiresAnException(t *testing.T) {
 			asked := 0
 			got, err := runNativeScopeTest(t, readDefinition(), args, func(consent ToolConsent) ToolDecision {
 				asked++
-				want := ToolScope{Tool: "read", Path: target, Start: 1, Count: 1}
+				want := ToolScope{Tool: "read", Path: target, Start: 1, Count: 1, Ignored: true}
 				if consent.Scope != want {
 					t.Errorf("consentement : %+v, attendu %+v", consent.Scope, want)
 				}
@@ -130,11 +133,11 @@ func TestExplicitReadExclusionRequiresAnException(t *testing.T) {
 
 func TestGrepExceptionDoesNotLiftDescendantExclusions(t *testing.T) {
 	makeReadRoot(t)
-	writeReadFile(t, ".gitignore", "ferme/\n")
+	writeReadFile(t, ".agentignore", "ferme/\n")
 	if err := os.Mkdir("ferme", 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeReadFile(t, "ferme/.gitignore", "ignore.txt\n")
+	writeReadFile(t, "ferme/.agentignore", "ignore.txt\n")
 	writeReadFile(t, "ferme/visible.go", "témoin visible")
 	writeReadFile(t, "ferme/.cache.txt", "témoin caché")
 	writeReadFile(t, "ferme/ignore.txt", "témoin ignoré")
@@ -151,9 +154,9 @@ func TestGrepExceptionDoesNotLiftDescendantExclusions(t *testing.T) {
 	}
 }
 
-func TestGitignoreMutationRequiresApproval(t *testing.T) {
+func TestAgentIgnoreMutationRequiresApproval(t *testing.T) {
 	makeReadRoot(t)
-	writeReadFile(t, ".gitignore", "secret.txt\n")
+	writeReadFile(t, ".agentignore", "secret.txt\n")
 	writeReadFile(t, "secret.txt", "témoin protégé")
 	root, err := captureReadRoot()
 	if err != nil {
@@ -165,21 +168,21 @@ func TestGitignoreMutationRequiresApproval(t *testing.T) {
 		args map[string]any
 		file string
 	}{
-		{"edit racine", editDefinition(), map[string]any{"path": ".gitignore", "old_text": "secret.txt", "new_text": ""}, ".gitignore"},
-		{"edit absolu intérieur", editDefinition(), map[string]any{"path": filepath.Join(root.path, ".gitignore"), "old_text": "secret.txt", "new_text": ""}, ".gitignore"},
-		{"write replace racine", writeDefinition(), map[string]any{"path": ".gitignore", "operation": writeReplace, "content": ""}, ".gitignore"},
-		{"write create sous-dossier", writeDefinition(), map[string]any{"path": "docs/.gitignore", "operation": writeCreate, "content": "!secret.txt\n"}, "docs/.gitignore"},
-		{"write create alias casse", writeDefinition(), map[string]any{"path": "docs/.GITIGNORE", "operation": writeCreate, "content": "!secret.txt\n"}, "docs/.GITIGNORE"},
+		{"edit racine", editDefinition(), map[string]any{"path": ".agentignore", "old_text": "secret.txt", "new_text": ""}, ".agentignore"},
+		{"edit absolu intérieur", editDefinition(), map[string]any{"path": filepath.Join(root.path, ".agentignore"), "old_text": "secret.txt", "new_text": ""}, ".agentignore"},
+		{"write replace racine", writeDefinition(), map[string]any{"path": ".agentignore", "operation": writeReplace, "content": ""}, ".agentignore"},
+		{"write create sous-dossier", writeDefinition(), map[string]any{"path": "docs/.agentignore", "operation": writeCreate, "content": "!secret.txt\n"}, "docs/.agentignore"},
+		{"write create alias casse", writeDefinition(), map[string]any{"path": "docs/.AGENTIGNORE", "operation": writeCreate, "content": "!secret.txt\n"}, "docs/.AGENTIGNORE"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := runNativeScopeTest(t, tc.tool, tc.args, nil); err == nil {
-				t.Fatal("modification de .gitignore acceptée sans accord")
+				t.Fatal("modification de .agentignore acceptée sans accord")
 			}
 			asked := 0
 			if _, err := runNativeScopeTest(t, tc.tool, tc.args, func(c ToolConsent) ToolDecision {
 				asked++
-				if !c.Scope.IgnoreRule || c.Scope.Outside || !strings.Contains(c.Warning, ".gitignore") {
-					t.Errorf("consentement .gitignore incomplet : %+v", c)
+				if !c.Scope.IgnoreRule || c.Scope.Outside || !strings.Contains(c.Warning, ".agentignore") {
+					t.Errorf("consentement .agentignore incomplet : %+v", c)
 				}
 				return ToolRefused
 			}); err == nil || asked != 1 {
@@ -187,12 +190,12 @@ func TestGitignoreMutationRequiresApproval(t *testing.T) {
 			}
 		})
 	}
-	data, err := os.ReadFile(".gitignore")
+	data, err := os.ReadFile(".agentignore")
 	if err != nil || string(data) != "secret.txt\n" {
-		t.Fatalf(".gitignore modifié malgré les refus : %q, %v", data, err)
+		t.Fatalf(".agentignore modifié malgré les refus : %q, %v", data, err)
 	}
-	if _, err := os.Lstat("docs/.gitignore"); !os.IsNotExist(err) {
-		t.Fatalf("docs/.gitignore créé malgré le refus : %v", err)
+	if _, err := os.Lstat("docs/.agentignore"); !os.IsNotExist(err) {
+		t.Fatalf("docs/.agentignore créé malgré le refus : %v", err)
 	}
 	// Après refus, le fichier protégé reste ignoré.
 	if got, err := runNativeScopeTest(t, readDefinition(), map[string]any{"path": "secret.txt"}, nil); err == nil || got != "" {
@@ -200,7 +203,7 @@ func TestGitignoreMutationRequiresApproval(t *testing.T) {
 	}
 	// Avec un accord ponctuel explicite, la modification aboutit.
 	asked := 0
-	if got, err := runNativeScopeTest(t, editDefinition(), map[string]any{"path": ".gitignore", "old_text": "secret.txt", "new_text": "autre.txt"}, func(c ToolConsent) ToolDecision {
+	if got, err := runNativeScopeTest(t, editDefinition(), map[string]any{"path": ".agentignore", "old_text": "secret.txt", "new_text": "autre.txt"}, func(c ToolConsent) ToolDecision {
 		asked++
 		return ToolApproved
 	}); err != nil || got != editApplied || asked != 1 {
@@ -208,10 +211,10 @@ func TestGitignoreMutationRequiresApproval(t *testing.T) {
 	}
 }
 
-func TestUnreadableGitignoreBlocksWithoutException(t *testing.T) {
+func TestUnreadableAgentIgnoreBlocksWithoutException(t *testing.T) {
 	makeReadRoot(t)
 	writeReadFile(t, "visible.txt", "ancien\n")
-	writeReadFile(t, ".gitignore", "# invalide \xff\n")
+	writeReadFile(t, ".agentignore", "# invalide \xff\n")
 	for _, tc := range []struct {
 		tool Tool
 		args map[string]any
@@ -222,7 +225,7 @@ func TestUnreadableGitignoreBlocksWithoutException(t *testing.T) {
 	} {
 		asked := false
 		if _, err := runNativeScopeTest(t, tc.tool, tc.args, func(ToolConsent) ToolDecision { asked = true; return ToolApproved }); !errors.Is(err, errReadIgnoreRules) || asked {
-			t.Fatalf("%s sur .gitignore illisible : err=%v, accord=%v", tc.tool.Name, err, asked)
+			t.Fatalf("%s sur .agentignore illisible : err=%v, accord=%v", tc.tool.Name, err, asked)
 		}
 	}
 }

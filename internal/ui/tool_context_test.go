@@ -101,7 +101,10 @@ func TestToolContextVolume(t *testing.T) {
 			numberedToolCall(2, "bash", `{"command":"echo test"}`), answeredRead, plainStream,
 		}}
 		m := newTUI(t.Context(), agent.NewFromCatalog(simulatedResponsesProvider{tr}, "test"), SessionInfo{Model: "test", Tools: selection}, false)
-		finishModelTurn(t, m, "Deux commandes")
+		submitModelTest(m, "Deux commandes")
+		approveShell(t, m, "bash")
+		approveShell(t, m, "bash")
+		finishToolTurnWithoutPrompt(t, m)
 		if len(tr.requests) != 3 {
 			t.Fatalf("%d requêtes au lieu de 3", len(tr.requests))
 		}

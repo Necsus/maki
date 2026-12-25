@@ -28,6 +28,8 @@ func defaultShellSpec() (string, ShellExecutor, string) {
 	return name, nativeShell{path: path, workdir: dir}, ""
 }
 
+func (s nativeShell) LaunchDir() string { return s.workdir }
+
 func (s nativeShell) Run(ctx context.Context, req ShellRequest) (ShellResult, error) {
 	if err := ctx.Err(); err != nil {
 		return ShellResult{}, err

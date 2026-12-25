@@ -264,6 +264,7 @@ func (m *tui) applySelection(a *agent.Agent) {
 	s := m.selection
 	changedProvider := m.agent != nil && s.provider != m.session.Provider
 	changedDestination := m.agent != a
+	forwardInstructions := changedDestination && m.agent != nil && m.conversation.Files.Active()
 	resetAutoCompact := m.autoCompact != nil && changedDestination
 	if resetAutoCompact {
 		m.autoCompact = nil
@@ -286,6 +287,9 @@ func (m *tui) applySelection(a *agent.Agent) {
 		m.addLocalNotice("Switched provider to: " + m.session.providerLabel() + ". Context retained.")
 	} else {
 		m.reflow()
+	}
+	if forwardInstructions {
+		m.addLocalNotice("AGENTS.md instructions remain active for this model, even after /clear. See /context.")
 	}
 	if resetAutoCompact {
 		m.addLocalNotice(autoCompactDeactivated + " Confirm again with /autocompact if needed.")

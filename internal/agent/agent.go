@@ -75,6 +75,7 @@ type Estimate struct {
 // Conversation conserve les tours terminés et les statuts des écritures traitées,
 // même si leur réponse finale a échoué.
 type Conversation struct {
+	Files            InstructionFiles
 	Messages         []Message
 	Usage            Usage // Dernière inférence du dernier tour réussi.
 	UsageBeforeTools []ToolUsage
@@ -216,6 +217,7 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		return current.afterUnansweredMutation(prompt, beforeTools), (ToolTransfer{Confirmed: countToolResults(beforeTools)}).wrap(err)
 	}
 	return &Conversation{
+		Files:            current.Files,
 		Messages:         append(prompt.Messages, Message{Role: "assistant", Content: answer.String()}),
 		Usage:            usage,
 		UsageBeforeTools: beforeTools,
@@ -231,13 +233,13 @@ func (c *Conversation) afterUnansweredMutation(prompt Prompt, beforeTools []Tool
 		return nil
 	}
 	return &Conversation{
-		Messages: prompt.Messages, UsageBeforeTools: beforeTools,
+		Files: c.Files, Messages: prompt.Messages, UsageBeforeTools: beforeTools,
 		hasToolData: true, hasSummary: c.hasSummary, sessionID: prompt.SessionID,
 	}
 }
 
 func historyPrompt(current *Conversation, tools []ToolDefinition) Prompt {
-	prompt := Prompt{SessionID: current.session(), Instructions: SystemInstructions, Tools: tools, hasToolData: current.hasToolData}
+	prompt := Prompt{SessionID: current.session(), Instructions: current.Files.prefix(), Tools: tools, hasToolData: current.hasToolData}
 	prompt.Messages = make([]Message, len(current.Messages), len(current.Messages)+2)
 	copy(prompt.Messages, current.Messages)
 	return prompt

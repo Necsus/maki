@@ -26,7 +26,7 @@ func findTestRoot(t *testing.T) readRoot {
 func TestFindMatchesOrdinaryNamesWithoutReadingTheirContents(t *testing.T) {
 	makeReadRoot(t)
 	root := findTestRoot(t)
-	writeReadFile(t, ".gitignore", "docs/guide/rapport1.txt\n")
+	writeReadFile(t, ".agentignore", "docs/guide/rapport1.txt\n")
 	writeReadFile(t, "docs/rapport1.txt", "contenu privé fictif")
 	writeReadFile(t, "docs/guide/rapport1.txt", "autre contenu privé fictif")
 	writeReadFile(t, "docs/guide/rapport2.txt", "")

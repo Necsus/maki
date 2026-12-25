@@ -140,6 +140,9 @@ func traceArguments(event agent.ToolExecution) string {
 	args := event.Arguments
 	if command, ok := args["command"].(string); agent.IsShellTool(event.Name) && ok {
 		label := " " + formatCommandLabel(command)
+		if event.ShellDirect {
+			return label + " · automatic (no shell started)"
+		}
 		if timeout, ok := args["timeout"].(int); ok {
 			label += fmt.Sprintf(" · timeout %ds", timeout)
 		}

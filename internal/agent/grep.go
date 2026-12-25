@@ -60,6 +60,7 @@ func runScopedGrep(ctx context.Context, launch readRoot, start, pattern string, 
 	if root.external || !errors.Is(err, errReadIgnored) {
 		return result, err
 	}
+	scope.Ignored = true
 	if err := requireToolException(authorize, scope, warning, err); err != nil {
 		return "", err
 	}

@@ -20,13 +20,13 @@ func (m *tui) screenWithPanel(panel string) string {
 	// Keep the conversation’s original scroll position when the editor returns.
 	transcript := m.viewport
 	transcript.Height = m.height - lipgloss.Height(panel) - 2
-	if m.viewport.AtBottom() && m.agent != nil && m.inspection == "" {
+	if m.viewport.AtBottom() && (m.agent != nil || m.harness == harnessAntigravity) && m.inspection == "" {
 		transcript.GotoBottom()
 	} else {
 		transcript.SetYOffset(m.viewport.YOffset)
 	}
 	status := ""
-	if m.agent != nil {
+	if m.agent != nil || m.harness == harnessAntigravity {
 		status = m.header()
 	}
 	divider := m.styles.rule.paint(strings.Repeat("━", m.width))

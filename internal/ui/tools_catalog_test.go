@@ -47,6 +47,17 @@ const (
 	answeredRead = answerDelta + `data: {"type":"response.completed","response":{"usage":{"input_tokens":20,"output_tokens":2}}}` + "\n\n"
 )
 
+func awaitToolConsent(t *testing.T, m *tui, tool string) {
+	t.Helper()
+	t.Cleanup(m.turn.cancel)
+	for m.turn != nil && m.toolConsent == nil {
+		m.Update(m.turn.next())
+	}
+	if m.toolConsent == nil || m.toolConsent.request.Scope.Tool != tool {
+		t.Fatalf("demande de %s attendue : %s", tool, transcript(m))
+	}
+}
+
 func finishToolTurnWithoutPrompt(t *testing.T, m *tui) {
 	t.Helper()
 	t.Cleanup(m.turn.cancel)

@@ -69,7 +69,7 @@ func TestWriteAutomaticScopeAndIgnoredCreation(t *testing.T) {
 
 	const ignored = "exclu.go"
 	m, tr = newNativeToolLoop(t, numberedToolCall(1, "write", writeCallArgs(t, ignored, "create", "")))
-	writeToolFixture(t, ".gitignore", ignored+"\n")
+	writeToolFixture(t, ".agentignore", ignored+"\n")
 	submitModelTest(m, "Crée un fichier vide ignoré")
 	awaitToolConsent(t, m, "write")
 	if !strings.Contains(m.View(), "empty content (0 bytes)") {

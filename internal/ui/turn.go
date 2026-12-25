@@ -27,7 +27,7 @@ type turn struct {
 	unposted     []agent.Inference
 }
 
-func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string, compact bool, tools *agent.ToolSelection) *turn {
+func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string, compact bool, tools *agent.ToolSelection, mode agent.ToolMode) *turn {
 	ctx, cancel := context.WithCancel(ctx)
 	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan fragmentMsg), compact: compact}
 	go func() {
@@ -35,7 +35,7 @@ func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation,
 		if compact {
 			t.result, t.err = a.Compact(ctx, current, tools)
 		} else {
-			hooks := agent.ToolHooks{Observe: t.observeTool, Approve: t.approveTool, Progress: t.observeProgress}
+			hooks := agent.ToolHooks{Mode: mode, Observe: t.observeTool, Approve: t.approveTool, Progress: t.observeProgress}
 			t.result, t.err = a.AskWithTools(ctx, current, question, t, tools, hooks)
 		}
 		close(t.fragments)
@@ -138,9 +138,9 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 	}
 	mutationProcessed := t.tool != nil && t.tool.Mutation != nil
 	shellProcessed := t.tool != nil && agent.IsShellTool(t.tool.Name) && t.tool.Err == nil
-	if (mutationProcessed || shellProcessed) && t.result != nil {
-		// L’effet local a déjà eu lieu. Conserver l’appel et le statut, même
-		// si la réponse finale n’a pas pu être adoptée.
+	if t.result != nil && t.tool != nil && (mutationProcessed || shellProcessed || t.err != nil) {
+		// En cas d’erreur, l’agent ne rend un contexte que pour une opération
+		// déjà exécutée, même si l’appel suivant vient d’être refusé.
 		m.conversation = t.result
 	}
 	if t.ctx.Err() != nil {
@@ -170,7 +170,7 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 	}
 	if mutationProcessed && t.tool.Mutation.Preview != "" && (err != nil || t.ctx.Err() != nil) {
 		x.appendNotice(m.styles.gray.paint("The change remains on disk. No automatic retry or rollback."))
-	} else if shellProcessed && (err != nil || t.ctx.Err() != nil) {
+	} else if shellProcessed && !t.tool.ShellDirect && (err != nil || t.ctx.Err() != nil) {
 		x.appendNotice(m.styles.gray.paint("Command effects are not undone. No automatic retry."))
 	}
 	if notice := transfer.Notice(); notice != "" {

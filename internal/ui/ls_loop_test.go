@@ -37,13 +37,13 @@ func TestAutomaticListAndHistoryAcrossProviders(t *testing.T) {
 	}
 	writeToolFixture(t, "a.txt", "contenu A inédit")
 	writeToolFixture(t, "src/b.txt", "contenu B inédit")
-	writeToolFixture(t, ".gitignore", "a.txt\n")
+	writeToolFixture(t, ".agentignore", "a.txt\n")
 	submitModelTest(m, "Liste les entrées immédiates avec ls.")
 	finishToolTurnWithoutPrompt(t, m)
 	if len(tr.requests) != 2 || len(tr.requests[1].Input) != 3 || !strings.Contains(transcript(m), `✓ ls  .`) {
 		t.Fatalf("relance ou statut incorrect : %+v, %s", tr.requests, transcript(m))
 	}
-	const result = "file\t\".gitignore\"\nfile\t\"a.txt\"\ndirectory\t\"src\"\n"
+	const result = "file\t\".agentignore\"\nfile\t\"a.txt\"\ndirectory\t\"src\"\n"
 	if got := tr.requests[1].Input[2].Output; got == nil || *got != result {
 		t.Fatalf("résultat transmis : %v", got)
 	}
@@ -139,7 +139,7 @@ func TestListVisibilityDoesNotAuthorizeIgnoredRead(t *testing.T) {
 	for _, name := range []string{"visible.txt", ".cache.txt", "ignore.txt"} {
 		writeToolFixture(t, name, "Témoin "+name+"\n")
 	}
-	writeToolFixture(t, ".gitignore", "ignore.txt\n")
+	writeToolFixture(t, ".agentignore", "ignore.txt\n")
 	submitModelTest(m, "Liste les entrées")
 	finishToolTurnWithoutPrompt(t, m)
 	checkReadInspection(t, m, `Call "ls"`, `".cache.txt"`, `"ignore.txt"`, `"visible.txt"`)

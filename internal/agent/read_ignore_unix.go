@@ -6,13 +6,10 @@ import (
 	"context"
 	"io"
 	"os"
-	"slices"
 	"strings"
 
 	"golang.org/x/sys/unix"
 )
-
-const maxIgnoreNameLookups = 16 << 10
 
 type readIgnoreStamp struct {
 	dir, file unix.Stat_t
@@ -135,8 +132,6 @@ func readIgnoreData(dir int, stamp readIgnoreStamp) (string, error) {
 	return string(data), nil
 }
 
-// Une négation ne doit pas autoriser un alias proposé par le modèle qui désigne
-// en réalité une autre entrée (par exemple sur un volume insensible à la casse).
 func checkReadName(ctx context.Context, dir int, name string, budget *int) error {
 	fd, err := unix.Openat(dir, ".", readDirectoryFlags, 0)
 	if err != nil {
@@ -144,21 +139,5 @@ func checkReadName(ctx context.Context, dir int, name string, budget *int) error
 	}
 	file := os.NewFile(uintptr(fd), ".")
 	defer file.Close()
-	for *budget > 0 {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		names, err := file.Readdirnames(min(64, *budget))
-		*budget -= len(names)
-		if err != nil && err != io.EOF {
-			return errReadIgnoreRules
-		}
-		if slices.Contains(names, name) {
-			return nil
-		}
-		if err == io.EOF || len(names) == 0 {
-			break
-		}
-	}
-	return errReadIgnoreRules
+	return checkExactName(ctx, file, name, budget)
 }

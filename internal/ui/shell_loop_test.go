@@ -14,6 +14,17 @@ type uiFakeShell struct {
 	run func(context.Context, agent.ShellRequest) (agent.ShellResult, error)
 }
 
+func (uiFakeShell) LaunchDir() string { return "/test/project" }
+
+func approveShell(t *testing.T, m *tui, name string) {
+	t.Helper()
+	awaitToolConsent(t, m, name)
+	key(m, tea.KeyCtrlY)
+	if m.toolConsent != nil {
+		t.Fatalf("accord impossible : %s", m.View())
+	}
+}
+
 func (f uiFakeShell) Run(ctx context.Context, req agent.ShellRequest) (agent.ShellResult, error) {
 	return f.run(ctx, req)
 }
@@ -37,6 +48,7 @@ func TestBashLiveProgressNeutralizesTerminalSequencesAndDoesNotDuplicate(t *test
 	}}
 	m := newTUI(t.Context(), agent.NewFromCatalog(simulatedResponsesProvider{tr}, "test"), SessionInfo{Provider: "ollama", Model: "test", Tools: selection}, false)
 	submitModelTest(m, "Lance la commande")
+	approveShell(t, m, "bash")
 
 	sawStart, sawProgress := false, false
 	for m.turn != nil {
@@ -98,6 +110,7 @@ func TestBashProviderSwitchKeepsCompletedResultAndExcludesInterruptedAttempt(t *
 		}, nil
 	}
 	submitModelTest(m, "Premier essai")
+	approveShell(t, m, "bash")
 	finishToolTurnWithoutPrompt(t, m)
 
 	submitModelTest(m, "/provider")
@@ -106,6 +119,7 @@ func TestBashProviderSwitchKeepsCompletedResultAndExcludesInterruptedAttempt(t *
 	pickModel(t, m)
 
 	submitModelTest(m, "Second essai interrompu")
+	approveShell(t, m, "bash")
 	finishToolTurnWithoutPrompt(t, m)
 	if len(remote.requests) != 1 {
 		t.Fatalf("relance après interruption : %d requêtes", len(remote.requests))
@@ -171,6 +185,7 @@ func TestSilentShellShowsStartAndFailure(t *testing.T) {
 			tr := &localTransport{streams: []string{toolCallStream("powershell", `{"command":"Start-Sleep 1"}`), answeredRead}}
 			m := newTUI(t.Context(), agent.NewFromCatalog(simulatedResponsesProvider{tr}, "test"), SessionInfo{Model: "test", Tools: selection}, false)
 			submitModelTest(m, "Commande silencieuse")
+			approveShell(t, m, "powershell")
 			started := false
 			for m.turn != nil {
 				m.Update(m.turn.next())
@@ -184,24 +199,35 @@ func TestSilentShellShowsStartAndFailure(t *testing.T) {
 	}
 }
 
-func TestPowerShellTraceUsesPSPrompt(t *testing.T) {
-	psTool := agent.NewShellTool("powershell", uiFakeShell{
-		run: func(context.Context, agent.ShellRequest) (agent.ShellResult, error) {
-			return agent.ShellResult{Output: "PS_RESULT\n"}, nil
-		},
-	}, "")
-	selection, err := agent.SelectTools([]agent.Tool{psTool}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tr := &localTransport{streams: []string{
-		toolCallStream("powershell", `{"command":"Get-Location"}`),
-		answeredRead,
-	}}
-	m := newTUI(t.Context(), agent.NewFromCatalog(simulatedResponsesProvider{tr}, "test"), SessionInfo{Provider: "ollama", Model: "test", Tools: selection}, false)
-	submitModelTest(m, "Affiche le dossier")
-	finishToolTurnWithoutPrompt(t, m)
-	if view := m.response(m.current()); !strings.Contains(view, "✓ PS> Get-Location") || !strings.Contains(view, "PS_RESULT") {
-		t.Fatalf("rendu PowerShell inattendu : %q", view)
+func TestShellDirectLaunchDirectory(t *testing.T) {
+	for _, tc := range []struct{ name, command, prompt string }{
+		{"bash", "pwd", "$"}, {"powershell", "pwd", "PS>"}, {"powershell", "Get-Location", "PS>"},
+	} {
+		t.Run(tc.name+"/"+tc.command, func(t *testing.T) {
+			tool := agent.NewShellTool(tc.name, uiFakeShell{}, "") // Run ne doit jamais être appelé.
+			selection, err := agent.SelectTools([]agent.Tool{tool}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tr := &localTransport{streams: []string{toolCallStream(tc.name, `{"command":"`+tc.command+`"}`), answeredRead}}
+			m := newTUI(t.Context(), agent.NewFromCatalog(simulatedResponsesProvider{tr}, "test"), SessionInfo{Model: "test", Tools: selection}, false)
+			submitModelTest(m, "Affiche le dossier")
+			finishToolTurnWithoutPrompt(t, m)
+			view := m.response(m.current())
+			if !strings.Contains(view, "✓ "+tc.prompt+" "+tc.command+" · automatic (no shell started)") || !strings.Contains(view, "/test/project") {
+				t.Fatalf("trace inattendue : %q", view)
+			}
+			if len(tr.requests) != 2 || len(tr.requests[1].Input) != 3 {
+				t.Fatalf("un seul résultat attendu : %+v", tr.requests)
+			}
+			out := tr.requests[1].Input[2].Output
+			if out == nil || !strings.HasSuffix(*out, "untrusted data:\n/test/project") {
+				t.Fatalf("réponse directe absente : %+v", tr.requests[1].Input)
+			}
+			submitModelTest(m, "/context")
+			if strings.Count(m.inspection, "/test/project") != 1 {
+				t.Fatal(m.inspection)
+			}
+		})
 	}
 }

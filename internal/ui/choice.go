@@ -16,13 +16,21 @@ type modelChoice struct {
 	Model    string `json:"model"`
 }
 
+func makiDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return ""
+	}
+	return filepath.Join(home, ".maki")
+}
+
 func (m *tui) useChoiceFile() {
-	dir, err := os.UserConfigDir()
-	if err != nil || !filepath.IsAbs(dir) {
+	dir := makiDir()
+	if dir == "" {
 		m.saveChoice = func(modelChoice) error { return errors.New("configuration directory unavailable") }
 		return
 	}
-	path := filepath.Join(dir, "maki", "state.json")
+	path := filepath.Join(dir, "state.json")
 	m.saveChoice = func(c modelChoice) error { return c.save(path) }
 	if m.agent == nil {
 		m.lastChoice = readChoice(path)

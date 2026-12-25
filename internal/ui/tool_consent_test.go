@@ -46,7 +46,7 @@ func TestToolConsentPanelAndNavigation(t *testing.T) {
 				!strings.Contains(view, "Question en cours") || strings.Contains(view, "Brouillon masqué") || strings.Contains(view, "❯") {
 				t.Fatalf("panneau initial : %q", view)
 			}
-			for _, want := range []string{"\x1b[91mApproval required", "\x1b[41m  - old_text=\"avant\"", "\x1b[42m  + new_text=\"apr\\u00e8s\\n\"", "Target ignored by .gitignore.", "This approval applies to this call only."} {
+			for _, want := range []string{"\x1b[91mApproval required", "\x1b[41m  - old_text=\"avant\"", "\x1b[42m  + new_text=\"apr\\u00e8s\\n\"", "Target ignored by .agentignore.", "This approval applies to this call only."} {
 				if !strings.Contains(view, want) {
 					t.Fatalf("%q absent du panneau : %q", want, view)
 				}
@@ -103,9 +103,9 @@ func TestToolConsentRequiresVisibleDetailsAndFreshSelection(t *testing.T) {
 
 func TestToolConsentShowsIgnoreRuleReason(t *testing.T) {
 	m, decisions := pendingConsent(t)
-	m.toolConsent.request.Scope = agent.ToolScope{Tool: "edit", Path: ".gitignore", OldText: "a", NewText: "b", IgnoreRule: true}
+	m.toolConsent.request.Scope = agent.ToolScope{Tool: "edit", Path: ".agentignore", OldText: "a", NewText: "b", IgnoreRule: true}
 	view := strings.Join(strings.Fields(m.View()), " ")
-	if !strings.Contains(view, "Modifies .gitignore exclusion rules.") || strings.Contains(view, "Ctrl+G") {
+	if !strings.Contains(view, "Modifies .agentignore exclusion rules.") || strings.Contains(view, "Ctrl+G") {
 		t.Fatal(view)
 	}
 	key(m, tea.KeyCtrlG)

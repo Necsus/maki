@@ -17,6 +17,19 @@ func initialContext(interactive bool) *agent.Conversation {
 	return nil
 }
 
+const instructionWarning = "Active instructions go to every selected model and may appear in -debug traces."
+
+func instructionNotice(files agent.InstructionFiles) string {
+	if files == (agent.InstructionFiles{}) || files.Global.Status == "not found" && files.Local.Status == "not found" {
+		return ""
+	}
+	text := "Global: " + files.Global.Status + " · Project: " + files.Local.Status + ". See /context."
+	if files.Active() {
+		text += " " + instructionWarning
+	}
+	return text
+}
+
 // Une chaîne vide laisse la saisie suivre le chemin normal d’inférence.
 func contextCommand(c *agent.Conversation, text string, tools []agent.ToolDefinition) string {
 	if c == nil {
@@ -24,7 +37,9 @@ func contextCommand(c *agent.Conversation, text string, tools []agent.ToolDefini
 	}
 	switch strings.TrimSpace(text) {
 	case "/clear":
+		files := c.Files
 		*c = *agent.NewConversation()
+		c.Files = files
 		return "Context cleared."
 	case "/context":
 		return contextText(contextBlocks(c, tools))
@@ -47,6 +62,20 @@ func contextBlocks(c *agent.Conversation, tools []agent.ToolDefinition) []contex
 		blocks = append(blocks, contextBlock{body: usage.String()})
 	}
 	blocks = append(blocks, contextBlock{role: "system", title: "Maki instructions:", body: agent.SystemInstructions})
+	if c.Files != (agent.InstructionFiles{}) {
+		for _, source := range []struct {
+			label string
+			file  agent.InstructionFile
+		}{
+			{"Global · ~/.maki/AGENTS.md", c.Files.Global},
+			{"Project · ./AGENTS.md", c.Files.Local},
+		} {
+			blocks = append(blocks, contextBlock{role: "system", title: source.label + " · " + source.file.Status, body: terminalSafe(source.file.Text)})
+		}
+		if c.Files.Active() {
+			blocks = append(blocks, contextBlock{body: instructionWarning})
+		}
+	}
 	if len(tools) > 0 {
 		title := "Tools available on the next request:"
 		if len(tools) == 1 {

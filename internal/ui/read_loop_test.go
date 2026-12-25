@@ -143,7 +143,7 @@ func TestReadTraceSurvivesInterrupt(t *testing.T) {
 
 func TestReadIgnoredWithoutSendingResult(t *testing.T) {
 	m, tr := newReadLoop(t, plainStream, readOneLine())
-	if err := os.WriteFile("docs/.gitignore", []byte("/fictif.txt\n# marqueur de règle\n"), 0600); err != nil {
+	if err := os.WriteFile("docs/.agentignore", []byte("/fictif.txt\n# marqueur de règle\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	finishModelTurn(t, m, "Bonjour ?")
