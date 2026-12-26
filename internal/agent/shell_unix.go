@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os/exec"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -36,16 +37,17 @@ func startShell(cmd *exec.Cmd) (shellGroup, error) {
 
 func (g shellGroup) close() {}
 
-func (g shellGroup) terminate() error {
-	err := unix.Kill(-int(g), unix.SIGKILL)
-	if errors.Is(err, unix.ESRCH) {
-		return nil
+func (g shellGroup) stop(deadline time.Time) bool {
+	if err := unix.Kill(-int(g), unix.SIGKILL); err != nil && !errors.Is(err, unix.ESRCH) {
+		return false
 	}
-	return err
-}
-
-func (g shellGroup) empty() bool {
-	return errors.Is(unix.Kill(-int(g), 0), unix.ESRCH)
+	for !errors.Is(unix.Kill(-int(g), 0), unix.ESRCH) {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return true
 }
 
 func shellExitCode(err *exec.ExitError) int {
