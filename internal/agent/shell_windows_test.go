@@ -70,7 +70,10 @@ func TestWindowsShellStopsDescendants(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer windows.CloseHandle(process)
-			if state, err := windows.WaitForSingleObject(process, 0); err != nil || state != windows.WAIT_OBJECT_0 {
+			// Le job peut être vide avant que le handle du processus soit signalé :
+			// l'arrêt complet prend quelques millisecondes. L'enfant dort 30 s,
+			// donc une fuite réelle dépasse toujours ce délai.
+			if state, err := windows.WaitForSingleObject(process, 5000); err != nil || state != windows.WAIT_OBJECT_0 {
 				t.Fatalf("descendant %d encore actif : état=%d erreur=%v", pid, state, err)
 			}
 		})
