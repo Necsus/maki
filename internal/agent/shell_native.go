@@ -97,7 +97,8 @@ func waitShell(ctx context.Context, cmd *exec.Cmd, group shellGroup, timeout tim
 		outcome = ShellTimedOut
 	}
 	// Même après une sortie normale, ne pas laisser une tâche en arrière-plan.
-	stopped := group.terminate() == nil
+	deadline := time.Now().Add(shellStopGrace)
+	stopped := group.stop(deadline)
 	if outcome != ShellCompleted {
 		if !stopped {
 			_ = cmd.Process.Kill()
@@ -107,13 +108,6 @@ func waitShell(ctx context.Context, cmd *exec.Cmd, group shellGroup, timeout tim
 		case <-time.After(shellStopGrace):
 			return outcome, false, nil
 		}
-	}
-	deadline := time.Now().Add(shellStopGrace)
-	for stopped && !group.empty() {
-		if time.Now().After(deadline) {
-			return outcome, false, nil
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 	return outcome, stopped, waitErr
 }

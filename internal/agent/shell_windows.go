@@ -2,13 +2,19 @@ package agent
 
 import (
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+const maxJobProcessIDs = 4096
+
+var procIsProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
 
 func resolveShell() (string, string, string) {
 	for _, candidate := range []string{"pwsh.exe", "powershell.exe"} {
@@ -89,20 +95,130 @@ func (g shellGroup) close() {
 	windows.CloseHandle(windows.Handle(g))
 }
 
-func (g shellGroup) terminate() error {
-	return windows.TerminateJobObject(windows.Handle(g), 1)
+// stop termine chaque membre capturé et attend la signalisation de son handle.
+// TerminateJobObject seul vide la liste du job avant la fin réelle des processus.
+func (g shellGroup) stop(deadline time.Time) bool {
+	job := windows.Handle(g)
+	held := make(map[uint32]windows.Handle)
+	defer func() {
+		for _, h := range held {
+			windows.CloseHandle(h)
+		}
+	}()
+
+	for {
+		pids, err := g.memberPIDs()
+		if err != nil {
+			_ = windows.TerminateJobObject(job, 1)
+			return false
+		}
+		if len(pids) == 0 {
+			break
+		}
+		for _, pid := range pids {
+			if _, ok := held[pid]; ok {
+				continue
+			}
+			if len(held) >= maxJobProcessIDs {
+				_ = windows.TerminateJobObject(job, 1)
+				return false
+			}
+			if h, ok := openJobMember(pid, job); ok {
+				held[pid] = h
+				_ = windows.TerminateProcess(h, 1)
+			}
+		}
+		if time.Now().After(deadline) {
+			_ = windows.TerminateJobObject(job, 1)
+			return false
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	for _, h := range held {
+		var ms uint32
+		if remaining := time.Until(deadline); remaining > 0 {
+			ms = uint32(min(remaining.Milliseconds(), math.MaxUint32-1))
+		}
+		if state, err := windows.WaitForSingleObject(h, ms); err != nil || state != windows.WAIT_OBJECT_0 {
+			_ = windows.TerminateJobObject(job, 1)
+			return false
+		}
+	}
+	if err := windows.TerminateJobObject(job, 1); err != nil {
+		return false
+	}
+	pids, err := g.memberPIDs()
+	return err == nil && len(pids) == 0
 }
 
-func (g shellGroup) empty() bool {
-	// JOBOBJECT_BASIC_PROCESS_ID_LIST : une seule place suffit pour
-	// distinguer un job vide. Toute erreur, dont ERROR_MORE_DATA, vaut non vide.
-	var list struct {
-		assigned, listed uint32
-		firstPID         uintptr
+func openJobMember(pid uint32, job windows.Handle) (windows.Handle, bool) {
+	const access = windows.SYNCHRONIZE | windows.PROCESS_TERMINATE | windows.PROCESS_QUERY_LIMITED_INFORMATION
+	h, err := windows.OpenProcess(access, false, pid)
+	if err != nil {
+		return 0, false
 	}
-	err := windows.QueryInformationJobObject(windows.Handle(g), windows.JobObjectBasicProcessIdList,
-		uintptr(unsafe.Pointer(&list)), uint32(unsafe.Sizeof(list)), nil)
-	return err == nil && list.assigned == 0
+	inJob, err := isProcessInJob(h, job)
+	if err != nil || !inJob {
+		windows.CloseHandle(h)
+		return 0, false
+	}
+	return h, true
+}
+
+func isProcessInJob(process, job windows.Handle) (bool, error) {
+	var inJob uint32
+	r1, _, e1 := procIsProcessInJob.Call(uintptr(process), uintptr(job), uintptr(unsafe.Pointer(&inJob)))
+	if r1 == 0 {
+		return false, e1
+	}
+	return inJob != 0, nil
+}
+
+type jobProcessIDList struct {
+	assigned uint32
+	listed   uint32
+	firstPID uintptr
+}
+
+func (g shellGroup) memberPIDs() ([]uint32, error) {
+	const wordBytes = unsafe.Sizeof(uintptr(0))
+	headerWords := int(unsafe.Offsetof(jobProcessIDList{}.firstPID) / wordBytes)
+	capacity := 16
+	for range 4 {
+		buf := make([]uintptr, headerWords+capacity)
+		size := uint32(uintptr(len(buf)) * wordBytes)
+		err := windows.QueryInformationJobObject(
+			windows.Handle(g),
+			windows.JobObjectBasicProcessIdList,
+			uintptr(unsafe.Pointer(&buf[0])),
+			size,
+			nil,
+		)
+		hdr := (*jobProcessIDList)(unsafe.Pointer(&buf[0]))
+		if errors.Is(err, windows.ERROR_MORE_DATA) {
+			need := max(int(hdr.assigned)+8, capacity*2)
+			if need > maxJobProcessIDs {
+				return nil, err
+			}
+			capacity = need
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if hdr.assigned > hdr.listed || int(hdr.listed) > capacity {
+			return nil, windows.ERROR_MORE_DATA
+		}
+		pids := make([]uint32, 0, hdr.listed)
+		for _, raw := range buf[headerWords : headerWords+int(hdr.listed)] {
+			if raw != 0 {
+				pids = append(pids, uint32(raw))
+			}
+		}
+		return pids, nil
+	}
+	return nil, windows.ERROR_MORE_DATA
 }
 
 func shellExitCode(err *exec.ExitError) int {
