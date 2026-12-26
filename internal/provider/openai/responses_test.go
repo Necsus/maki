@@ -195,7 +195,8 @@ func TestChatGPTToolsAndDebug(t *testing.T) {
 	}
 	var trace strings.Builder
 	p.trace = func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) }
-	if _, err := p.Chat(t.Context(), "test", agent.Prompt{Tools: []agent.ToolDefinition{tool}}, io.Discard); err == nil || trace.Len() != 0 {
-		t.Fatalf("outils ChatGPT non bloqués en mode debug : %v", err)
+	_, err = p.Chat(t.Context(), "test", agent.Prompt{Tools: []agent.ToolDefinition{tool}}, io.Discard)
+	if !errors.As(err, &requests) || len(requests.Calls) != 1 || !strings.Contains(trace.String(), `"tools"`) || !strings.Contains(trace.String(), `<<< SSE "response.completed"`) {
+		t.Fatalf("outils ChatGPT non tracés en mode debug : err=%v trace=%q", err, trace.String())
 	}
 }

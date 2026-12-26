@@ -115,9 +115,6 @@ func (p *Provider) CheckModel(ctx context.Context, model string) (agent.ModelCap
 
 func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
 	noRedirect := prompt.HasToolData() || len(prompt.Tools) != 0
-	if p.trace != nil && noRedirect {
-		return agent.Usage{}, errors.New("ChatGPT: tools unavailable in debug mode")
-	}
 	request := responses.NewRequest(model, prompt)
 	store := false
 	request.Store = &store

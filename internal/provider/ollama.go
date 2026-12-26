@@ -128,9 +128,6 @@ func (o ollama) ContextWindow(ctx context.Context, model string) *int {
 func (o ollama) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
 	api := o.api
 	if prompt.HasToolData() || len(prompt.Tools) != 0 {
-		if api.trace != nil {
-			return agent.Usage{}, errors.New("Ollama: tools unavailable in debug mode")
-		}
 		api = api.withoutRedirect()
 	}
 	request := responses.NewRequest(model, prompt)

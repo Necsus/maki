@@ -325,19 +325,19 @@ func TestToolsInitiallyDisabledCanBeEnabled(t *testing.T) {
 	}
 }
 
-func TestToolsTextDebug(t *testing.T) {
+func TestToolsTextMode(t *testing.T) {
 	tr := &localTransport{show: `{"capabilities":["tools"]}`, streams: []string{plainStream}}
 	a := readAgent(t, "ollama", tr)
 	var text strings.Builder
 	empty := ""
-	out := &terminalText{file: &text, session: SessionInfo{Tools: selectTestTools(t, &empty), debug: true}, conversation: initialContext(true)}
+	out := &terminalText{file: &text, session: SessionInfo{Tools: selectTestTools(t, &empty)}, conversation: initialContext(true)}
 	input := "/tools\n/tools enable read\n/context\nBonjour\n/quit\n"
 	if err := out.runText(t.Context(), a, strings.NewReader(input), true); err != nil {
 		t.Fatal(err)
 	}
 	got := text.String()
-	if !strings.Contains(got, "read: enabled · unavailable (debug mode)") || !strings.Contains(got, "read: disabled") ||
+	if !strings.Contains(got, "read: enabled · unavailable (text mode)") || !strings.Contains(got, "read: disabled") ||
 		strings.Contains(got, "Tool available") || len(tr.requests) != 1 || len(tr.requests[0].Tools) != 0 {
-		t.Fatalf("commande non locale en mode debug : %q, %+v", got, tr.requests)
+		t.Fatalf("commande non locale en mode texte : %q, %+v", got, tr.requests)
 	}
 }

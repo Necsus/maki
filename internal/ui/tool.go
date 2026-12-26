@@ -247,9 +247,6 @@ func (p palette) skippedTrace(requests *agent.ToolRequests, reason string) []tra
 }
 
 func (s SessionInfo) toolMode(fullscreen bool) string {
-	if s.debug {
-		return "debug mode"
-	}
 	if !fullscreen {
 		return "text mode"
 	}

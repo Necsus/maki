@@ -89,9 +89,6 @@ func (o omlx) CheckModel(ctx context.Context, model string) (agent.ModelCapabili
 
 func (o omlx) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
 	if prompt.HasToolData() || len(prompt.Tools) != 0 {
-		if o.api.trace != nil {
-			return agent.Usage{}, errors.New("oMLX: tools unavailable in debug mode")
-		}
 		o.api = o.api.withoutRedirect()
 	}
 	request := responses.NewRequest(model, prompt)

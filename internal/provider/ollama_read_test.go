@@ -10,14 +10,18 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
-func TestOllamaReadDisabledWithTrace(t *testing.T) {
+func TestOllamaReadEnabledWithTrace(t *testing.T) {
 	var trace strings.Builder
 	client := &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
-		if r.URL.Path != "/api/show" {
+		switch r.URL.Path {
+		case "/api/show":
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"capabilities":["tools"]}`))}, nil
+		case "/v1/responses":
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n"))}, nil
+		default:
 			t.Fatalf("requête inattendue : %s", r.URL.Path)
+			return nil, nil
 		}
-		body := io.NopCloser(strings.NewReader(`{"capabilities":["tools"]}`))
-		return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
 	})}
 	p := ollama{localAPI{baseURL: "http://test", client: client, trace: func(format string, args ...any) {
 		fmt.Fprintf(&trace, format, args...)
@@ -26,8 +30,11 @@ func TestOllamaReadDisabledWithTrace(t *testing.T) {
 		t.Fatalf("la trace ne change pas les capacités du modèle : %+v (%v)", caps, err)
 	}
 	prompt := agent.Prompt{Messages: []agent.Message{{Batch: &agent.ToolBatch{Exchanges: []agent.ToolExchange{{Output: "marqueur fictif"}}}}}}
-	if _, err := p.Chat(t.Context(), "test", prompt, io.Discard); err == nil || strings.Contains(trace.String(), "marqueur fictif") {
-		t.Fatalf("extrait transmis ou tracé : %v, %s", err, trace.String())
+	if _, err := p.Chat(t.Context(), "test", prompt, io.Discard); err != nil {
+		t.Fatalf("outils Ollama bloqués en mode debug : %v", err)
+	}
+	if !strings.Contains(trace.String(), "marqueur fictif") || !strings.Contains(trace.String(), `<<< SSE "response.completed"`) {
+		t.Fatalf("trace incomplète : %s", trace.String())
 	}
 }
 

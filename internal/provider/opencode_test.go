@@ -229,13 +229,17 @@ func TestOpenCodeToolRoundTripAndSecretFilter(t *testing.T) {
 		})
 	}
 	var trace strings.Builder
-	p := openCodeForTest(t, func(*http.Request) (*http.Response, error) {
-		t.Fatal("envoi d’outils en mode debug")
-		return nil, nil
+	p := openCodeForTest(t, func(req *http.Request) (*http.Response, error) {
+		defer req.Body.Close()
+		checkOpenCodeHTTP(t, req, "POST", "https://opencode.ai/inference/openai/v1/responses", fakeSession)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`data: {"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":3},"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"echo","status":"completed","arguments":"{\"word\":\"abricot\"}"}]}}` + "\n\n"))}, nil
 	}, &trace)
-	if _, err := p.Chat(t.Context(), "exact", agent.Prompt{SessionID: fakeSession, Tools: []agent.ToolDefinition{tool}}, io.Discard); err == nil || trace.Len() != 0 {
-		t.Fatalf("outils non bloqués en mode debug : %v", err)
+	_, err := p.Chat(t.Context(), "exact", agent.Prompt{SessionID: fakeSession, Tools: []agent.ToolDefinition{tool}}, io.Discard)
+	var requests *agent.ToolRequests
+	if !errors.As(err, &requests) || len(requests.Calls) != 1 || !strings.Contains(trace.String(), `"tools"`) || !strings.Contains(trace.String(), `<<< SSE "response.completed"`) {
+		t.Fatalf("outils OpenCode non tracés en mode debug : err=%v trace=%q", err, trace.String())
 	}
+	assertOpenCodeSafe(t, trace.String())
 }
 
 func TestOpenCodeStream(t *testing.T) {

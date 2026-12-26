@@ -2,7 +2,6 @@ package copilot
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -266,26 +265,25 @@ func TestCopilotToolStreamEdgeCases(t *testing.T) {
 		})
 	}
 
-	t.Run("debug refuse les outils", func(t *testing.T) {
+	t.Run("debug trace les outils", func(t *testing.T) {
 		var trace strings.Builder
+		const call = `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"echo","arguments":"{}"}}]}}]}` + "\n\n" +
+			`data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n" + chatDone
 		p := connected(t, func(r *http.Request) (*http.Response, error) {
 			if r.URL.Path == "/models" {
 				return reply(200, toolModels)
 			}
-			t.Fatal("envoi d’outils en mode debug")
-			return nil, nil
+			return reply(200, call)
 		})
 		if _, err := p.CheckModel(t.Context(), "gemini-chat"); err != nil {
 			t.Fatal(err)
 		}
 		p.trace = func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) }
 		prompt := agent.Prompt{Tools: []agent.ToolDefinition{{Name: "echo", Description: "d", Parameters: map[string]agent.ToolParameter{}}}}
-		if _, err := p.Chat(t.Context(), "gemini-chat", prompt, io.Discard); err == nil || trace.Len() != 0 {
-			t.Fatalf("outils Copilot non bloqués en mode debug : %v", err)
-		}
-		raw, err := json.Marshal(prompt.Tools)
-		if err != nil || len(raw) == 0 {
-			t.Fatal(err)
+		_, err := p.Chat(t.Context(), "gemini-chat", prompt, io.Discard)
+		var req *agent.ToolRequests
+		if !errors.As(err, &req) || len(req.Calls) != 1 || req.Calls[0].Incomplete || !strings.Contains(trace.String(), `"tools"`) || !strings.Contains(trace.String(), "<<< HTTP 200 OK") {
+			t.Fatalf("outils Copilot non tracés en mode debug : err=%v trace=%q", err, trace.String())
 		}
 	})
 }

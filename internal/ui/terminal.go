@@ -20,7 +20,6 @@ type SessionInfo struct {
 	Model    string
 	Profile  string
 	Tools    *agent.ToolSelection
-	debug    bool
 }
 
 func (s SessionInfo) providerLabel() string {
@@ -78,7 +77,6 @@ var ErrModelRequired = errors.New("-model is required outside full-screen mode")
 func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderActions) error {
 	output := newTerminalText(os.Stdout, "\x1b[32m")
 	defer output.close()
-	session.debug = debug
 	buffered := debug && sameTerminal(os.Stdout, os.Stderr)
 	interactive := interactiveDevice(os.Stdin)
 	fullscreen := useTUI(interactive, output.interactive, buffered)

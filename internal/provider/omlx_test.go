@@ -77,7 +77,8 @@ func TestOMLXToolsAndDebug(t *testing.T) {
 	}
 	var trace strings.Builder
 	p.api.trace = func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) }
-	if _, err := p.Chat(t.Context(), "local", agent.Prompt{Tools: []agent.ToolDefinition{tool}}, io.Discard); err == nil || trace.Len() != 0 {
-		t.Fatalf("outils oMLX non bloqués en mode debug : %v", err)
+	_, err = p.Chat(t.Context(), "local", agent.Prompt{Tools: []agent.ToolDefinition{tool}}, io.Discard)
+	if !errors.As(err, &requests) || len(requests.Calls) != 1 || !strings.Contains(trace.String(), `"tools"`) || !strings.Contains(trace.String(), `<<< SSE "response.completed"`) {
+		t.Fatalf("outils oMLX non tracés en mode debug : err=%v trace=%q", err, trace.String())
 	}
 }

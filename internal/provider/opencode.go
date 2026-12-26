@@ -137,9 +137,6 @@ func openCodeHTTPError(status int) error {
 }
 
 func (p openCode) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
-	if p.trace != nil && (prompt.HasToolData() || len(prompt.Tools) != 0) {
-		return agent.Usage{}, fmt.Errorf("%s: tools unavailable in debug mode", p.label())
-	}
 	if prompt.SessionID == "" {
 		return agent.Usage{}, fmt.Errorf("%s: missing conversation ID", p.label())
 	}

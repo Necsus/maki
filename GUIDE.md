@@ -106,7 +106,7 @@ go run ./cmd/maki -provider opencode -model IDENTIFIANT
 
 En plein écran, la première commande ouvre le même catalogue que la ligne **OpenCode (pay as you go)** dans `/provider`. `-model '?'` liste sans génération les identifiants de conversation texte dont le [catalogue](https://opencode.ai/docs/console/api/models/#inference-model-lists) établit le caractère payant. Les modèles gratuits réservés au client OpenCode et les entrées ambiguës sont exclus. Avec `-model IDENTIFIANT`, utilise l’identifiant exact. Maki ne remplace pas un modèle indisponible et n’essaie pas la route Go.
 
-Chaque génération, y compris un compactage autorisé, peut débiter les crédits de l’espace. Maki envoie au [point d’accès Responses](https://opencode.ai/docs/console/harnesses/#base-urls) le modèle, la question et, en mode interactif, l’instruction de Maki et le contexte actif. Inspecte `/context` et tape `/clear` si tu ne veux pas transmettre les échanges précédents. Si le modèle annonce `capabilities.tools.supported: true`, Maki propose les outils activés en plein écran hors `-debug`. La clé n’est envoyée qu’en `Authorization: Bearer` à `https://opencode.ai`, sans suivre les redirections. Un identifiant aléatoire de conversation sert au routage et au cache : il change après `/clear`, au relancement et pour chaque ligne d’une entrée redirigée. Il reste en mémoire uniquement.
+Chaque génération, y compris un compactage autorisé, peut débiter les crédits de l’espace. Maki envoie au [point d’accès Responses](https://opencode.ai/docs/console/harnesses/#base-urls) le modèle, la question et, en mode interactif, l’instruction de Maki et le contexte actif. Inspecte `/context` et tape `/clear` si tu ne veux pas transmettre les échanges précédents. Si le modèle annonce `capabilities.tools.supported: true`, Maki propose les outils activés en plein écran (y compris avec `-debug 2>traces.log`). La clé n’est envoyée qu’en `Authorization: Bearer` à `https://opencode.ai`, sans suivre les redirections. Un identifiant aléatoire de conversation sert au routage et au cache : il change après `/clear`, au relancement et pour chaque ligne d’une entrée redirigée. Il reste en mémoire uniquement.
 
 `-debug` montre le JSON des requêtes et les fragments reçus, pas la clé, les en-têtes ni les erreurs brutes. Les [compteurs de contexte](#lire-les-compteurs) ne mesurent pas la facturation. Pour vérifier le débit, consulte l’historique d’utilisation de la Console.
 
@@ -254,7 +254,7 @@ Par défaut, Maki sélectionne `read`, le shell natif (`bash` sur macOS/Linux, `
 
 `-tools` remplace la sélection initiale. Par exemple, `-tools ls,grep` ne sélectionne que ces deux outils et `-tools=` démarre sans outils. Un nom inconnu arrête le lancement avant tout contact fournisseur.
 
-Tape `/tools` pour voir la sélection (`enabled` ou `disabled`) et les motifs d’indisponibilité (`unavailable`). Pour ajouter `grep` au prochain envoi, tape `/tools enable grep`, même après un démarrage sans outils. Retire-le avec `/tools disable grep`. Ces choix survivent à `/clear` et au changement de fournisseur ou de modèle, mais pas à un redémarrage. La commande fonctionne aussi en mode texte interactif et avec `-debug`, où les outils restent indisponibles.
+Tape `/tools` pour voir la sélection (`enabled` ou `disabled`) et les motifs d’indisponibilité (`unavailable`). Pour ajouter `grep` au prochain envoi, tape `/tools enable grep`, même après un démarrage sans outils. Retire-le avec `/tools disable grep`. Ces choix survivent à `/clear` et au changement de fournisseur ou de modèle, mais pas à un redémarrage. La commande fonctionne aussi en mode texte interactif (y compris avec `-debug` lorsque les traces partagent le terminal), où les outils restent indisponibles.
 
 `/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Les [exceptions des outils de fichiers](#autoriser-un-accès-hors-périmètre) et les [lancements du shell](#exécuter-une-commande-shell) nécessitent chacun un accord ponctuel. Pour n’autoriser que les outils de lecture dédiés, démarre avec `-tools read,ls,find,grep`.
 
@@ -276,7 +276,7 @@ Appuie sur `Échap` pour interrompre la chaîne. En cas d’interruption, de ref
 
 **Le modèle peut demander une lecture sans que tu aies nommé le fichier.** Si `read` est proposé, Maki peut transmettre sans confirmation un extrait admissible du dossier de lancement ou d’un sous-dossier, y compris à un modèle distant. Pour ne partager aucun fichier via les outils, démarre avec `-tools=`. `/tools disable read` désactive uniquement `read`. `/clear` retire les extraits du contexte mais ne désactive pas l’outil.
 
-`read` est disponible en plein écran sur macOS et Linux, hors `-debug`, sur tous les fournisseurs pris en charge :
+`read` est disponible en plein écran sur macOS et Linux, y compris avec `-debug` lorsque `stderr` est redirigé (`2>traces.log`), sur tous les fournisseurs pris en charge :
 - **Ollama** : modèles déclarés compatibles avec `tools` dans `/api/show`, locaux ou distants.
 - **OpenCode / OpenCode Go** : modèles déclarés `capabilities.tools.supported: true` dans `/v1/models`.
 - **GitHub Copilot** : modèles déclarés `capabilities.supports.tool_calls: true` dans `/models`, sur les trois protocoles (Responses, Chat Completions et Messages).
@@ -429,7 +429,7 @@ Le test compare la sélection par défaut au catalogue complet sur la même rout
 
 ### Comparer le préfixe lors d’une lecture
 
-Sur macOS ou Linux, depuis la racine du dépôt, lance ce test. Il utilise un fichier temporaire de trois lignes fictives et un transport Ollama simulé, sans serveur ni clé. `-debug` reste incompatible avec `read` : les traces HTTP ordinaires pourraient exposer les extraits.
+Sur macOS ou Linux, depuis la racine du dépôt, lance ce test. Il utilise un fichier temporaire de trois lignes fictives et un transport Ollama simulé, sans serveur ni clé. Avec `-debug 2>traces.log`, les traces HTTP contiennent les extraits et sorties d’outils transmis au modèle : utilise uniquement des données fictives.
 
 ```sh
 go test ./internal/ui -run '^TestReadLoopSuccess$' -v

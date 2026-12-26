@@ -259,9 +259,6 @@ func (p *Provider) CheckModel(ctx context.Context, model string) (agent.ModelCap
 }
 
 func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
-	if p.trace != nil && (prompt.HasToolData() || len(prompt.Tools) != 0) {
-		return agent.Usage{}, errors.New("GitHub Copilot: tools unavailable in debug mode")
-	}
 	p.mu.Lock()
 	route, ok := p.routes[model]
 	p.mu.Unlock()
