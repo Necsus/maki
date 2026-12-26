@@ -32,14 +32,14 @@ func permissionsCommand(text string) []string {
 
 func (m *tui) managePermissions([]string) string {
 	if m.mode == agent.ToolModeYOLO {
-		return fmt.Sprintf(`Mode: YOLO (use /mode to switch back to Normal)
+		return fmt.Sprintf(`Mode: YOLO (use /yolo to switch back to Normal)
 Recipient: %s
 Launch directory: %s
 
 Shell commands and file tool access outside the launch directory are allowed without confirmation.
 .agentignore exclusions and .agentignore edits still require approval for file tools. The shell does not enforce .agentignore.`, m.session.destination(), m.dir)
 	}
-	return fmt.Sprintf(`Mode: Normal (use /mode to switch to YOLO)
+	return fmt.Sprintf(`Mode: Normal (use /yolo to switch to YOLO)
 Recipient: %s
 Launch directory: %s
 

@@ -7,13 +7,12 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/necsus/maki/internal/agent"
 )
 
-func TestModePickerIndicatorPersistenceAndSafeguards(t *testing.T) {
+func TestYoloToggleIndicatorPersistenceAndSafeguards(t *testing.T) {
 	path := temporaryChoicePath(t)
 	b := &modelBackend{models: []string{"first", "second"}}
 	bash := agent.NewShellTool("bash", uiFakeShell{}, "")
@@ -30,38 +29,11 @@ func TestModePickerIndicatorPersistenceAndSafeguards(t *testing.T) {
 		t.Fatalf("mode initial inattendu : %v / %q", m.mode, m.header())
 	}
 
-	// Ouvrir le sélecteur /mode : Normal est présélectionné ; collage et fenêtre trop petite ne peuvent activer YOLO.
-	submitModelTest(m, "/mode")
-	if m.modePicker == nil || m.modePicker.cursor != 0 {
-		t.Fatal("sélecteur /mode non ouvert sur Normal")
-	}
-	m.Update(tea.KeyMsg{Type: tea.KeyDown, Paste: true})
-	m.Update(tea.KeyMsg{Type: tea.KeyEnter, Paste: true})
-	if m.mode != agent.ToolModeNormal || m.modePicker == nil || m.modePicker.cursor != 0 {
-		t.Fatal("un collage a agi sur /mode")
-	}
-	m.resize(40, 6)
-	key(m, tea.KeyDown)
-	key(m, tea.KeyEnter)
-	if m.mode != agent.ToolModeNormal || m.modePicker == nil || !strings.Contains(m.View(), "Enlarge") {
-		t.Fatalf("YOLO activé malgré un avertissement masqué : %v / %s", m.mode, m.View())
-	}
-	key(m, tea.KeyEsc)
-	if m.modePicker != nil || m.mode != agent.ToolModeNormal {
-		t.Fatal("Échap doit fermer /mode sans changer de mode")
-	}
-
-	// Sélection explicite de YOLO dans une fenêtre suffisante.
+	// /yolo seul bascule en YOLO sans menu ni confirmation.
 	m.resize(80, 24)
-	submitModelTest(m, "/mode")
-	key(m, tea.KeyDown)
-	view := m.View()
-	if lipgloss.Height(view) != m.height || lipgloss.Width(view) != m.width || !strings.Contains(view, "YOLO") || !strings.Contains(view, ".agentignore") {
-		t.Fatalf("panneau /mode incomplet : %q", view)
-	}
-	key(m, tea.KeyEnter)
-	if m.mode != agent.ToolModeYOLO || m.modePicker != nil {
-		t.Fatal("YOLO non activé")
+	submitModelTest(m, "/yolo")
+	if m.mode != agent.ToolModeYOLO || !strings.Contains(m.View(), ".agentignore") {
+		t.Fatalf("YOLO non activé par /yolo : %v / %s", m.mode, m.View())
 	}
 
 	// Indicateur permanent avec et sans couleur, y compris en fenêtre très basse.
@@ -110,18 +82,18 @@ func TestModePickerIndicatorPersistenceAndSafeguards(t *testing.T) {
 		t.Fatalf("bash non désactivé en YOLO : %s", m.inspection)
 	}
 
-	// Argument invalide sur /mode : aide sans changer le mode ; /mode normal revient au mode normal.
-	submitModelTest(m, "/mode inconnu")
-	if m.mode != agent.ToolModeYOLO || !strings.Contains(m.inspection, "Usage: /mode") {
-		t.Fatalf("commande /mode invalide : %v / %s", m.mode, m.inspection)
+	// Argument sur /yolo : usage sans changer le mode ; /yolo seul rebascule en mode normal.
+	submitModelTest(m, "/yolo inconnu")
+	if m.mode != agent.ToolModeYOLO || !strings.Contains(m.inspection, "Usage: /yolo") {
+		t.Fatalf("commande /yolo invalide : %v / %s", m.mode, m.inspection)
 	}
-	submitModelTest(m, "/mode normal")
+	submitModelTest(m, "/yolo")
 	if m.mode != agent.ToolModeNormal || strings.Contains(ansi.Strip(m.header()), "YOLO") {
 		t.Fatalf("retour au mode normal incomplet : %v / %q", m.mode, m.header())
 	}
 
 	// La relance repart toujours en mode Normal et state.json ne mémorise pas YOLO.
-	submitModelTest(m, "/mode yolo")
+	submitModelTest(m, "/yolo")
 	assertChoice(t, path, "ollama", "second")
 	fresh := newTUI(t.Context(), agent.NewFromCatalog(b, "second"), SessionInfo{Provider: "ollama", Model: "second"}, false)
 	fresh.useChoiceFile()
@@ -157,7 +129,7 @@ func TestShellNormalVsYOLOInTUI(t *testing.T) {
 	}
 
 	// En mode YOLO : exécution sans confirmation.
-	submitModelTest(m, "/mode yolo")
+	submitModelTest(m, "/yolo")
 	submitModelTest(m, "YOLO")
 	finishToolTurnWithoutPrompt(t, m)
 	if launches != 1 || len(tr.requests) != 3 || !strings.Contains(transcript(m), "OUT:echo maki") {
@@ -165,22 +137,22 @@ func TestShellNormalVsYOLOInTUI(t *testing.T) {
 	}
 }
 
-func TestModeCommandInTextModeAndRedirectedInput(t *testing.T) {
+func TestYoloCommandInTextModeAndRedirectedInput(t *testing.T) {
 	a, p := contextAgent(t)
 	var outBuf strings.Builder
 	out := &terminalText{file: &outBuf, conversation: initialContext(true)}
-	if err := out.runText(t.Context(), a, strings.NewReader("/mode\n/mode yolo\n"), false); err != nil {
+	if err := out.runText(t.Context(), a, strings.NewReader("/yolo\n/yolo oui\n"), false); err != nil {
 		t.Fatal(err)
 	}
-	if len(p.inputs) != 0 || strings.Count(outBuf.String(), "Approval modes are available in full-screen mode.") != 2 {
+	if len(p.inputs) != 0 || strings.Count(outBuf.String(), "The /yolo toggle is available in full-screen mode.") != 2 {
 		t.Fatalf("mode texte : inputs=%v out=%q", p.inputs, outBuf.String())
 	}
 
 	script := &terminalText{file: io.Discard, conversation: initialContext(false)}
-	if err := script.runText(t.Context(), a, strings.NewReader("/mode yolo\n"), false); err != nil {
+	if err := script.runText(t.Context(), a, strings.NewReader("/yolo\n"), false); err != nil {
 		t.Fatal(err)
 	}
-	if len(p.inputs) != 1 || p.inputs[0][0].Content != "/mode yolo" {
+	if len(p.inputs) != 1 || p.inputs[0][0].Content != "/yolo" {
 		t.Fatalf("script redirigé : %+v", p.inputs)
 	}
 }

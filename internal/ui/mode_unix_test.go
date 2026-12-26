@@ -40,10 +40,8 @@ func TestYOLOExternalReadAndAgentIgnoreInTUI(t *testing.T) {
 		t.Fatalf("lecture refusée transmise : %d", len(tr.requests))
 	}
 
-	// Passage en mode YOLO via le sélecteur /mode.
-	submitModelTest(m, "/mode")
-	key(m, tea.KeyDown)
-	key(m, tea.KeyEnter)
+	// Passage en mode YOLO via la bascule /yolo.
+	submitModelTest(m, "/yolo")
 
 	// Lecture hors projet autorisée sans confirmation.
 	submitModelTest(m, "Lis voisin en YOLO")

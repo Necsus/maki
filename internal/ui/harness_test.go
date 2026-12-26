@@ -243,7 +243,7 @@ func TestHarnessSubprocessTwoTurnsIsolationMakiCommandsAndRestore(t *testing.T) 
 	m.editor.Reset()
 
 	// Maki-only commands explain how to return to Maki without modifying Maki or sending to CLI.
-	for _, cmdText := range []string{"/provider", "/context", "/tools", "/tools enable grep", "/mode yolo", "/clear"} {
+	for _, cmdText := range []string{"/provider", "/context", "/tools", "/tools enable grep", "/yolo", "/clear"} {
 		submitModelTest(m, cmdText)
 		if m.acpTurn != nil || m.selection != nil || m.mode == agent.ToolModeYOLO {
 			t.Fatalf("%s triggered action under Antigravity", cmdText)

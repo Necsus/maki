@@ -180,8 +180,8 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 		if output.conversation != nil && permissionsCommand(text) != nil {
 			local = "Tool approvals are available in full-screen mode."
 		}
-		if output.conversation != nil && modeCommand(text) != nil {
-			local = "Approval modes are available in full-screen mode."
+		if output.conversation != nil && yoloCommand(text) != nil {
+			local = "The /yolo toggle is available in full-screen mode."
 		}
 		if output.conversation != nil && text == "/update" {
 			local = "Run maki update in the terminal."

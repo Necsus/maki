@@ -16,7 +16,7 @@ var localCommands = [...]localCommand{
 	{"/context", "Inspect conversation context"},
 	{"/tools", "Select tools and check availability"},
 	{"/permissions", "Inspect tool approval policy"},
-	{"/mode", "Switch approval mode (Normal or YOLO)"},
+	{"/yolo", "Toggle YOLO auto-approval"},
 	{"/harness", "Switch between Maki and Antigravity"},
 	{"/clear", "Clear the conversation"},
 	{"/compact", "Summarize conversation context"},

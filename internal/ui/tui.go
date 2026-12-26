@@ -70,51 +70,50 @@ type tui struct {
 	width    int
 	height   int
 
-	input            inputHistory
-	mark             textSelection
-	copyText         func(context.Context, string) error
-	copying          bool
+	input             inputHistory
+	mark              textSelection
+	copyText          func(context.Context, string) error
+	copying           bool
 	copyFailed        bool
 	copiedUntil       time.Time
 	statusNotice      string
 	statusNoticeUntil time.Time
 	reasoning         agent.ReasoningEffort
 	conversation      *agent.Conversation
-	cost             sessionCost
-	inspection       string
-	inspectedContext []contextBlock
-	exchanges        []*exchange
-	history          string // rendu jusqu’à la dernière question incluse
-	historyRows      int
-	rows             textRows
-	turn             *turn
-	acpTurn          *acpTurn
-	harness          activeHarness
-	acp              acpSession
-	makiSaved        *makiSnapshot
-	harnessUI        *harnessPanel
-	acpModel         *acpModelPanel
-	acpConsent       *acpConsent
-	startAntigravity func(context.Context, string) (acpSession, error)
-	compactConsent   compactConsent
-	toolConsent      *toolConsent
-	mode             agent.ToolMode
-	modePicker       *modePicker
-	autoCompact      *agent.Agent // Accord en mémoire pour cette instance du destinataire.
-	activity         activity
-	quitting         bool
-	lastCtrlC        time.Time
-	actions          ProviderActions
-	openAI           openAIAccess
-	copilotVerified  bool
-	copilotSignedOut bool // Reste bloqué tant qu’un modèle n’a pas été validé après déconnexion.
-	startupErr       error
-	catalog          *modelCatalog // catalogue du fournisseur actif, jamais celui d’un changement en attente
-	selection        *selection
-	lastChoice       modelChoice
-	saveChoice       func(modelChoice) error
-	commands         commandMenu
-	updates          updatePanel
+	cost              sessionCost
+	inspection        string
+	inspectedContext  []contextBlock
+	exchanges         []*exchange
+	history           string // rendu jusqu’à la dernière question incluse
+	historyRows       int
+	rows              textRows
+	turn              *turn
+	acpTurn           *acpTurn
+	harness           activeHarness
+	acp               acpSession
+	makiSaved         *makiSnapshot
+	harnessUI         *harnessPanel
+	acpModel          *acpModelPanel
+	acpConsent        *acpConsent
+	startAntigravity  func(context.Context, string) (acpSession, error)
+	compactConsent    compactConsent
+	toolConsent       *toolConsent
+	mode              agent.ToolMode
+	autoCompact       *agent.Agent // Accord en mémoire pour cette instance du destinataire.
+	activity          activity
+	quitting          bool
+	lastCtrlC         time.Time
+	actions           ProviderActions
+	openAI            openAIAccess
+	copilotVerified   bool
+	copilotSignedOut  bool // Reste bloqué tant qu’un modèle n’a pas été validé après déconnexion.
+	startupErr        error
+	catalog           *modelCatalog // catalogue du fournisseur actif, jamais celui d’un changement en attente
+	selection         *selection
+	lastChoice        modelChoice
+	saveChoice        func(modelChoice) error
+	commands          commandMenu
+	updates           updatePanel
 }
 
 func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool) *tui {
@@ -165,9 +164,6 @@ func (m *tui) resize(width, height int) {
 	}
 	if m.acpConsent != nil {
 		m.acpConsent.cursor = -1
-	}
-	if m.modePicker != nil {
-		m.modePicker.cursor = modeIndex(m.mode)
 	}
 	m.activity.resize(m.width, width)
 	m.width, m.height = width, max(1, height)
@@ -338,10 +334,6 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.toolConsentKey(msg)
 			return m, nil
 		}
-		if m.modePicker != nil && msg.Type != tea.KeyCtrlC {
-			m.modeKey(msg)
-			return m, nil
-		}
 		if m.compactConsent != noCompactConsent && msg.Type != tea.KeyCtrlC {
 			return m, m.compactConsentKey(msg)
 		}
@@ -369,7 +361,7 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.viewport.PageDown()
 			return m, nil
 		case tea.KeyCtrlC:
-			if m.acpConsent != nil || m.harnessUI != nil || m.acpModel != nil || m.toolConsent != nil || m.modePicker != nil || m.compactConsent != noCompactConsent || m.quitting {
+			if m.acpConsent != nil || m.harnessUI != nil || m.acpModel != nil || m.toolConsent != nil || m.compactConsent != noCompactConsent || m.quitting {
 				return m, m.quit()
 			}
 			return m, m.clearOrQuit(time.Now())
@@ -541,10 +533,10 @@ func (m *tui) submit() tea.Cmd {
 		m.inspect("Tool approvals · Esc to return\n\n" + m.managePermissions(words))
 		return nil
 	}
-	if words := modeCommand(question); words != nil {
+	if words := yoloCommand(question); words != nil {
 		m.editor.Reset()
 		m.layout(false)
-		m.handleModeCommand(words)
+		m.handleYoloCommand(words)
 		return nil
 	}
 	if text := m.session.toolsCommand(m.agent, question, true); text != "" {
@@ -775,10 +767,6 @@ func (m *tui) View() string {
 	}
 	if m.toolConsent != nil {
 		panel, _ := m.toolConsentView()
-		return m.screenWithPanel(panel)
-	}
-	if m.modePicker != nil {
-		panel, _ := m.modeView()
 		return m.screenWithPanel(panel)
 	}
 	if m.compactConsent != noCompactConsent {

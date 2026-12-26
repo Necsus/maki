@@ -93,7 +93,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "        Only available tools are offered in full-screen mode. File tools can send names or excerpts and modify files within their scope. File exceptions require approval.")
 	fmt.Fprintln(w, "        Each shell launch requires approval. Commands run as you, can access files and the network, and send output to the model.")
 	fmt.Fprintln(w, "        Maki answers pwd (and Get-Location on PowerShell) directly without launching a shell or asking for approval.")
-	fmt.Fprintln(w, "        Use /mode in full-screen mode to switch between Normal (default) and YOLO (auto-approves shell and external paths; use only in an isolated environment without secrets).")
+	fmt.Fprintln(w, "        Use /yolo in full-screen mode to toggle YOLO (auto-approves shell and external paths; use only in an isolated environment without secrets). Normal is the default.")
 	fmt.Fprintln(w, "        -tools replaces the selection; -tools= starts with none. Use /tools to check availability or change the selection.")
 	fmt.Fprintln(w, "        With either OpenCode plan or Copilot, -model '?' lists models without running inference.")
 	fmt.Fprintln(w, "        maki --version")
