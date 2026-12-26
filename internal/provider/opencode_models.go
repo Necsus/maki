@@ -37,7 +37,7 @@ func (m openCodeModel) textChat() bool {
 	return m.Type == "chat" && slices.Contains(m.Modalities.Input, "text") && slices.Contains(m.Modalities.Output, "text")
 }
 
-func (p openCode) decodeModel(raw json.RawMessage) (openCodeModel, bool) {
+func (p *openCode) decodeModel(raw json.RawMessage) (openCodeModel, bool) {
 	var entry openCodeModel
 	if err := json.Unmarshal(raw, &entry); err != nil {
 		return entry, false
@@ -72,18 +72,33 @@ func (m openCodeModel) capabilities() agent.ModelCapabilities {
 		Tools struct {
 			Supported *bool `json:"supported"`
 		} `json:"tools"`
+		Reasoning struct {
+			Supported *bool    `json:"supported"`
+			Effort    []string `json:"effort"`
+		} `json:"reasoning"`
 	}
-	if len(m.Capabilities) != 0 && json.Unmarshal(m.Capabilities, &raw) == nil && raw.Tools.Supported != nil {
-		if *raw.Tools.Supported {
-			caps.Tools = agent.ToolsSupported
-		} else {
-			caps.Tools = agent.ToolsUnsupported
+	if len(m.Capabilities) != 0 && json.Unmarshal(m.Capabilities, &raw) == nil {
+		if raw.Tools.Supported != nil {
+			if *raw.Tools.Supported {
+				caps.Tools = agent.ToolsSupported
+			} else {
+				caps.Tools = agent.ToolsUnsupported
+			}
+		}
+		if raw.Reasoning.Supported != nil && *raw.Reasoning.Supported {
+			levels := make([]agent.ReasoningEffort, 0, len(raw.Reasoning.Effort))
+			for _, name := range raw.Reasoning.Effort {
+				if level, ok := agent.ParseReasoningEffort(name); ok && level.IsEffortLevel() {
+					levels = append(levels, level)
+				}
+			}
+			caps.ReasoningEfforts = agent.NormalizeReasoningEfforts(levels)
 		}
 	}
 	return caps
 }
 
-func (p openCode) models(ctx context.Context) (map[string]agent.ModelCapabilities, error) {
+func (p *openCode) models(ctx context.Context) (map[string]agent.ModelCapabilities, error) {
 	response, err := p.request(ctx, http.MethodGet, openCodeModels, nil, "")
 	if err != nil {
 		return nil, err
@@ -127,10 +142,23 @@ func (p openCode) models(ctx context.Context) (map[string]agent.ModelCapabilitie
 		}
 		return nil, fmt.Errorf("OpenCode: no verifiable paid text chat model in the catalog")
 	}
+	p.mu.Lock()
+	p.catalog = maps.Clone(models)
+	p.mu.Unlock()
 	return models, nil
 }
 
-func (p openCode) ListModels(ctx context.Context) ([]string, error) {
+func (p *openCode) KnownReasoningEfforts(model string) ([]agent.ReasoningEffort, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	caps, ok := p.catalog[model]
+	if !ok {
+		return nil, false
+	}
+	return slices.Clone(caps.ReasoningEfforts), true
+}
+
+func (p *openCode) ListModels(ctx context.Context) ([]string, error) {
 	models, err := p.models(ctx)
 	if err != nil {
 		return nil, err
@@ -138,7 +166,7 @@ func (p openCode) ListModels(ctx context.Context) ([]string, error) {
 	return slices.Sorted(maps.Keys(models)), nil
 }
 
-func (p openCode) CheckModel(ctx context.Context, model string) (agent.ModelCapabilities, error) {
+func (p *openCode) CheckModel(ctx context.Context, model string) (agent.ModelCapabilities, error) {
 	if strings.Contains(model, p.key) {
 		return agent.ModelCapabilities{}, fmt.Errorf("%s: do not pass the Console key in -model", p.label())
 	}

@@ -74,9 +74,12 @@ type tui struct {
 	mark             textSelection
 	copyText         func(context.Context, string) error
 	copying          bool
-	copyFailed       bool
-	copiedUntil      time.Time
-	conversation     *agent.Conversation
+	copyFailed        bool
+	copiedUntil       time.Time
+	statusNotice      string
+	statusNoticeUntil time.Time
+	reasoning         agent.ReasoningEffort
+	conversation      *agent.Conversation
 	cost             sessionCost
 	inspection       string
 	inspectedContext []contextBlock
@@ -298,6 +301,11 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.copiedUntil = time.Time{}
 		}
 		return m, nil
+	case statusNoticeExpired:
+		if !msg.now.Before(m.statusNoticeUntil) {
+			m.clearStatusNotice()
+		}
+		return m, nil
 	case localProbeResult:
 		if m.selection == msg.menu && !m.quitting {
 			msg.menu.available[msg.provider] = msg.available
@@ -347,6 +355,13 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch msg.Type {
+		case tea.KeyShiftTab:
+			if m.turn == nil && m.acpTurn == nil && !m.quitting && m.inspection == "" {
+				if rows, _ := m.commandMenuSize(); rows == 0 {
+					return m, m.cycleReasoning()
+				}
+			}
+			return m, nil
 		case tea.KeyPgUp:
 			m.viewport.PageUp()
 			return m, nil
@@ -561,6 +576,7 @@ func (m *tui) inspect(text string, blocks ...contextBlock) {
 func (m *tui) startExchange(question string, compact bool) tea.Cmd {
 	wasInspecting := m.inspection != ""
 	m.inspection = ""
+	m.clearStatusNotice()
 	m.editor.Blur()
 	m.layout(false)
 	m.exchanges = append(m.exchanges, &exchange{question: terminalSafe(question), local: compact})
@@ -569,7 +585,7 @@ func (m *tui) startExchange(question string, compact bool) tea.Cmd {
 	if compact || wasInspecting || len(m.exchanges) == 1 {
 		m.viewport.GotoBottom()
 	}
-	m.turn = startTurn(m.ctx, m.agent, m.conversation, question, compact, m.session.offeredTools(), m.mode)
+	m.turn = startTurn(m.ctx, m.agent, m.conversation, question, compact, m.session.offeredTools(), m.mode, m.reasoning)
 	return tea.Batch(m.activityTick(), m.turn.next)
 }
 
@@ -588,7 +604,7 @@ func (m *tui) header() string {
 	if badge != "" {
 		modelWidth = max(0, m.width-lipgloss.Width(badge)-2)
 	}
-	model := lipgloss.NewStyle().MaxWidth(modelWidth).Render(m.model)
+	model := m.modelHeaderLabel(modelWidth)
 	cost := " " + m.cost.session.label(true)
 	available := m.width - lipgloss.Width(model) - lipgloss.Width(badge)
 	left := ""
@@ -652,12 +668,16 @@ func (m *tui) footer() string {
 		color = m.styles.red
 		reserved = len("YOLO") + 2
 	}
+	noticeActive := !m.copiedUntil.IsZero() || !m.statusNoticeUntil.IsZero()
 	if !m.copiedUntil.IsZero() {
 		left, color = "Copied", m.styles.green
 		reserved = len(left) + 2
+	} else if !m.statusNoticeUntil.IsZero() {
+		left, color = m.statusNotice, m.styles.yellow
+		reserved = min(lipgloss.Width(left), max(3, available)) + 2
 	}
 	if available < reserved {
-		if !m.copiedUntil.IsZero() {
+		if !m.copiedUntil.IsZero() || !m.statusNoticeUntil.IsZero() {
 			label = color.paint(left)
 		} else if yoloInFooter {
 			label = m.styles.red.paint("YOLO")
@@ -671,7 +691,7 @@ func (m *tui) footer() string {
 		stats = ""
 	}
 	space := available - lipgloss.Width(stats) - 2
-	if yoloInFooter && m.copiedUntil.IsZero() {
+	if yoloInFooter && !noticeActive {
 		const prefix = "YOLO · "
 		if space < lipgloss.Width(prefix)+3 {
 			left = "YOLO"
@@ -680,7 +700,7 @@ func (m *tui) footer() string {
 		} else {
 			left = prefix + left
 		}
-	} else if lipgloss.Width(left) > space {
+	} else if !noticeActive && lipgloss.Width(left) > space {
 		left = filepath.Join("…", filepath.Base(left))
 	}
 	left = lipgloss.NewStyle().MaxWidth(space).Render(left)
@@ -698,12 +718,16 @@ func (m *tui) antigravityFooter() string {
 		color = m.styles.green
 		reserved = len("Antigravity") + 2
 	}
+	noticeActive := !m.copiedUntil.IsZero() || !m.statusNoticeUntil.IsZero()
 	if !m.copiedUntil.IsZero() {
 		left, color = "Copied", m.styles.green
 		reserved = len(left) + 2
+	} else if !m.statusNoticeUntil.IsZero() {
+		left, color = m.statusNotice, m.styles.yellow
+		reserved = min(lipgloss.Width(left), max(3, available)) + 2
 	}
 	if available < reserved {
-		if !m.copiedUntil.IsZero() {
+		if noticeActive {
 			label = color.paint(left)
 		} else if inFooter {
 			label = m.styles.green.paint("Antigravity")
@@ -711,7 +735,7 @@ func (m *tui) antigravityFooter() string {
 		return lipgloss.NewStyle().MaxWidth(m.width).Render(label)
 	}
 	space := available - 2
-	if inFooter && m.copiedUntil.IsZero() {
+	if inFooter && !noticeActive {
 		const prefix = "Antigravity · "
 		if space < lipgloss.Width(prefix)+3 {
 			left = "Antigravity"
@@ -720,7 +744,7 @@ func (m *tui) antigravityFooter() string {
 		} else {
 			left = prefix + left
 		}
-	} else if lipgloss.Width(left) > space {
+	} else if !noticeActive && lipgloss.Width(left) > space {
 		left = filepath.Join("…", filepath.Base(left))
 	}
 	left = lipgloss.NewStyle().MaxWidth(space).Render(left)

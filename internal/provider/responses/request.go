@@ -6,14 +6,26 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
+type ReasoningConfig struct {
+	Effort string `json:"effort"`
+}
+
+func Reasoning(effort agent.ReasoningEffort) *ReasoningConfig {
+	if !effort.IsEffortLevel() {
+		return nil
+	}
+	return &ReasoningConfig{Effort: string(effort)}
+}
+
 type Request struct {
 	Model        string               `json:"model"`
 	Instructions string               `json:"instructions,omitempty"`
 	Input        []InputItem          `json:"input"`
 	Tools        []functionDefinition `json:"tools,omitempty"`
+	Reasoning    *ReasoningConfig     `json:"reasoning,omitempty"`
 	// nil omet l’option ; false doit être transmis explicitement.
 	Store  *bool `json:"store,omitempty"`
-	Think  *bool `json:"think,omitempty"`
+	Think  any   `json:"think,omitempty"`
 	Stream bool  `json:"stream"`
 }
 

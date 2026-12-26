@@ -75,6 +75,8 @@ func (o omlx) ContextWindow(ctx context.Context, model string) *int {
 	return window
 }
 
+func (omlx) KnownReasoningEfforts(string) ([]agent.ReasoningEffort, bool) { return nil, true }
+
 func (o omlx) CheckModel(ctx context.Context, model string) (agent.ModelCapabilities, error) {
 	caps := agent.ModelCapabilities{Tools: agent.ToolsSupported, Local: true}
 	ids, err := o.ListModels(ctx)

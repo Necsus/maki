@@ -180,7 +180,7 @@ Une installation vérifie la signature du manifeste, l’archive et le démarrag
 
 **Changer de fournisseur ou de modèle conserve tout le contexte**, y compris les résultats d’outils, les réponses et les résumés qui en dérivent. Les compteurs restent, mais l’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. Le prochain envoi transmettra le contexte au modèle actif, sans autre confirmation pour une question. Cela inclut les échanges d’une conversation locale si tu passes à OpenCode ou à un autre fournisseur distant. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas partager cet historique. Si aucun outil n’est proposé au nouveau modèle, les anciens appels et résultats sont transmis en texte, sans exécuter d’outil.
 
-Dans le catalogue, tape du texte pour filtrer les modèles sans nouvelle requête. Utilise les flèches et `Entrée` pour choisir, ou `Échap` pour annuler. **Valider un modèle affiché ne fait aucune requête** : le chargement du catalogue a lieu avant la validation, et Maki vérifie un nouveau modèle au premier envoi. Maki surligne le modèle actif s’il figure dans le catalogue de l’offre active. Un modèle présent dans une autre offre n’est pas présélectionné, même si son identifiant est identique. Pour actualiser la liste de `/model`, repasse par `/provider`. Choisir la ligne GitHub Copilot vérifie l’accès et charge le catalogue. Valider un modèle de ce catalogue, même le modèle actif, met fin à l’accord de compactage automatique.
+Dans le catalogue, tape du texte pour filtrer les modèles sans nouvelle requête. Utilise les flèches et `Entrée` pour choisir, ou `Échap` pour annuler. **Valider un modèle affiché ne lance aucune génération** : si le catalogue contient déjà ses capacités, aucune requête n’est envoyée avant le premier tour ; sinon (par exemple avec Ollama), Maki interroge uniquement ses métadonnées afin de connaître immédiatement ses niveaux de raisonnement. Maki surligne le modèle actif s’il figure dans le catalogue de l’offre active. Un modèle présent dans une autre offre n’est pas présélectionné, même si son identifiant est identique. Pour actualiser la liste de `/model`, repasse par `/provider`. Choisir la ligne GitHub Copilot vérifie l’accès et charge le catalogue. Valider un modèle de ce catalogue, même le modèle actif, met fin à l’accord de compactage automatique.
 
 Dans le menu `/provider` :
 
@@ -199,6 +199,7 @@ En plein écran, saisis ta question entre les deux traits. Le fournisseur et le 
 | `←` et `→` | Déplacer le curseur dans la ligne. |
 | `↑` et `↓` | Changer de ligne dans le brouillon. Sur la première ligne, `↑` rappelle les questions précédentes. Sur la dernière, `↓` revient aux plus récentes, puis au brouillon initial. |
 | `Ctrl+J`, `Maj+Entrée` ou `Ctrl+Entrée` | Insérer une nouvelle ligne. |
+| `Maj+Tab` | Faire défiler l’effort de raisonnement du modèle actif (`default`, puis les niveaux pris en charge par effort croissant, puis retour à `default`). |
 | `Entrée` | Envoyer la question. |
 | `Échap` | Interrompre la génération, quitter `/context` ou annuler une sélection. |
 | Clic-glisser sur macOS | Sélectionner le texte visible dans la conversation ou `/context`. Relâcher pour le copier. |
@@ -208,6 +209,8 @@ En plein écran, saisis ta question entre les deux traits. Le fournisseur et le 
 Sur macOS, fais glisser la souris **sans `Maj`** pour limiter la sélection au panneau Maki, même sous Herdr. Le texte reste fixe pendant le geste. Au relâchement, Maki remplace le contenu du presse-papiers via `pbcopy`, sans `Cmd+C`. La copie conserve les retours à la ligne et l’indentation du texte, sans les coupures dues à la largeur du panneau ni les barres ajoutées par `/context`. Un clic simple ou un glissement limité à la marge ne copie rien. Si tu fais défiler le texte pendant le geste, la sélection est annulée.
 
 Le premier `Ctrl+C` ne touche ni au contexte ni aux questions déjà envoyées. Les écrans modaux gardent leurs propres raccourcis.
+
+`Maj+Tab` ne déclenche aucun appel réseau, ne modifie ni le brouillon ni le curseur et ne remplace pas `Tab` dans le menu `/`. En mode `default`, Maki laisse la requête inchangée (sans surcharger ni désactiver le raisonnement). Le niveau choisi apparaît près du modèle actif, reste conservé entre les tours et après `/clear`, et revient à `default` au changement effectif de modèle ou de fournisseur ainsi qu’au prochain lancement. Si aucun niveau n’est établi pour le modèle et le protocole actifs, `Maj+Tab` signale que le réglage est indisponible.
 
 Tu peux modifier une question rappelée sans changer l’original. Seule `Entrée` l’envoie. Maki garde tes questions en mémoire jusqu’à sa fermeture, même après une interruption ou `/clear`. Le rappel ne rétablit pas les échanges effacés dans le contexte du modèle. Les commandes locales ne figurent pas dans cet historique.
 

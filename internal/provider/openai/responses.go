@@ -70,38 +70,74 @@ func (p *Provider) request(ctx context.Context, method, path string, body []byte
 	return resp, nil
 }
 
-func (p *Provider) ListModels(ctx context.Context) ([]string, error) {
+func (p *Provider) models(ctx context.Context) ([]string, map[string][]agent.ReasoningEffort, error) {
 	resp, err := p.request(ctx, http.MethodGet, "/models", nil, false)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	var catalog struct {
 		Models []struct {
-			Slug       string `json:"slug"`
-			Visibility string `json:"visibility"`
+			Slug                     string `json:"slug"`
+			Visibility               string `json:"visibility"`
+			SupportedReasoningLevels []struct {
+				Effort string `json:"effort"`
+			} `json:"supported_reasoning_levels"`
 		} `json:"models"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&catalog); err != nil || catalog.Models == nil {
-		return nil, errors.New("invalid ChatGPT model catalog")
+		return nil, nil, errors.New("invalid ChatGPT model catalog")
 	}
 	var available []string
+	efforts := make(map[string][]agent.ReasoningEffort)
 	for _, m := range catalog.Models {
 		if m.Visibility == "list" && m.Slug != "" {
 			available = append(available, m.Slug)
+			levels := make([]agent.ReasoningEffort, 0, len(m.SupportedReasoningLevels))
+			for _, entry := range m.SupportedReasoningLevels {
+				if level, ok := agent.ParseReasoningEffort(entry.Effort); ok && level.IsEffortLevel() {
+					levels = append(levels, level)
+				}
+			}
+			efforts[m.Slug] = agent.NormalizeReasoningEfforts(levels)
 		}
 	}
-	return available, nil
+	if p.catalog != nil {
+		p.catalog.mu.Lock()
+		p.catalog.efforts = efforts
+		p.catalog.mu.Unlock()
+	}
+	return available, efforts, nil
+}
+
+func (p *Provider) KnownReasoningEfforts(model string) ([]agent.ReasoningEffort, bool) {
+	if p.catalog == nil {
+		return nil, false
+	}
+	p.catalog.mu.Lock()
+	defer p.catalog.mu.Unlock()
+	efforts, ok := p.catalog.efforts[model]
+	if !ok {
+		return nil, false
+	}
+	return slices.Clone(efforts), true
+}
+
+func (p *Provider) ListModels(ctx context.Context) ([]string, error) {
+	available, _, err := p.models(ctx)
+	return available, err
 }
 
 func (p *Provider) CheckModel(ctx context.Context, model string) (agent.ModelCapabilities, error) {
-	caps := agent.ModelCapabilities{Tools: agent.ToolsSupported}
-	available, err := p.ListModels(ctx)
+	available, efforts, err := p.models(ctx)
 	if err != nil {
 		return agent.ModelCapabilities{}, err
 	}
 	if slices.Contains(available, model) {
-		return caps, nil
+		return agent.ModelCapabilities{
+			Tools:            agent.ToolsSupported,
+			ReasoningEfforts: slices.Clone(efforts[model]),
+		}, nil
 	}
 	if len(available) == 0 {
 		return agent.ModelCapabilities{}, errors.New("no models available for this ChatGPT profile")
@@ -118,6 +154,7 @@ func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, 
 	request := responses.NewRequest(model, prompt)
 	store := false
 	request.Store = &store
+	request.Reasoning = responses.Reasoning(prompt.Reasoning)
 	body, err := json.Marshal(request)
 	if err != nil {
 		return agent.Usage{}, errors.New("could not encode ChatGPT request")

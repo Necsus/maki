@@ -16,6 +16,8 @@ import (
 
 	"github.com/zalando/go-keyring"
 	"golang.org/x/oauth2"
+
+	"github.com/necsus/maki/internal/agent"
 )
 
 const (
@@ -31,13 +33,14 @@ var (
 )
 
 type Provider struct {
-	client   *http.Client
-	clientID string
-	trace    func(string, ...any)
-	mu       sync.Mutex
-	github   string
-	access   access
-	routes   map[string]modelRoute
+	client         *http.Client
+	clientID       string
+	trace          func(string, ...any)
+	mu             sync.Mutex
+	github         string
+	access         access
+	routes         map[string]modelRoute
+	catalogEfforts map[string][]agent.ReasoningEffort
 }
 
 type access struct {

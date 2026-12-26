@@ -145,15 +145,21 @@ func (r modelRoute) encode(prompt agent.Prompt) ([]byte, error) {
 	case responsesPath:
 		payload := responses.NewRequest(r.id, prompt)
 		payload.Store = new(bool)
+		payload.Reasoning = responses.Reasoning(prompt.Reasoning)
 		return json.Marshal(payload)
 	case completionsPath:
+		effort := ""
+		if prompt.Reasoning.IsEffortLevel() {
+			effort = string(prompt.Reasoning)
+		}
 		return json.Marshal(struct {
-			Model    string          `json:"model"`
-			Messages []chatMessage   `json:"messages"`
-			Tools    []chatTool      `json:"tools,omitempty"`
-			Stream   bool            `json:"stream"`
-			Options  map[string]bool `json:"stream_options"`
-		}{r.id, encodeChatMessages(prompt.Instructions, prompt.Messages), encodeChatTools(prompt.Tools), true, map[string]bool{"include_usage": true}})
+			Model           string          `json:"model"`
+			Messages        []chatMessage   `json:"messages"`
+			Tools           []chatTool      `json:"tools,omitempty"`
+			ReasoningEffort string          `json:"reasoning_effort,omitempty"`
+			Stream          bool            `json:"stream"`
+			Options         map[string]bool `json:"stream_options"`
+		}{r.id, encodeChatMessages(prompt.Instructions, prompt.Messages), encodeChatTools(prompt.Tools), effort, true, map[string]bool{"include_usage": true}})
 	case messagesPath:
 		// Messages exige un plafond même si le catalogue n’en annonce pas.
 		limit := r.maxTokens

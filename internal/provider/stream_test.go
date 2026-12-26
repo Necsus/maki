@@ -77,8 +77,8 @@ func TestLocalChat(t *testing.T) {
 				if err := decoder.Decode(&payload); err != nil || payload.Model != "local" || !payload.Stream || !slices.Equal(payload.Input, messages) {
 					t.Fatal("requête Responses invalide")
 				}
-				if tc.name == "ollama" && (payload.Think == nil || *payload.Think || payload.Store != nil) {
-					t.Fatal("Ollama attend think: false sans store")
+				if tc.name == "ollama" && (payload.Think != nil || payload.Store != nil) {
+					t.Fatal("Ollama ne doit envoyer ni think ni store par défaut")
 				}
 				if tc.name == "omlx" && (payload.Store == nil || *payload.Store || payload.Think != nil) {
 					t.Fatal("oMLX attend store: false sans think")

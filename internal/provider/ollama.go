@@ -63,6 +63,9 @@ func (o ollama) CheckModel(ctx context.Context, model string) (agent.ModelCapabi
 			ModelInfo    json.RawMessage `json:"model_info"`
 			RemoteModel  string          `json:"remote_model"`
 			RemoteHost   string          `json:"remote_host"`
+			Thinking     *struct {
+				Values []json.RawMessage `json:"values"`
+			} `json:"thinking"`
 		}
 		if err == nil && json.Unmarshal(body, &details) == nil {
 			name := strings.TrimSuffix(model, ":latest")
@@ -74,6 +77,9 @@ func (o ollama) CheckModel(ctx context.Context, model string) (agent.ModelCapabi
 				caps.Tools = agent.ToolsSupported
 			case details.Capabilities != nil:
 				caps.Tools = agent.ToolsUnsupported
+			}
+			if slices.Contains(details.Capabilities, "thinking") && details.Thinking != nil {
+				caps.ReasoningEfforts = parseOllamaThinking(details.Thinking.Values)
 			}
 		}
 		return caps, ctx.Err()
@@ -125,14 +131,53 @@ func (o ollama) ContextWindow(ctx context.Context, model string) *int {
 	return window
 }
 
+func (ollama) CheckModelOnPick() bool { return true }
+
+func parseOllamaThinking(rawValues []json.RawMessage) []agent.ReasoningEffort {
+	levels := make([]agent.ReasoningEffort, 0, len(rawValues))
+	for _, raw := range rawValues {
+		var flag bool
+		if json.Unmarshal(raw, &flag) == nil {
+			if flag {
+				levels = append(levels, agent.ReasoningOn)
+			} else {
+				levels = append(levels, agent.ReasoningOff)
+			}
+			continue
+		}
+		var name string
+		if json.Unmarshal(raw, &name) == nil {
+			if level, ok := agent.ParseReasoningEffort(name); ok && level.IsEffortLevel() {
+				levels = append(levels, level)
+			}
+		}
+	}
+	return agent.NormalizeReasoningEfforts(levels)
+}
+
+func ollamaThink(effort agent.ReasoningEffort) any {
+	switch effort {
+	case agent.ReasoningDefault:
+		return nil
+	case agent.ReasoningOff:
+		return false
+	case agent.ReasoningOn:
+		return true
+	default:
+		if effort.IsEffortLevel() {
+			return string(effort)
+		}
+		return nil
+	}
+}
+
 func (o ollama) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
 	api := o.api
 	if prompt.HasToolData() || len(prompt.Tools) != 0 {
 		api = api.withoutRedirect()
 	}
 	request := responses.NewRequest(model, prompt)
-	think := false
-	request.Think = &think
+	request.Think = ollamaThink(prompt.Reasoning)
 	response, err := api.request(ctx, http.MethodPost, "/v1/responses", request)
 	if err != nil {
 		return agent.Usage{}, fmt.Errorf("connect to Ollama: %w", err)

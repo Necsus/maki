@@ -27,7 +27,7 @@ type turn struct {
 	unposted     []agent.Inference
 }
 
-func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string, compact bool, tools *agent.ToolSelection, mode agent.ToolMode) *turn {
+func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string, compact bool, tools *agent.ToolSelection, mode agent.ToolMode, reasoning agent.ReasoningEffort) *turn {
 	ctx, cancel := context.WithCancel(ctx)
 	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan fragmentMsg), compact: compact}
 	go func() {
@@ -35,7 +35,7 @@ func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation,
 		if compact {
 			t.result, t.err = a.Compact(ctx, current, tools)
 		} else {
-			hooks := agent.ToolHooks{Mode: mode, Observe: t.observeTool, Approve: t.approveTool, Progress: t.observeProgress}
+			hooks := agent.ToolHooks{Mode: mode, Reasoning: reasoning, Observe: t.observeTool, Approve: t.approveTool, Progress: t.observeProgress}
 			t.result, t.err = a.AskWithTools(ctx, current, question, t, tools, hooks)
 		}
 		close(t.fragments)

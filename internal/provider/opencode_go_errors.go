@@ -11,7 +11,7 @@ import (
 	"github.com/necsus/maki/internal/provider/responses"
 )
 
-func (p openCode) goHTTPError(response *http.Response, session string) error {
+func (p *openCode) goHTTPError(response *http.Response, session string) error {
 	status := response.StatusCode
 	fallback := "request rejected"
 	switch status {
@@ -58,7 +58,7 @@ func goHTTPFailure(body io.Reader) responses.Failure {
 }
 
 // Ne retenir qu’un motif court et imprimable, jamais le corps ou le code distant.
-func (p openCode) goReason(raw json.RawMessage, session string) string {
+func (p *openCode) goReason(raw json.RawMessage, session string) string {
 	var reason string
 	if json.Unmarshal(raw, &reason) != nil || len(reason) > 400 ||
 		strings.Contains(reason, p.key) || session != "" && strings.Contains(reason, session) ||

@@ -272,6 +272,8 @@ func (m *tui) applySelection(a *agent.Agent) {
 	if changedDestination {
 		m.conversation.Estimate = nil
 		m.inspection = ""
+		m.reasoning = agent.ReasoningDefault
+		m.clearStatusNotice()
 	}
 	m.agent = a
 	m.catalog = s.catalog
@@ -384,7 +386,11 @@ func (m *tui) modelKey(key tea.KeyMsg) tea.Cmd {
 			m.applySelection(m.agent)
 			return nil
 		}
-		m.applySelection(s.catalog.Pick(s.chosen))
+		picked := s.catalog.Pick(s.chosen)
+		if picked.NeedsCheckOnPick() && s.catalog.Open != nil {
+			return m.verifyModel()
+		}
+		m.applySelection(picked)
 	case tea.KeyRunes:
 		s.filter += statusText(string(key.Runes))
 	case tea.KeySpace:

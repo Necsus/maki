@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider/responses"
@@ -24,16 +25,18 @@ const (
 )
 
 type openCode struct {
-	client *http.Client
-	key    string
-	trace  func(string, ...any)
-	goPlan bool
+	client  *http.Client
+	key     string
+	trace   func(string, ...any)
+	goPlan  bool
+	mu      sync.Mutex
+	catalog map[string]agent.ModelCapabilities
 }
 
 var openCodeBearerToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
 func newOpenCode(goPlan bool, client *http.Client, trace func(string, ...any)) (Catalog, error) {
-	p := openCode{key: strings.TrimSpace(os.Getenv("OPENCODE_API_KEY")), trace: trace, goPlan: goPlan}
+	p := &openCode{key: strings.TrimSpace(os.Getenv("OPENCODE_API_KEY")), trace: trace, goPlan: goPlan}
 	if p.key == "" {
 		return nil, fmt.Errorf("%s: set OPENCODE_API_KEY to a Console key", p.label())
 	}
@@ -50,14 +53,14 @@ func newOpenCode(goPlan bool, client *http.Client, trace func(string, ...any)) (
 	return p, nil
 }
 
-func (p openCode) label() string {
+func (p *openCode) label() string {
 	if p.goPlan {
 		return "OpenCode Go"
 	}
 	return "OpenCode"
 }
 
-func (p openCode) request(ctx context.Context, method, path string, body []byte, session string) (*http.Response, error) {
+func (p *openCode) request(ctx context.Context, method, path string, body []byte, session string) (*http.Response, error) {
 	base := openCodeOrigin + "/inference"
 	if p.goPlan {
 		base += "/go"
@@ -136,13 +139,14 @@ func openCodeHTTPError(status int) error {
 	}
 }
 
-func (p openCode) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+func (p *openCode) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
 	if prompt.SessionID == "" {
 		return agent.Usage{}, fmt.Errorf("%s: missing conversation ID", p.label())
 	}
 	request := responses.NewRequest(model, prompt)
 	store := false
 	request.Store = &store
+	request.Reasoning = responses.Reasoning(prompt.Reasoning)
 	body, err := json.Marshal(request)
 	if err != nil {
 		return agent.Usage{}, fmt.Errorf("%s: could not encode the request", p.label())
@@ -167,7 +171,7 @@ func (p openCode) Chat(ctx context.Context, model string, prompt agent.Prompt, o
 	return usage, nil
 }
 
-func (p openCode) streamError(err error, session string, toolsOffered bool) error {
+func (p *openCode) streamError(err error, session string, toolsOffered bool) error {
 	var tools *agent.ToolRequests
 	if errors.As(err, &tools) {
 		if !toolsOffered {
@@ -191,11 +195,11 @@ func (p openCode) streamError(err error, session string, toolsOffered bool) erro
 	return p.plainStreamError(err, session)
 }
 
-func (p openCode) containsSecret(text, session string) bool {
+func (p *openCode) containsSecret(text, session string) bool {
 	return strings.Contains(text, p.key) || strings.Contains(text, session)
 }
 
-func (p openCode) plainStreamError(err error, session string) error {
+func (p *openCode) plainStreamError(err error, session string) error {
 	var failure *responses.Failure
 	if errors.As(err, &failure) {
 		if err := failure.Unwrap(); err != nil {

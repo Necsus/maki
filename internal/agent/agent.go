@@ -34,6 +34,7 @@ type Prompt struct {
 	Instructions string
 	Messages     []Message
 	Tools        []ToolDefinition
+	Reasoning    ReasoningEffort
 	hasToolData  bool
 }
 
@@ -123,10 +124,11 @@ const (
 
 // ModelCapabilities décrit le modèle sur la route vérifiée par le fournisseur.
 type ModelCapabilities struct {
-	Tools        ToolSupport
-	StaticWindow int  // Zéro si inconnue ; la fenêtre chargée peut être mesurée après le tour.
-	Local        bool // Le catalogue ou le serveur confirme une exécution locale.
-	Tariff       *pricing.Tariff
+	Tools            ToolSupport
+	StaticWindow     int  // Zéro si inconnue ; la fenêtre chargée peut être mesurée après le tour.
+	Local            bool // Le catalogue ou le serveur confirme une exécution locale.
+	Tariff           *pricing.Tariff
+	ReasoningEfforts []ReasoningEffort // Niveaux établis pour le modèle et le protocole actifs, par effort croissant.
 }
 
 type Agent struct {
@@ -162,11 +164,43 @@ func (a *Agent) prepare(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	capabilities.ReasoningEfforts = NormalizeReasoningEfforts(capabilities.ReasoningEfforts)
 	a.capabilities.Store(&capabilities)
 	return nil
 }
 
 func (a *Agent) NeedsModelCheck() bool { return a.capabilities.Load() == nil }
+
+// ReasoningEfforts renvoie les niveaux établis pour ce modèle sans appel réseau.
+func (a *Agent) ReasoningEfforts() []ReasoningEffort {
+	if a == nil {
+		return nil
+	}
+	if caps := a.capabilities.Load(); caps != nil {
+		return slices.Clone(caps.ReasoningEfforts)
+	}
+	if catalog, ok := a.provider.(ReasoningCatalog); ok {
+		if levels, known := catalog.KnownReasoningEfforts(a.model); known {
+			return NormalizeReasoningEfforts(levels)
+		}
+	}
+	return nil
+}
+
+// NeedsCheckOnPick indique qu’un modèle choisi dans la liste doit être vérifié
+// immédiatement pour connaître ses capacités de raisonnement.
+func (a *Agent) NeedsCheckOnPick() bool {
+	if a == nil || !a.NeedsModelCheck() {
+		return false
+	}
+	if catalog, ok := a.provider.(ReasoningCatalog); ok {
+		if _, known := catalog.KnownReasoningEfforts(a.model); known {
+			return false
+		}
+	}
+	checker, ok := a.provider.(ModelPickerChecker)
+	return ok && checker.CheckModelOnPick()
+}
 
 // Ask propose un nouveau contexte que l’interface adopte après affichage.
 // Un contexte nil conserve le mode indépendant, sans copie de la réponse.
@@ -191,6 +225,11 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		out = io.MultiWriter(out, &answer)
 	}
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
+	if hooks.Reasoning != ReasoningDefault {
+		if caps := a.capabilities.Load(); caps != nil && slices.Contains(caps.ReasoningEfforts, hooks.Reasoning) {
+			prompt.Reasoning = hooks.Reasoning
+		}
+	}
 	usage, beforeTools, err := a.generateTurn(ctx, &prompt, offered, selection.all(), hooks, out, &answer)
 	if err != nil {
 		return current.afterUnansweredMutation(prompt, beforeTools), err

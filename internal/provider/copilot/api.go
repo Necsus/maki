@@ -138,6 +138,7 @@ type modelRoute struct {
 	id, path  string
 	maxTokens int
 	tools     agent.ToolSupport
+	efforts   []agent.ReasoningEffort
 }
 
 // Ne jamais utiliser un chemin arbitraire du catalogue comme destination.
@@ -166,8 +167,9 @@ func (p *Provider) catalog(ctx context.Context) ([]modelRoute, error) {
 					MaxOutput int `json:"max_output_tokens"`
 				} `json:"limits"`
 				Supports struct {
-					Streaming *bool `json:"streaming"`
-					ToolCalls *bool `json:"tool_calls"`
+					Streaming       *bool    `json:"streaming"`
+					ToolCalls       *bool    `json:"tool_calls"`
+					ReasoningEffort []string `json:"reasoning_effort"`
 				} `json:"supports"`
 			} `json:"capabilities"`
 			Policy struct {
@@ -202,7 +204,16 @@ func (p *Provider) catalog(ctx context.Context) ([]modelRoute, error) {
 				tools = agent.ToolsUnsupported
 			}
 		}
-		route := modelRoute{id: m.ID, path: path, maxTokens: m.Capabilities.Limits.MaxOutput, tools: tools}
+		var efforts []agent.ReasoningEffort
+		if path == responsesPath || path == completionsPath {
+			for _, name := range m.Capabilities.Supports.ReasoningEffort {
+				if level, ok := agent.ParseReasoningEffort(name); ok && level.IsEffortLevel() {
+					efforts = append(efforts, level)
+				}
+			}
+			efforts = agent.NormalizeReasoningEfforts(efforts)
+		}
+		route := modelRoute{id: m.ID, path: path, maxTokens: m.Capabilities.Limits.MaxOutput, tools: tools, efforts: efforts}
 		if m.Policy.State == "enabled" {
 			enabled = append(enabled, route)
 		} else if m.Policy.State != "" {
@@ -214,9 +225,26 @@ func (p *Provider) catalog(ctx context.Context) ([]modelRoute, error) {
 	}
 	// Certains comptes individuels n’exposent aucun modèle dans le sélecteur.
 	if !hasPicker && req.URL.Host == "api.individual.githubcopilot.com" {
-		return enabled, nil
+		available = enabled
 	}
+	efforts := make(map[string][]agent.ReasoningEffort, len(available))
+	for _, route := range available {
+		efforts[route.id] = slices.Clone(route.efforts)
+	}
+	p.mu.Lock()
+	p.catalogEfforts = efforts
+	p.mu.Unlock()
 	return available, nil
+}
+
+func (p *Provider) KnownReasoningEfforts(model string) ([]agent.ReasoningEffort, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	efforts, ok := p.catalogEfforts[model]
+	if !ok {
+		return nil, false
+	}
+	return slices.Clone(efforts), true
 }
 
 func modelIDs(routes []modelRoute) []string {
@@ -252,7 +280,7 @@ func (p *Provider) CheckModel(ctx context.Context, model string) (agent.ModelCap
 				p.routes = make(map[string]modelRoute)
 			}
 			p.routes[model] = route
-			return agent.ModelCapabilities{Tools: route.tools}, nil
+			return agent.ModelCapabilities{Tools: route.tools, ReasoningEfforts: slices.Clone(route.efforts)}, nil
 		}
 	}
 	return agent.ModelCapabilities{}, fmt.Errorf("%w on GitHub Copilot: %q; available models: %s", agent.ErrModelUnavailable, model, strings.Join(modelIDs(routes), ", "))

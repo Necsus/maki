@@ -149,10 +149,11 @@ const (
 
 // Sans Approve, un outil soumis à confirmation ne peut pas s’exécuter.
 type ToolHooks struct {
-	Mode     ToolMode
-	Observe  func(ToolExecution)
-	Approve  func(ToolConsent) ToolDecision
-	Progress func(ToolProgress)
+	Mode      ToolMode
+	Reasoning ReasoningEffort
+	Observe   func(ToolExecution)
+	Approve   func(ToolConsent) ToolDecision
+	Progress  func(ToolProgress)
 }
 
 type toolProgressKey struct{}

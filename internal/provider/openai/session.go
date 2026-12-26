@@ -12,10 +12,13 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
+
+	"github.com/necsus/maki/internal/agent"
 )
 
 const (
@@ -32,6 +35,12 @@ type Provider struct {
 	trace   func(string, ...any)
 	consent func(context.Context, attempt) grant
 	keys    oidc.KeySet
+	catalog *reasoningCache
+}
+
+type reasoningCache struct {
+	mu      sync.Mutex
+	efforts map[string][]agent.ReasoningEffort
 }
 
 func New(client *http.Client, account string, trace func(string, ...any)) (*Provider, error) {
@@ -46,6 +55,7 @@ func New(client *http.Client, account string, trace func(string, ...any)) (*Prov
 	return &Provider{
 		client: client, account: account, trace: trace, dir: filepath.Join(dir, "maki"),
 		consent: browserConsent, keys: oidc.NewRemoteKeySet(ctx, issuer+"/.well-known/jwks.json"),
+		catalog: &reasoningCache{},
 	}, nil
 }
 
