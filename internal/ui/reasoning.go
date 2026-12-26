@@ -25,6 +25,19 @@ func (m *tui) clearStatusNotice() {
 	m.statusNoticeUntil = time.Time{}
 }
 
+// saveReasoningChoice mémorise le niveau courant avec le couple
+// fournisseur/modèle actif. Un échec ne change pas le réglage en mémoire.
+func (m *tui) saveReasoningChoice() tea.Cmd {
+	if m.saveChoice == nil || !slices.Contains(providerChoices, m.session.Provider) || m.session.Model == "" {
+		return nil
+	}
+	choice := modelChoice{Provider: m.session.Provider, Model: m.session.Model, Reasoning: m.reasoning}
+	if err := m.saveChoice(choice); err != nil {
+		return m.showStatusNotice("Could not save reasoning effort.")
+	}
+	return nil
+}
+
 func (m *tui) cycleReasoning() tea.Cmd {
 	if m.harness == harnessAntigravity || m.agent == nil {
 		return m.showStatusNotice("Reasoning effort unavailable for this model.")
@@ -37,17 +50,14 @@ func (m *tui) cycleReasoning() tea.Cmd {
 	m.clearStatusNotice()
 	if m.reasoning == agent.ReasoningDefault {
 		m.reasoning = levels[0]
-		return nil
-	}
-	idx := slices.Index(levels, m.reasoning)
-	if idx < 0 {
+	} else if idx := slices.Index(levels, m.reasoning); idx < 0 {
 		m.reasoning = levels[0]
 	} else if idx+1 < len(levels) {
 		m.reasoning = levels[idx+1]
 	} else {
 		m.reasoning = agent.ReasoningDefault
 	}
-	return nil
+	return m.saveReasoningChoice()
 }
 
 func (m *tui) modelHeaderLabel(maxWidth int) string {

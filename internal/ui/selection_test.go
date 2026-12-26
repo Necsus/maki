@@ -349,7 +349,7 @@ func TestProviderChangeIsTransactional(t *testing.T) {
 				next.models = nil
 			}
 			path := temporaryChoicePath(t)
-			if err := (modelChoice{"omlx", "previous"}).save(path); err != nil {
+			if err := (modelChoice{Provider: "omlx", Model: "previous"}).save(path); err != nil {
 				t.Fatal(err)
 			}
 			m := selectionTestTUI(t, "ollama", current)

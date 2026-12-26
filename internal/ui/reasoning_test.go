@@ -375,3 +375,73 @@ func TestReasoningOllamaPickerLoadsLevelsOnSwitch(t *testing.T) {
 		t.Fatalf("expected default: %q", m.header())
 	}
 }
+
+func TestReasoningCycleSavesChoiceInState(t *testing.T) {
+	path := temporaryChoicePath(t)
+	b := &reasoningTestBackend{
+		models:  []string{"m1"},
+		efforts: map[string][]agent.ReasoningEffort{"m1": {agent.ReasoningLow, agent.ReasoningHigh}},
+	}
+	a, err := agent.New(t.Context(), b, "m1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "m1"}, false)
+	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+	m.useChoiceFile()
+	m.resize(100, 24)
+
+	key(m, tea.KeyShiftTab) // low
+	assertChoiceReasoning(t, path, "ollama", "m1", "low")
+	key(m, tea.KeyShiftTab) // high
+	assertChoiceReasoning(t, path, "ollama", "m1", "high")
+
+	// Revalider le même modèle dans /model réécrit state.json sans perdre le niveau.
+	finishSelection(t, m, submitModelTest(m, "/model"))
+	pickModel(t, m)
+	assertChoiceReasoning(t, path, "ollama", "m1", "high")
+
+	key(m, tea.KeyShiftTab) // default: le champ reasoning disparaît
+	assertChoice(t, path, "ollama", "m1")
+	if len(b.requests) != 0 {
+		t.Fatal("le cycle ne doit déclencher aucun envoi")
+	}
+}
+
+func TestReasoningRestoredOnLaunchOnlyIfStillOffered(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		saved     agent.ReasoningEffort
+		wantLabel string
+	}{
+		{"niveau encore proposé", agent.ReasoningHigh, "m1 · high"},
+		{"niveau disparu du catalogue", agent.ReasoningMax, "m1 · default"},
+		{"aucun niveau mémorisé", agent.ReasoningDefault, "m1 · default"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := temporaryChoicePath(t)
+			if err := (modelChoice{Provider: "ollama", Model: "m1", Reasoning: tc.saved}).save(path); err != nil {
+				t.Fatal(err)
+			}
+			b := &reasoningTestBackend{
+				models:  []string{"m1"},
+				efforts: map[string][]agent.ReasoningEffort{"m1": {agent.ReasoningLow, agent.ReasoningHigh}},
+			}
+			m := newTUI(t.Context(), nil, SessionInfo{Profile: "default"}, false)
+			m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+			m.actions.WithoutLogin = m.actions.Connect
+			m.useChoiceFile()
+			m.resize(100, 24)
+			verify := finishSelection(t, m, m.Init())
+			if verify != nil {
+				finishSelection(t, m, verify)
+			}
+			if m.agent == nil || m.selection != nil || !strings.Contains(m.header(), tc.wantLabel) {
+				t.Fatalf("reprise : agent=%v sélection=%+v en-tête=%q", m.agent, m.selection, m.header())
+			}
+			if len(b.requests) != 0 {
+				t.Fatal("la reprise ne doit envoyer aucune question")
+			}
+		})
+	}
+}

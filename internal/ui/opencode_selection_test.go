@@ -195,7 +195,7 @@ func assertOpenCodeRestored(t *testing.T, actions ProviderActions, offer string)
 func TestOpenCodeExplicitPicker(t *testing.T) {
 	path := temporaryChoicePath(t)
 	t.Setenv("OPENCODE_API_KEY", openCodeConversationKey)
-	if err := (modelChoice{"opencode", "exact"}).save(path); err != nil {
+	if err := (modelChoice{Provider: "opencode", Model: "exact"}).save(path); err != nil {
 		t.Fatal(err)
 	}
 	for _, offer := range []string{"opencode-go", "opencode"} {
@@ -234,7 +234,7 @@ func TestOpenCodeRestoreFailures(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := temporaryChoicePath(t)
-			choice := modelChoice{"opencode-go", "exact"}
+			choice := modelChoice{Provider: "opencode-go", Model: "exact"}
 			if err := choice.save(path); err != nil {
 				t.Fatal(err)
 			}

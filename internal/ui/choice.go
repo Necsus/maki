@@ -8,12 +8,17 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/necsus/maki/internal/agent"
 )
 
 // Le profil et le reste de la session ne font jamais partie du fichier.
+// Reasoning est la préférence d’effort pour ce couple fournisseur/modèle ;
+// son absence signifie le réglage par défaut du fournisseur.
 type modelChoice struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
+	Provider  string                `json:"provider"`
+	Model     string                `json:"model"`
+	Reasoning agent.ReasoningEffort `json:"reasoning,omitempty"`
 }
 
 func makiDir() string {
@@ -54,6 +59,12 @@ func readChoice(path string) modelChoice {
 	if err != nil || len(data) > maxChoiceBytes || json.Unmarshal(data, &choice) != nil ||
 		!slices.Contains(providerChoices, choice.Provider) || strings.TrimSpace(choice.Model) == "" {
 		return modelChoice{}
+	}
+	// Un niveau inconnu invalide le champ, pas le choix du modèle.
+	if level, ok := agent.ParseReasoningEffort(string(choice.Reasoning)); ok {
+		choice.Reasoning = level
+	} else {
+		choice.Reasoning = agent.ReasoningDefault
 	}
 	return choice
 }

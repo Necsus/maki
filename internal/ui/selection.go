@@ -274,6 +274,12 @@ func (m *tui) applySelection(a *agent.Agent) {
 		m.inspection = ""
 		m.reasoning = agent.ReasoningDefault
 		m.clearStatusNotice()
+		// À la reprise au lancement, restaurer le niveau mémorisé pour ce
+		// couple exact seulement s’il est encore proposé pour ce modèle.
+		if s.step == restoreModel && m.lastChoice.Provider == s.provider && m.lastChoice.Model == s.chosen &&
+			slices.Contains(a.ReasoningEfforts(), m.lastChoice.Reasoning) {
+			m.reasoning = m.lastChoice.Reasoning
+		}
 	}
 	m.agent = a
 	m.catalog = s.catalog
@@ -296,7 +302,7 @@ func (m *tui) applySelection(a *agent.Agent) {
 	if resetAutoCompact {
 		m.addLocalNotice(autoCompactDeactivated + " Confirm again with /autocompact if needed.")
 	}
-	if s.step == selectModel && slices.Contains(providerChoices, s.provider) && m.saveChoice != nil && m.saveChoice(modelChoice{s.provider, s.chosen}) != nil {
+	if s.step == selectModel && slices.Contains(providerChoices, s.provider) && m.saveChoice != nil && m.saveChoice(modelChoice{Provider: s.provider, Model: s.chosen, Reasoning: m.reasoning}) != nil {
 		m.addLocalNotice("Could not save the selected provider and model.")
 	}
 }

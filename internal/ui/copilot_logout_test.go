@@ -14,7 +14,7 @@ func TestCopilotLogoutIsLocalAndTransactional(t *testing.T) {
 	for _, name := range []string{"copilot", "openai"} {
 		t.Run(name, func(t *testing.T) {
 			path := temporaryChoicePath(t)
-			if err := (modelChoice{"copilot", "first"}).save(path); err != nil {
+			if err := (modelChoice{Provider: "copilot", Model: "first"}).save(path); err != nil {
 				t.Fatal(err)
 			}
 			active := &modelBackend{models: []string{"first"}}

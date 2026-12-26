@@ -23,7 +23,7 @@ func TestCopilotDeviceNoticeAndCancellation(t *testing.T) {
 	for _, outcome := range []string{"annulation", "expiration", "succès"} {
 		t.Run(outcome, func(t *testing.T) {
 			path := temporaryChoicePath(t)
-			if err := (modelChoice{"ollama", "first"}).save(path); err != nil {
+			if err := (modelChoice{Provider: "ollama", Model: "first"}).save(path); err != nil {
 				t.Fatal(err)
 			}
 			local := &modelBackend{}
@@ -118,7 +118,7 @@ func TestCopilotRestoreUsesExistingAccess(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := temporaryChoicePath(t)
-			if err := (modelChoice{"copilot", "exact"}).save(path); err != nil {
+			if err := (modelChoice{Provider: "copilot", Model: "exact"}).save(path); err != nil {
 				t.Fatal(err)
 			}
 			m := newTUI(t.Context(), nil, SessionInfo{Profile: "default"}, false)
@@ -173,7 +173,7 @@ func TestCopilotRestoreUsesExistingAccess(t *testing.T) {
 
 func TestCopilotDiscardsLateCatalog(t *testing.T) {
 	path := temporaryChoicePath(t)
-	if err := (modelChoice{"ollama", "first"}).save(path); err != nil {
+	if err := (modelChoice{Provider: "ollama", Model: "first"}).save(path); err != nil {
 		t.Fatal(err)
 	}
 	m := selectionTestTUI(t, "ollama", &modelBackend{})
@@ -196,7 +196,7 @@ func TestExplicitCopilotStartup(t *testing.T) {
 	for _, model := range []string{"", "exact", "unavailable"} {
 		t.Run(model, func(t *testing.T) {
 			path := temporaryChoicePath(t)
-			if err := (modelChoice{"copilot", "exact"}).save(path); err != nil {
+			if err := (modelChoice{Provider: "copilot", Model: "exact"}).save(path); err != nil {
 				t.Fatal(err)
 			}
 			m := newTUI(t.Context(), nil, SessionInfo{Provider: "copilot", Model: model}, false)

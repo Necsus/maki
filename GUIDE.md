@@ -27,9 +27,9 @@ Le chargement du catalogue et la vérification du modèle ont chacun un délai d
 
 ### Choix mémorisé
 
-Dès que tu valides un modèle dans un menu, même sans poser de question, Maki enregistre uniquement `provider` et `model` dans `~/.maki/state.json`. `~` désigne ton [dossier personnel](https://pkg.go.dev/os#UserHomeDir) (`%USERPROFILE%` sous Windows). Maki ne consulte plus l’ancien emplacement et ne déplace pas l’ancien fichier. Sélectionne à nouveau ton modèle pour enregistrer le choix au nouvel emplacement.
+Dès que tu valides un modèle dans un menu, même sans poser de question, Maki enregistre `provider` et `model` dans `~/.maki/state.json`, avec l'effort de raisonnement courant sous `reasoning` lorsqu'il n'est pas `default`. `~` désigne ton [dossier personnel](https://pkg.go.dev/os#UserHomeDir) (`%USERPROFILE%` sous Windows). Maki ne consulte plus l’ancien emplacement et ne déplace pas l’ancien fichier. Sélectionne à nouveau ton modèle pour enregistrer le choix au nouvel emplacement.
 
-Ce choix est commun à tous les dossiers de lancement. `opencode` et `opencode-go` restent deux valeurs distinctes de `provider`, même si elles proposent le même identifiant de modèle.
+Ce choix est commun à tous les dossiers de lancement. `opencode` et `opencode-go` restent deux valeurs distinctes de `provider`, même si elles proposent le même identifiant de modèle. Le niveau `reasoning` est lié à ce couple : il n'est restauré au lancement que si le même fournisseur et le même modèle sont repris et si le niveau est encore proposé pour ce modèle ; sinon, Maki repart sur `default`. Changer effectivement de modèle ou de fournisseur remet le niveau à `default` et efface le champ.
 
 Annuler une sélection, lancer Maki avec `-model`, utiliser un script, taper `/clear` ou se déconnecter ne remplace pas ce choix. Si le fichier est absent ou invalide, les menus restent disponibles. Si l’écriture échoue, Maki te prévient et tu peux continuer la conversation.
 
@@ -210,7 +210,7 @@ Sur macOS, fais glisser la souris **sans `Maj`** pour limiter la sélection au p
 
 Le premier `Ctrl+C` ne touche ni au contexte ni aux questions déjà envoyées. Les écrans modaux gardent leurs propres raccourcis.
 
-`Maj+Tab` ne déclenche aucun appel réseau, ne modifie ni le brouillon ni le curseur et ne remplace pas `Tab` dans le menu `/`. En mode `default`, Maki laisse la requête inchangée (sans surcharger ni désactiver le raisonnement). Le niveau choisi apparaît près du modèle actif, reste conservé entre les tours et après `/clear`, et revient à `default` au changement effectif de modèle ou de fournisseur ainsi qu’au prochain lancement. Si aucun niveau n’est établi pour le modèle et le protocole actifs, `Maj+Tab` signale que le réglage est indisponible.
+`Maj+Tab` ne déclenche aucun appel réseau, ne modifie ni le brouillon ni le curseur et ne remplace pas `Tab` dans le menu `/`. En mode `default`, Maki laisse la requête inchangée (sans surcharger ni désactiver le raisonnement). Le niveau choisi apparaît près du modèle actif, reste conservé entre les tours et après `/clear`, est mémorisé dans `state.json` avec le fournisseur et le modèle actifs, puis restauré au prochain lancement si le même couple est repris et si le niveau est encore proposé. Il revient à `default` au changement effectif de modèle ou de fournisseur. Si aucun niveau n’est établi pour le modèle et le protocole actifs, `Maj+Tab` signale que le réglage est indisponible.
 
 Tu peux modifier une question rappelée sans changer l’original. Seule `Entrée` l’envoie. Maki garde tes questions en mémoire jusqu’à sa fermeture, même après une interruption ou `/clear`. Le rappel ne rétablit pas les échanges effacés dans le contexte du modèle. Les commandes locales ne figurent pas dans cet historique.
 
