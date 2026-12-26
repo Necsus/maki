@@ -70,6 +70,64 @@ func TestTUIEditor(t *testing.T) {
 	}
 }
 
+func TestTUICtrlCClearsInput(t *testing.T) {
+	a, p := contextAgent(t)
+	m := newTUI(t.Context(), a, SessionInfo{}, false)
+	const question = "un\ndeux"
+	finishModelTurn(t, m, question)
+	before := slices.Clone(m.conversation.Messages)
+	typeKeys(m, "brouillon")
+	checkRecall(t, m, tea.KeyUp, question)
+	if cmd := key(m, tea.KeyCtrlC); cmd != nil || m.quitting || m.editor.Value() != "" {
+		t.Fatal("le premier Ctrl+C doit vider l’éditeur sans quitter")
+	}
+	checkLayout(t, m, 1)
+	checkRecall(t, m, tea.KeyDown, "")
+	checkRecall(t, m, tea.KeyUp, question)
+	checkRecall(t, m, tea.KeyDown, "")
+	if len(p.inputs) != 1 || !slices.Equal(m.conversation.Messages, before) {
+		t.Fatal("Ctrl+C a envoyé une requête ou changé le contexte")
+	}
+}
+
+func TestTUIQuitDelay(t *testing.T) {
+	m := newTUI(t.Context(), nil, SessionInfo{}, false)
+	start := time.Now()
+	if cmd := m.clearOrQuit(start); cmd != nil || m.quitting {
+		t.Fatal("un éditeur déjà vide demande aussi deux pressions")
+	}
+	typeKeys(m, "/")
+	if rows, _ := m.commandMenuSize(); rows == 0 {
+		t.Fatal("menu de commandes absent")
+	}
+	if cmd := m.clearOrQuit(start.Add(500 * time.Millisecond)); cmd != nil || m.quitting || m.editor.Value() != "" {
+		t.Fatal("une pression à 500 ms doit vider la saisie sans quitter")
+	}
+	if rows, _ := m.commandMenuSize(); rows != 0 {
+		t.Fatal("le menu ne doit pas survivre à l’effacement")
+	}
+	cmd := m.clearOrQuit(start.Add(999 * time.Millisecond))
+	if cmd == nil || !m.quitting {
+		t.Fatal("une seconde pression à 499 ms doit quitter")
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("commande de sortie absente")
+	}
+}
+
+func TestTUICtrlCDoesNotInterrupt(t *testing.T) {
+	m := newConversation(t, func(ctx context.Context, _ io.Writer) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	turn := m.turn
+	if cmd := key(m, tea.KeyCtrlC); cmd != nil || m.quitting || m.turn != turn || turn.ctx.Err() != nil {
+		t.Fatal("une seule pression ne doit pas interrompre le tour")
+	}
+	key(m, tea.KeyEsc)
+	checkFinalText(t, m, "Generation interrupted.")
+}
+
 func newConversation(t *testing.T, f chatFunc) *tui {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -80,10 +138,20 @@ func newConversation(t *testing.T, f chatFunc) *tui {
 	return m
 }
 
+// Les scénarios du fil traitent les mesures sans les confondre avec du texte ou un outil.
+func nextTranscriptFragment(m *tui) fragmentMsg {
+	for {
+		msg := m.turn.next().(fragmentMsg)
+		if msg.inference == nil {
+			return msg
+		}
+		m.Update(msg)
+	}
+}
+
 func checkFinalText(t *testing.T, m *tui, want string) {
 	t.Helper()
-	turn := m.turn
-	end := turn.next().(fragmentMsg)
+	end := nextTranscriptFragment(m)
 	if !end.done {
 		t.Fatal("fragment supplémentaire inattendu")
 	}
@@ -115,25 +183,21 @@ func TestTUIStream(t *testing.T) {
 	m.Update(tickMsg{turn})
 	checkLayout(t, m, 1)
 	checkInitialFooter(t, m, filepath.Join("…", "maki"))
-	lines := strings.Split(m.View(), "\n")
-	if m.viewport.AtBottom() || !strings.HasPrefix(lines[m.height-5], "  ◉◝ Cooking…  Esc for interrupt") || strings.Contains(transcript(m), "Cooking…") {
-		t.Fatalf("animation pendant la relecture : %q", m.View())
+	if m.viewport.AtBottom() {
+		t.Fatal("le rafraîchissement ne doit pas recaler le fil en bas")
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
 	m.Update(turn.next())
 	checkLayout(t, m, 1)
 	m.Update(tickMsg{turn})
 	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	if m.turn != turn || !strings.Contains(transcript(m), "   Bon") || !strings.Contains(m.View(), "◉◞ Cooking…  Esc for interrupt") {
+	if m.turn != turn || !strings.Contains(transcript(m), "   Bon") {
 		t.Fatalf("premier fragment : %q", m.View())
 	}
 	m.Update(turn.next())
-	if !strings.Contains(m.View(), "Cooking…  Esc for interrupt") || strings.Count(m.View(), "◉") != 1 {
-		t.Fatalf("l’animation doit rester jusqu’à confirmation de fin : %q", m.View())
-	}
 	for _, width := range []int{8, 19, 20, 32, 48} {
 		m.resize(width, 7)
-		if view := m.View(); lipgloss.Width(view) != width || lipgloss.Height(view) != 7 || !strings.Contains(view, "◉") || !strings.Contains(m.header(), "Esc") {
+		if view := m.View(); lipgloss.Width(view) != width || lipgloss.Height(view) != 7 || strings.Contains(view, "◉") || strings.Contains(m.header(), "Esc") {
 			t.Fatalf("barres pendant le redimensionnement : %q", view)
 		}
 	}
@@ -168,7 +232,7 @@ func TestTUIInterrupt(t *testing.T) {
 			return ctx.Err()
 		})
 		old := m.turn
-		want := "Génération interrompue."
+		want := "Generation interrupted."
 		if text != "" {
 			m.Update(old.next())
 			want = "  début\n  " + want
@@ -199,10 +263,14 @@ func TestTUIErrors(t *testing.T) {
 		want := "flux interrompu"
 		if text != "" {
 			m.Update(m.turn.next())
-			want = "  début\n  Réponse partielle : " + want
+			want = "  début\n  Partial response: " + want
 		}
 		checkFinalText(t, m, want)
 	}
+}
+
+func (m *tui) response(x *exchange) string {
+	return m.renderResponse(x, &textRows{})
 }
 
 func transcript(m *tui) string {
@@ -221,11 +289,19 @@ func checkLayout(t *testing.T, m *tui, rows int) {
 	// La vidéo inverse du curseur reste active sans couleur.
 	view := strings.NewReplacer("\x1b[7m", "", "\x1b[0m", "").Replace(m.View())
 	lines := strings.Split(view, "\n")
+	if len(lines) != m.height {
+		t.Fatalf("hauteur incorrecte : %q", view)
+	}
 	rule := strings.Repeat("━", m.width)
-	if len(lines) != m.height || lipgloss.Width(view) != m.width || strings.ContainsAny(view, "❯\x1b") ||
-		lines[m.height-rows-3] != rule || lines[m.height-2] != rule ||
+	top := lines[m.height-rows-3]
+	gap := 0
+	if m.turn != nil && m.turn.ctx.Err() == nil {
+		gap = min(3, m.width-1)
+	}
+	if lipgloss.Width(view) != m.width || strings.ContainsAny(view, "❯\x1b") ||
+		strings.Count(top, " ") != gap || strings.ReplaceAll(top, " ", "━") != rule || lines[m.height-2] != rule ||
 		!strings.HasSuffix(lines[m.height-rows-4], m.model) ||
-		strings.Contains(lines[m.height-rows-4], "Cooking…  Esc for interrupt") != (m.turn != nil) ||
+		strings.Contains(lines[m.height-rows-4], "Esc") ||
 		strings.Contains(lines[m.height-1], "Esc for interrupt") {
 		t.Fatalf("disposition incorrecte (%d lignes de saisie attendues) : %q", rows, view)
 	}
@@ -258,6 +334,17 @@ func TestTUILaunchDir(t *testing.T) {
 	checkInitialFooter(t, m, filepath.Join("~", filepath.Base(dir)))
 	if strings.ContainsAny(statusText("a\n\tb\x1b[2J"), "\n\t\x1b") {
 		t.Fatal("séquence de contrôle dans la barre d’état")
+	}
+}
+
+func TestTUIAltEnterInsertsNewline(t *testing.T) {
+	m := newTUI(t.Context(), nil, SessionInfo{Provider: "local", Model: "test"}, false)
+	m.resize(40, 12)
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("un")})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("deux")})
+	if m.editor.Value() != "un\ndeux" || m.turn != nil {
+		t.Fatalf("Option+Entrée n’insère pas de ligne : %q / %+v", m.editor.Value(), m.turn)
 	}
 }
 
@@ -386,8 +473,8 @@ type captureProvider struct {
 	questions chan []agent.Message
 }
 
-func (p captureProvider) Chat(_ context.Context, _ string, messages []agent.Message, out io.Writer) (agent.Usage, error) {
-	p.questions <- messages
+func (p captureProvider) Chat(_ context.Context, _ string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	p.questions <- prompt.Messages
 	_, err := io.WriteString(out, "réponse")
 	return agent.Usage{}, err
 }
@@ -431,8 +518,9 @@ func (s scenario) Init() tea.Cmd {
 func (s scenario) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	_, cmd := s.tui.Update(msg)
 	if part, ok := msg.(fragmentMsg); ok {
-		if s.interrupt && !part.done {
-			return s, tea.Batch(cmd, func() tea.Msg { return tea.KeyMsg{Type: tea.KeyCtrlC} })
+		if s.interrupt && part.text != "" {
+			ctrlC := func() tea.Msg { return tea.KeyMsg{Type: tea.KeyCtrlC} }
+			return s, tea.Batch(cmd, tea.Sequence(ctrlC, ctrlC))
 		}
 		if !s.interrupt && part.done {
 			return s, tea.Sequence(cmd, tea.Quit)
@@ -473,10 +561,10 @@ func TestTUIWrap(t *testing.T) {
 			if tc.interrupt {
 				m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 			}
-			m.Update(m.turn.next())
+			m.Update(nextTranscriptFragment(m))
 			want := "  " + prefix + "\n  " + end
 			if tc.interrupt {
-				want += "\n  Génération interrompue."
+				want += "\n  Generation interrupted."
 			}
 			if got := transcript(m); !strings.HasSuffix(got, want) {
 				t.Fatalf("fin de réponse altérée : %q", got)
@@ -523,7 +611,7 @@ func TestTUIFullScreen(t *testing.T) {
 		log := transcript(m)
 		if interrupt {
 			if !m.quitting || !strings.Contains(log, "  inachevé") {
-				t.Fatalf("Ctrl+C : %q", log)
+				t.Fatalf("double Ctrl+C : %q", log)
 			}
 			continue
 		}

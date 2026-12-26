@@ -85,11 +85,11 @@ func (c *Client) Check(ctx context.Context, automatic bool) (Release, error) {
 	defer cancel()
 	data, err := c.get(ctx, latestURL, 2<<20)
 	if err != nil {
-		return Release{}, fmt.Errorf("vérification impossible : %w", err)
+		return Release{}, fmt.Errorf("check failed: %w", err)
 	}
 	var r Release
 	if json.Unmarshal(data, &r) != nil || r.Draft || r.Prerelease || !version.Stable(r.Tag) {
-		return Release{}, errors.New("GitHub n’a pas renvoyé de version stable valide")
+		return Release{}, errors.New("GitHub did not return a valid stable release")
 	}
 	return r, nil
 }
@@ -105,15 +105,15 @@ func (c *Client) get(ctx context.Context, url string, limit int64) ([]byte, erro
 			return nil, ctx.Err()
 		}
 		// GitHub redirects downloads to temporary signed URLs.
-		return nil, errors.New("connexion à GitHub impossible")
+		return nil, errors.New("could not connect to GitHub")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GitHub : HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("GitHub: HTTP %d", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || int64(len(data)) > limit || resp.ContentLength > 0 && int64(len(data)) != resp.ContentLength {
-		return nil, errors.New("réponse GitHub incomplète ou trop volumineuse")
+		return nil, errors.New("GitHub response incomplete or too large")
 	}
 	return data, nil
 }

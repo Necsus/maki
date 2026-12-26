@@ -29,13 +29,13 @@ func (o omlx) models(ctx context.Context) ([]omlxModel, error) {
 	defer response.Body.Close()
 	data, err := readBody(response)
 	if err != nil {
-		return nil, fmt.Errorf("oMLX : %w", err)
+		return nil, fmt.Errorf("oMLX: %w", err)
 	}
 	var catalog struct {
 		Data []omlxModel `json:"data"`
 	}
 	if err := json.Unmarshal(data, &catalog); err != nil || catalog.Data == nil {
-		return nil, errors.New("liste des modèles oMLX invalide")
+		return nil, errors.New("invalid oMLX model list")
 	}
 	return catalog.Data, nil
 }
@@ -48,7 +48,7 @@ func (o omlx) ListModels(ctx context.Context) ([]string, error) {
 	ids := make([]string, 0, len(models))
 	for _, entry := range models {
 		if entry.ID == "" {
-			return nil, errors.New("identifiant de modèle manquant dans le catalogue oMLX")
+			return nil, errors.New("missing model ID in oMLX catalog")
 		}
 		ids = append(ids, entry.ID)
 	}
@@ -75,19 +75,25 @@ func (o omlx) ContextWindow(ctx context.Context, model string) *int {
 	return window
 }
 
-func (o omlx) CheckModel(ctx context.Context, model string) error {
+func (omlx) KnownReasoningEfforts(string) ([]agent.ReasoningEffort, bool) { return nil, true }
+
+func (o omlx) CheckModel(ctx context.Context, model string) (agent.ModelCapabilities, error) {
+	caps := agent.ModelCapabilities{Tools: agent.ToolsSupported, Local: true}
 	ids, err := o.ListModels(ctx)
 	if err != nil {
-		return fmt.Errorf("impossible de vérifier le modèle %q : %w", model, err)
+		return agent.ModelCapabilities{}, fmt.Errorf("could not verify model %q: %w", model, err)
 	}
 	if slices.Contains(ids, model) {
-		return nil
+		return caps, nil
 	}
-	return fmt.Errorf("modèle %q introuvable dans oMLX ; vérifier les identifiants dans %s/v1/models", model, o.api.baseURL)
+	return agent.ModelCapabilities{}, fmt.Errorf("model %q not found in oMLX; check the IDs at %s/v1/models", model, o.api.baseURL)
 }
 
-func (o omlx) Chat(ctx context.Context, model string, messages []agent.Message, out io.Writer) (agent.Usage, error) {
-	request := responses.NewRequest(model, messages)
+func (o omlx) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	if prompt.HasToolData() || len(prompt.Tools) != 0 {
+		o.api = o.api.withoutRedirect()
+	}
+	request := responses.NewRequest(model, prompt)
 	store := false
 	request.Store = &store
 	response, err := o.request(ctx, http.MethodPost, "/v1/responses", request)
@@ -97,7 +103,7 @@ func (o omlx) Chat(ctx context.Context, model string, messages []agent.Message, 
 	defer response.Body.Close()
 	usage, err := responses.ReadStream(ctx, response.Body, out, o.api.trace)
 	if err != nil {
-		return agent.Usage{}, fmt.Errorf("oMLX : %w", err)
+		return usage, fmt.Errorf("oMLX: %w", err)
 	}
 	return usage, nil
 }
@@ -105,16 +111,21 @@ func (o omlx) Chat(ctx context.Context, model string, messages []agent.Message, 
 func (o omlx) request(ctx context.Context, method, path string, payload any) (*http.Response, error) {
 	response, err := o.api.request(ctx, method, path, payload)
 	if err != nil {
-		return nil, fmt.Errorf("joindre oMLX : %w", err)
+		return nil, fmt.Errorf("connect to oMLX: %w", err)
 	}
 	if response.StatusCode == http.StatusOK {
 		return response, nil
 	}
-	response.Body.Close()
+	defer response.Body.Close()
+	if path == "/v1/responses" {
+		if err := responses.ReadHTTPContextError(response); err != nil {
+			return nil, fmt.Errorf("oMLX: %w", err)
+		}
+	}
 	switch response.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return nil, fmt.Errorf("oMLX : accès refusé (HTTP %d), vérifier OMLX_API_KEY", response.StatusCode)
+		return nil, fmt.Errorf("oMLX: access denied (HTTP %d), check OMLX_API_KEY", response.StatusCode)
 	default:
-		return nil, fmt.Errorf("oMLX : HTTP %d sur %s", response.StatusCode, path)
+		return nil, fmt.Errorf("oMLX: HTTP %d on %s", response.StatusCode, path)
 	}
 }

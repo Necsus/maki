@@ -1,84 +1,59 @@
-# Maki
+<h1 align="center">
+  <img src="https://maki.necsus.dev/maki.svg" width="96" height="96" alt="">
+  <br>
+  Maki
+</h1>
 
-Maki est un client de conversation en Go pour le terminal. Discute avec un modèle local via **Ollama** ou **oMLX**, ou utilise **OpenAI** avec un forfait ChatGPT éligible.
+<p align="center">
+  Discute avec une IA dans ton terminal et vois ce que ton modèle reçoit.
+  <br>
+  <a href="https://maki.necsus.dev/">Site officiel</a> ·
+  <a href="https://maki.necsus.dev/telecharger.html">Téléchargement</a> ·
+  <a href="https://maki.necsus.dev/documentation.html">Documentation</a> ·
+  <a href="DEVELOPPEMENT.md">Développement</a>
+</p>
 
-Que reçoit le modèle quand tu poses une deuxième question ? Maki te permet d’inspecter les messages envoyés à chaque tour, de suivre les tokens réutilisés et de voir les requêtes HTTP.
+## À propos
 
-Le projet sert à comprendre comment fonctionne un agent de programmation, en commençant par la gestion du contexte. Pour l’instant, Maki ne lit pas les fichiers de ton projet et n’exécute pas d’outils.
+Maki est un client de conversation écrit en Go. Il fonctionne avec **Ollama** et **oMLX** pour les modèles locaux, et avec **OpenAI** via un forfait ChatGPT éligible. [GitHub Copilot](GUIDE.md#github-copilot-expérimental) est également proposé dans les menus en plein écran. Cet accès expérimental nécessite une application GitHub propre à Maki. Les menus proposent aussi [OpenCode (pay as you go)](GUIDE.md#opencode-à-lusage) et [OpenCode Go](GUIDE.md#opencode-go-forfait). Les deux nécessitent une clé Console dans `OPENCODE_API_KEY` et un espace autorisé pour l’offre choisie. Tu peux inspecter le contexte du prochain envoi, voir combien de tokens le fournisseur déclare avoir réutilisés et consulter les [traces HTTP](GUIDE.md#traces-http).
 
-[Guide d’utilisation](GUIDE.md) · [Cadrage du projet](CADRAGE.md) · [Licence MIT](LICENSE)
+Maki est aussi un [projet d’apprentissage](CADRAGE.md) : comprendre ce qu’un agent de programmation transmet au modèle et ce qu’il fait des réponses. Depuis les sources, tu peux suivre une [lecture d’essai](GUIDE.md#observer-une-lecture) ou [observer une liste de répertoire](GUIDE.md#observer-une-liste-de-répertoire), puis inspecter le résultat transmis.
 
 ## Démarrage
 
-Il te faut un terminal sous Windows, Linux ou macOS et un fournisseur accessible. Pour un modèle local, démarre le serveur avec au moins un modèle disponible. Pour OpenAI, tu peux te connecter avec ChatGPT depuis Maki.
-
 ### Installer une version publiée
 
-Ces commandes nécessitent une [version stable publiée sur GitHub](https://github.com/necsus/maki/releases/latest). Avant la première publication, utilise les sources. Les installateurs pour x64 et ARM64 vérifient la signature du manifeste puis l’archive. Ils installent Maki pour ton compte, sans Go ni droits administrateur.
+Maki est disponible pour **macOS, Linux et Windows** sur x64 et ARM64. La [page de téléchargement](https://maki.necsus.dev/telecharger.html) décrit l’installation, avec ou sans script. Les [versions publiées](https://github.com/necsus/maki/releases) et leurs installateurs sont aussi disponibles sur GitHub.
 
-**macOS et Linux** (curl, OpenSSL, tar) :
-
-```sh
-script=$(curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/necsus/maki/releases/latest/download/install.sh) &&
-  printf '%s\n' "$script" | sh
-```
-
-**Windows** (PowerShell) :
-
-```powershell
-irm https://github.com/necsus/maki/releases/latest/download/install.ps1 | iex
-```
-
-Ces commandes exécutent un script distant. Utilise uniquement le dépôt officiel. Tu peux aussi télécharger et lire le script de la release avant de le lancer. Le script ajoute le dossier d’installation au `PATH` utilisateur si nécessaire (Bash, Zsh ou Windows). Ouvre un nouveau terminal, vérifie `maki --version`, puis lance `maki`.
-
-**Installation manuelle, sans script distant.** Dans un dossier vide, télécharge `checksums.txt`, `checksums.txt.sig` et une seule archive de la même release : `darwin` pour macOS, `linux` ou `windows`, puis `amd64` pour x64 ou `arm64` pour ARM64. Obtiens le certificat public `maki-release.der` par un canal de confiance indépendant du téléchargement.
-
-1. [Vérifie la signature et l’empreinte de l’archive](RELEASE.md#vérifier-une-archive). Arrête-toi au moindre écart.
-2. Remplace `ARCHIVE` par le nom du fichier. `tar -tf ARCHIVE` doit afficher uniquement `maki` ou, sous Windows, `maki.exe`. Extrais-le avec `tar -xf ARCHIVE`.
-3. Lance `./maki --version` ou `.\maki.exe --version` sous Windows. Vérifie le tag et la plateforme, puis place le binaire dans un dossier de ton `PATH` utilisateur sans écraser d’installation existante.
-
-La version distribuée vérifie GitHub à chaque lancement plein écran, même avec un modèle local. Pour désactiver cette requête, définis `MAKI_NO_UPDATE_CHECK=1`. [Mettre à jour ou revenir à la version précédente](GUIDE.md#mises-à-jour).
+Le binaire publié vérifie les mises à jour sur GitHub au démarrage en plein écran, même avec un modèle local. Pour éviter cette requête, définis `MAKI_NO_UPDATE_CHECK=1`. [Gérer les mises à jour](GUIDE.md#mises-à-jour).
 
 ### Lancer depuis les sources
 
-Avec **Go 1.24 ou plus récent**, depuis la racine du dépôt :
+**En mode interactif, Maki transmet automatiquement les [consignes `AGENTS.md`](GUIDE.md#consignes-agentsmd) au modèle sélectionné.** Il lit `~/.maki/AGENTS.md` puis `./AGENTS.md` au lancement, même sans outils. Dans un projet inconnu, inspecte `/context` avant le premier envoi. `/clear` conserve les consignes.
+
+**En plein écran, Maki sélectionne par défaut `read`, le shell natif, `edit` et `write` et ne propose au modèle que les outils disponibles.** Dans le dossier de lancement, `read` peut transmettre sans confirmation tout fichier texte non exclu par [`.agentignore`](GUIDE.md#exclusions-avec-agentignore), même caché ou sensible et même à un modèle distant. **Maki n’utilise pas `.gitignore`, même en l’absence de `.agentignore`.** [`edit` peut modifier un passage](GUIDE.md#modifier-un-passage) et [`write` peut créer ou réécrire un fichier texte](GUIDE.md#creer-ou-reecrire-un-fichier), sans confirmation dans le même périmètre (sauf pour créer ou modifier `.agentignore`). Maki demande un [accord ponctuel pour chaque exception des outils de fichiers](GUIDE.md#autoriser-un-accès-hors-périmètre).
+
+**Chaque lancement de [`bash` (macOS/Linux) ou `powershell` (Windows)](GUIDE.md#exécuter-une-commande-shell) exige ton accord.** Pour `pwd` et, sous PowerShell, `Get-Location`, Maki renvoie directement au modèle le chemin du dossier de lancement, sans confirmation ni processus. Une commande approuvée s’exécute avec tes droits et sa sortie est transmise au modèle. Elle peut accéder au réseau, à l’environnement et aux fichiers hors projet ou exclus par `.agentignore`. En plein écran, `/yolo` permet de basculer temporairement vers le [mode `YOLO`](GUIDE.md#mode-dautorisation-normal-et-yolo) (non mémorisé, recommandé uniquement dans un environnement isolé sans secrets).
+
+Ajoute `-tools=` pour démarrer sans outils. [Les outils facultatifs](GUIDE.md#choisir-les-outils-proposés) `ls` et `find` peuvent transmettre des noms cachés ou ignorés, et `grep` des lignes de fichiers admissibles, sans confirmation.
+
+Avec **Go 1.24 ou plus récent**, à la racine du dépôt :
 
 ```sh
 go run ./cmd/maki
 ```
 
-Au premier lancement, choisis un fournisseur puis un modèle. Ensuite, Maki ouvre directement l’éditeur avec ton dernier choix si celui-ci est disponible. **Chaque nouvelle session commence avec un contexte vide.**
-
-[Configurer un fournisseur](GUIDE.md#fournisseurs) · [Choisir le modèle en ligne de commande](GUIDE.md#lancement) · [Utiliser un script](GUIDE.md#mode-texte-et-scripts)
+Au premier lancement, choisis [un fournisseur](GUIDE.md#fournisseurs), puis un modèle. Pour Ollama ou oMLX, démarre d’abord le serveur avec un modèle disponible. Les lancements suivants reprennent le [dernier choix](GUIDE.md#choix-mémorisé) enregistré dans `~/.maki/state.json` s’il est disponible, mais la conversation repart de zéro. En plein écran, `-provider opencode` et `-provider opencode-go` ouvrent directement le catalogue de l’offre demandée. Hors plein écran, précise également `-model IDENTIFIANT`.
 
 ## Conversation
 
-Pour voir la différence entre ce qui reste à l’écran et ce que le modèle recevra :
+En plein écran, compare ce que tu vois dans le terminal avec ce que Maki enverra au modèle :
 
-1. Envoie `Retiens le mot coquelicot.` et attends la fin de la réponse.
-2. Tape `/context` pour retrouver la question et la réponse qui accompagneront ton prochain envoi. Reviens avec `Échap`.
-3. Tape `/clear`, puis `/context`. Les échanges restent visibles dans le terminal, mais le contexte est vide.
+1. Envoie `Retiens le mot coquelicot.` et attends la réponse.
+2. Tape `/context` pour voir l’instruction de Maki et les échanges prêts à être renvoyés. Reviens avec `Échap`.
+3. Tape `/clear` : les échanges disparaissent et Maki revient à l’accueil. Rouvre `/context` : l’instruction reste, mais il n’y a plus d’échanges à envoyer.
 
-Pour changer de modèle, utilise `/model`. Pour changer de fournisseur, utilise `/provider`. Le changement conserve le contexte : **avant de passer d’un modèle local à OpenAI, utilise `/clear` si tu ne veux pas transmettre les échanges précédents**.
-
-Le [guide](GUIDE.md#commandes) répertorie les commandes, les raccourcis et les options de lancement.
-
-## Organisation du code
-
-| Répertoire | Rôle |
-| --- | --- |
-| [`cmd/maki`](cmd/maki) | Lit les arguments et assemble le fournisseur, le moteur et le terminal. |
-| [`internal/version`](internal/version) | Identifie le binaire et compare les versions stables. |
-| [`internal/update`](internal/update) | Vérifie les releases, installe une version signée et restaure le binaire précédent. |
-| [`internal/agent`](internal/agent) | Prépare les messages et construit le contexte suivant après une réponse réussie. |
-| [`internal/provider`](internal/provider) | Adapte les appels à Ollama, oMLX et OpenAI et décode les réponses en flux. |
-| [`internal/ui`](internal/ui) | Gère le mode texte et l’interface plein écran avec Bubble Tea, Bubbles et Lip Gloss. |
-
-### Ajouter un fournisseur
-
-Implémente [`provider.Catalog`](internal/provider/provider.go), qui étend [`agent.Provider`](internal/agent/agent.go) avec `ListModels`. Raccorde le fournisseur dans `provider.New`, puis complète les [arguments](cmd/maki/main.go) et les [choix du menu](internal/ui/selection.go). Le fournisseur vérifie le modèle, gère son authentification et traduit ses erreurs.
-
-Pour le protocole Responses, réutilise [`responses.NewRequest` et `responses.ReadStream`](internal/provider/responses/responses.go) comme dans [Ollama](internal/provider/ollama.go). Pour un autre protocole, décode le flux dans `Chat` et écris les fragments dans l’`io.Writer` reçu. Propage les erreurs d’écriture et attends la confirmation de fin du protocole avant de signaler le succès. Dans `agent.Usage`, laisse à `nil` les mesures absentes.
+Changer de modèle ou de fournisseur conserve le contexte, même après une lecture d’essai. Avant d’envoyer une question à un fournisseur distant après une conversation locale, utilise `/clear` si tu ne veux pas transmettre les échanges précédents. Le [guide du dépôt](GUIDE.md) décrit les commandes et les comportements de cette branche ; la [documentation en ligne](https://maki.necsus.dev/documentation.html) accompagne la version publiée.
 
 ## Tests
 
@@ -86,6 +61,6 @@ Pour le protocole Responses, réutilise [`responses.NewRequest` et `responses.Re
 go test ./...
 ```
 
-Les tests simulent les fournisseurs et les événements du terminal. Ils couvrent le contexte, les statistiques, les protocoles HTTP et l’interface, sans serveur d’inférence, clé réelle ni terminal interactif. Pour un nouveau fournisseur, vérifie avec un transport simulé que le premier fragment est écrit avant la livraison du suivant.
+Les tests utilisent des fournisseurs et des événements du terminal simulés. Ils ne nécessitent ni serveur d’inférence, ni clé réelle, ni terminal interactif.
 
-Si tu modifies les dépendances, synchronise `go.mod` et `go.sum` avec `go mod tidy`.
+[Organisation du code et ajout d’un fournisseur](DEVELOPPEMENT.md) · [Licence MIT + NO CLAUDE (MITNC-1.0)](LICENSE)

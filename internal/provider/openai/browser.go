@@ -50,20 +50,20 @@ func (a attempt) authorizationURL(redirect string) string {
 
 func (a attempt) callback(redirect string, q url.Values) grant {
 	if len(q["state"]) != 1 || q.Get("state") != a.state {
-		return grant{err: errors.New("état OAuth incorrect")}
+		return grant{err: errors.New("OAuth state mismatch")}
 	}
 	if q.Has("error") {
-		return grant{err: errors.New("connexion ChatGPT refusée ou annulée")}
+		return grant{err: errors.New("ChatGPT sign-in denied or canceled")}
 	}
 	clientID := q.Get("client_id")
 	if a.clientID != "" && !q.Has("client_id") {
 		clientID = a.clientID
 	}
 	if len(q["client_id"]) > 1 || clientID == "" || clientID == "dynamic_agent_client" || (a.clientID != "" && a.clientID != clientID) {
-		return grant{err: errors.New("identifiant d’enregistrement ChatGPT absent ou inattendu")}
+		return grant{err: errors.New("missing or unexpected ChatGPT registration ID")}
 	}
 	if len(q["code"]) != 1 || q.Get("code") == "" {
-		return grant{err: errors.New("code OAuth absent ou ambigu")}
+		return grant{err: errors.New("missing or ambiguous OAuth code")}
 	}
 	return grant{clientID: clientID, code: q.Get("code"), redirect: redirect}
 }
@@ -71,7 +71,7 @@ func (a attempt) callback(redirect string, q url.Values) grant {
 func browserConsent(ctx context.Context, a attempt) grant {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
-		return grant{err: errors.New("impossible d’ouvrir le retour OAuth local")}
+		return grant{err: errors.New("could not open the local OAuth callback")}
 	}
 	defer listener.Close()
 	host := listener.Addr().String()
@@ -86,9 +86,9 @@ func browserConsent(ctx context.Context, a attempt) grant {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		g := a.callback(redirect, r.URL.Query())
 		if g.err != nil {
-			http.Error(w, "Autorisation refusée. Retournez dans Maki.", http.StatusBadRequest)
+			http.Error(w, "Authorization denied. Return to Maki.", http.StatusBadRequest)
 		} else {
-			io.WriteString(w, "Retournez dans Maki pour vérifier la connexion.")
+			io.WriteString(w, "Return to Maki to verify your sign-in.")
 		}
 		select {
 		case result <- g:
@@ -100,22 +100,22 @@ func browserConsent(ctx context.Context, a attempt) grant {
 	defer server.Close()
 	stopped := make(chan error, 1)
 	go func() { stopped <- server.Serve(listener) }()
-	fmt.Fprintln(os.Stderr, "Continue with ChatGPT : autorise Maki dans ton navigateur pour utiliser ton forfait.")
+	fmt.Fprintln(os.Stderr, "Continue with ChatGPT: authorize Maki in your browser to use your subscription.")
 	if err := openBrowser(ctx, a.authorizationURL(redirect)); err != nil {
-		return grant{err: errors.New("impossible d’ouvrir le navigateur système pour ChatGPT")}
+		return grant{err: errors.New("could not open the system browser for ChatGPT")}
 	}
 	select {
 	case g := <-result:
 		finish, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		if err := server.Shutdown(finish); err != nil {
-			return grant{err: errors.New("fermeture du retour OAuth impossible")}
+			return grant{err: errors.New("could not close the OAuth callback")}
 		}
 		return g
 	case <-stopped:
-		return grant{err: errors.New("retour OAuth interrompu")}
+		return grant{err: errors.New("OAuth callback interrupted")}
 	case <-ctx.Done():
-		return grant{err: errors.New("délai de connexion ChatGPT dépassé ou connexion annulée")}
+		return grant{err: errors.New("ChatGPT sign-in timed out or was canceled")}
 	}
 }
 

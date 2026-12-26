@@ -25,19 +25,19 @@ var certificate string
 func verifySignature(manifest, signature []byte) error {
 	der, err := base64.StdEncoding.DecodeString(certificate)
 	if err != nil || len(der) == 0 {
-		return errors.New("certificat de publication absent ou invalide")
+		return errors.New("missing or invalid release certificate")
 	}
 	cert, err := x509.ParseCertificate(der)
 	if err != nil {
-		return errors.New("certificat de publication illisible")
+		return errors.New("unreadable release certificate")
 	}
 	key, ok := cert.PublicKey.(*rsa.PublicKey)
 	if !ok || key.N.BitLen() < 2048 {
-		return errors.New("clé publique RSA invalide")
+		return errors.New("invalid RSA public key")
 	}
 	digest := sha256.Sum256(manifest)
 	if rsa.VerifyPKCS1v15(key, crypto.SHA256, digest[:], signature) != nil {
-		return errors.New("signature du manifeste invalide")
+		return errors.New("invalid manifest signature")
 	}
 	return nil
 }
@@ -59,19 +59,19 @@ func checksum(manifest []byte, name string) ([]byte, error) {
 		}
 		decoded, err := hex.DecodeString(hash)
 		if digest != nil || err != nil || len(decoded) != sha256.Size {
-			return nil, errors.New("entrée du manifeste ambiguë ou invalide")
+			return nil, errors.New("ambiguous or invalid manifest entry")
 		}
 		digest = decoded
 	}
 	if digest == nil {
-		return nil, fmt.Errorf("%s absent du manifeste", name)
+		return nil, fmt.Errorf("%s missing from manifest", name)
 	}
 	return digest, nil
 }
 
 func (c *Client) download(ctx context.Context, tag string, progress func(string)) ([]byte, error) {
 	base := "https://" + repository + "/releases/download/" + tag + "/"
-	progress("Vérification de la signature…")
+	progress("Verifying signature…")
 	manifest, err := c.get(ctx, base+"checksums.txt", 32<<10)
 	if err != nil {
 		return nil, err
@@ -91,15 +91,15 @@ func (c *Client) fetchArchive(ctx context.Context, base, name string, verifiedMa
 	if err != nil {
 		return nil, err
 	}
-	progress("Téléchargement de " + name + "…")
+	progress("Downloading " + name + "…")
 	data, err := c.get(ctx, base+name, 64<<20)
 	if err != nil {
 		return nil, err
 	}
-	progress("Vérification de l’archive…")
+	progress("Verifying archive…")
 	digest := sha256.Sum256(data)
 	if !bytes.Equal(digest[:], want) {
-		return nil, errors.New("somme SHA-256 incorrecte")
+		return nil, errors.New("SHA-256 checksum mismatch")
 	}
 	return data, nil
 }
@@ -114,7 +114,7 @@ func unpack(out io.Writer, data []byte, system string) error {
 			return err
 		}
 		if len(z.File) != 1 || z.File[0].Name != "maki.exe" || !z.File[0].Mode().IsRegular() {
-			return errors.New("archive Windows inattendue")
+			return errors.New("unexpected Windows archive")
 		}
 		r, err := z.File[0].Open()
 		if err != nil {
@@ -131,17 +131,17 @@ func unpack(out io.Writer, data []byte, system string) error {
 	tr := tar.NewReader(gz)
 	h, err := tr.Next()
 	if err != nil || h.Name != "maki" || h.Typeflag != tar.TypeReg {
-		return errors.New("archive tar inattendue")
+		return errors.New("unexpected tar archive")
 	}
 	if err := copyBinary(out, tr); err != nil {
 		return err
 	}
 	if _, err := tr.Next(); err != io.EOF {
-		return errors.New("contenu supplémentaire dans l’archive")
+		return errors.New("extra content in archive")
 	}
 	// tar writers may pad the final block. Read through the gzip trailer, bounded.
 	if n, err := io.Copy(io.Discard, io.LimitReader(gz, 1<<20)); err != nil || n == 1<<20 {
-		return errors.New("fin d’archive gzip incorrecte")
+		return errors.New("invalid end of gzip archive")
 	}
 	return nil
 }
@@ -152,7 +152,7 @@ func copyBinary(out io.Writer, in io.Reader) error {
 		return err
 	}
 	if n == 0 || n > maxBinary {
-		return errors.New("taille du binaire invalide")
+		return errors.New("invalid binary size")
 	}
 	return nil
 }

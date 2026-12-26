@@ -4,12 +4,14 @@
 
 ## Lancement
 
+**En plein écran, le [shell](#exécuter-une-commande-shell) est activé par défaut quand il est disponible.** Maki te demande un accord avant chaque lancement du shell. Les commandes approuvées s’exécutent avec tes droits et leur sortie est transmise au modèle. Pour commencer sans outils, utilise `go run ./cmd/maki -tools=`.
+
 Les exemples utilisent les sources depuis la racine du dépôt. Avec une version installée, remplace `go run ./cmd/maki` par `maki`. Remplace `qwen3:4b` par le nom d’un modèle installé chez toi.
 
 | Pour… | Commande |
 | --- | --- |
 | Utiliser le dernier choix ou ouvrir les menus | `go run ./cmd/maki` |
-| Choisir un modèle chez un fournisseur précis | `go run ./cmd/maki -provider omlx` |
+| Ouvrir le catalogue d’un fournisseur en plein écran | `go run ./cmd/maki -provider omlx` ou `go run ./cmd/maki -provider opencode-go` |
 | Ouvrir directement un modèle Ollama | `go run ./cmd/maki -model qwen3:4b` |
 | Spécifier le fournisseur et le modèle | `go run ./cmd/maki -provider omlx -model NOM_DU_MODELE` |
 | Afficher la syntaxe des arguments | `go run ./cmd/maki -help` |
@@ -17,21 +19,17 @@ Les exemples utilisent les sources depuis la racine du dépôt. Avec une version
 Sans argument, Maki vérifie ton dernier choix avant d’ouvrir l’éditeur. Appuie sur `Échap` pendant cette vérification pour revenir au choix du fournisseur.
 
 - Sans choix mémorisé ou si le fournisseur est inaccessible, Maki affiche le menu des fournisseurs.
-- Si le catalogue est accessible mais que le modèle est absent ou que sa vérification échoue, Maki propose les modèles de ce fournisseur. Il ne choisit pas de remplaçant.
-- Avec `-provider` seul, Maki ouvre toujours le catalogue demandé. Il surligne le modèle mémorisé si le fournisseur et l’identifiant exact correspondent.
+- Si le catalogue contient encore des modèles mais que celui mémorisé a disparu, Maki propose le catalogue de la même offre sans choisir de remplaçant. Pour Copilot et les deux offres OpenCode, un accès refusé ou un délai dépassé pendant la vérification ramène au menu des fournisseurs. Un catalogue OpenCode sans modèle utilisable ramène aussi à ce menu.
+- Avec `-provider` seul, Maki ouvre le catalogue demandé en plein écran. Il surligne le modèle mémorisé si le fournisseur et l’identifiant exact correspondent. `-model` est obligatoire hors plein écran.
 - Avec `-model`, Maki utilise le fournisseur indiqué ou Ollama par défaut. Si le modèle demandé est indisponible, Maki quitte avec une erreur.
 
-Le chargement du catalogue et la vérification du modèle ont chacun un délai de cinq secondes, hors connexion OAuth. Maki ne démarre pas de serveur d’inférence et ne télécharge pas de modèle.
+Le chargement du catalogue et la vérification du modèle ont chacun un délai de cinq secondes, hors connexion OAuth. La reprise et le lancement avec `-model` vérifient le modèle au démarrage. Après une validation dans un menu, la vérification est reportée au premier envoi. Maki ne démarre pas de serveur d’inférence et ne télécharge pas de modèle.
 
 ### Choix mémorisé
 
-Dès que tu valides un modèle dans un menu, même sans poser de question, Maki enregistre uniquement `provider` et `model` dans `maki/state.json` sous le [répertoire de configuration utilisateur](https://pkg.go.dev/os#UserConfigDir). Ce choix est commun à tous les dossiers de lancement.
+Dès que tu valides un modèle dans un menu, même sans poser de question, Maki enregistre `provider` et `model` dans `~/.maki/state.json`, avec l'effort de raisonnement courant sous `reasoning` lorsqu'il n'est pas `default`. `~` désigne ton [dossier personnel](https://pkg.go.dev/os#UserHomeDir) (`%USERPROFILE%` sous Windows). Maki ne consulte plus l’ancien emplacement et ne déplace pas l’ancien fichier. Sélectionne à nouveau ton modèle pour enregistrer le choix au nouvel emplacement.
 
-| Système | Emplacement par défaut |
-| --- | --- |
-| Windows | `%AppData%\maki\state.json` |
-| macOS | `~/Library/Application Support/maki/state.json` |
-| Linux | `$XDG_CONFIG_HOME/maki/state.json` ou `~/.config/maki/state.json` |
+Ce choix est commun à tous les dossiers de lancement. `opencode` et `opencode-go` restent deux valeurs distinctes de `provider`, même si elles proposent le même identifiant de modèle. Le niveau `reasoning` est lié à ce couple : il n'est restauré au lancement que si le même fournisseur et le même modèle sont repris et si le niveau est encore proposé pour ce modèle ; sinon, Maki repart sur `default`. Changer effectivement de modèle ou de fournisseur remet le niveau à `default` et efface le champ.
 
 Annuler une sélection, lancer Maki avec `-model`, utiliser un script, taper `/clear` ou se déconnecter ne remplace pas ce choix. Si le fichier est absent ou invalide, les menus restent disponibles. Si l’écriture échoue, Maki te prévient et tu peux continuer la conversation.
 
@@ -80,6 +78,56 @@ Maki transmet ta question et le [contexte de la session](#contexte-et-cache) à 
 
 La déconnexion retire les jetons du profil et conserve son enregistrement. Si Maki ne peut pas confirmer la révocation distante, déconnecte l’application dans les réglages ChatGPT.
 
+### GitHub Copilot (expérimental)
+
+Maki utilise l’échange de jetons interne de Copilot, sans CLI ni SDK. La présence d’un modèle dans le catalogue ne garantit pas qu’il acceptera une question. GitHub peut refuser l’application même si tu as autorisé la connexion GitHub. Comme Pi 1.11.0, Maki déclare `Editor-Version: vscode/1.107.0` sur les requêtes Copilot. Le `User-Agent` identifie Maki. Maki ne modifie pas les politiques du compte.
+
+Il faut un compte Copilot sur GitHub.com, un trousseau système accessible et une [application OAuth de Maki avec le flux par code d’appareil activé](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#device-flow). Définis `MAKI_COPILOT_CLIENT_ID` avec son **identifiant public**, jamais un secret ni un jeton. Garde le même identifiant pour les commandes suivantes.
+
+1. En plein écran, choisis GitHub Copilot dans le menu des fournisseurs ou lance `go run ./cmd/maki -provider copilot`. Si Maki affiche un code, saisis-le sur `https://github.com/login/device` et vérifie l’application et le compte avant d’autoriser `read:user`. Ne partage pas le code. `Échap` annule l’attente dans Maki. Le code n’est ni tracé ni mémorisé.
+2. Si GitHub accepte l’échange, Maki conserve le jeton GitHub dans le trousseau et renouvelle le jeton Copilot temporaire en mémoire. Choisis un identifiant dans les modèles de conversation accessibles. Pour les lister hors plein écran, utilise `-provider copilot -model '?'` : l’erreur liste les identifiants sans générer de réponse. Pour ouvrir un modèle directement, utilise `-provider copilot -model IDENTIFIANT` avec l’identifiant exact.
+3. Avant d’envoyer une question, consulte `/context` et tape `/clear` si tu ne veux pas transmettre les échanges précédents. Maki envoie le contexte actif à Copilot et propose les outils activés si le catalogue du modèle annonce `tool_calls`. L’usage peut consommer le forfait et entraîner des frais selon le budget du compte. Maki n’envoie pas la requête une seconde fois en cas d’échec.
+
+Maki ne propose de code que si tu choisis explicitement Copilot dans le menu des fournisseurs ou avec `-provider copilot`, et seulement si l’entrée et `stderr` sont des terminaux. `/model` et la reprise sans argument utilisent l’accès existant. Si la reprise échoue, sélectionne GitHub Copilot dans le menu pour réessayer. Si GitHub refuse le jeton mémorisé, déconnecte-toi localement avant de réessayer.
+
+Pour retirer l’accès local, confirme `Ctrl+D` sur la ligne GitHub Copilot du menu des fournisseurs, ou lance `go run ./cmd/maki -provider copilot -logout`. Ferme séparément les autres sessions Maki déjà ouvertes. Pour révoquer l’autorisation côté GitHub, consulte les [applications OAuth autorisées](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps).
+
+Maki choisit automatiquement le protocole annoncé par le catalogue du compte : Responses (`/responses`), puis Anthropic Messages (`/v1/messages`), puis Chat Completions (`/chat/completions`). Seul Responses reçoit `store: false`. Messages exige un plafond de sortie : Maki utilise celui du modèle ou, à défaut, 8 192 tokens. `-debug` montre les messages et le flux, pas les jetons d’accès.
+
+### OpenCode (à l’usage)
+
+Définis `OPENCODE_API_KEY` dans l’environnement de Maki avec une [clé de la Console](https://opencode.ai/docs/console/api/#personal-api-keys). Pour lister et appeler des modèles, le droit **Models only** suffit ; avec une clé personnalisée, **Models › Read** permet le catalogue et **Models › Request** permet aussi la génération. L’espace doit donner accès au modèle et disposer de crédits. Maki n’ouvre pas le navigateur et n’utilise ni l’installation locale d’OpenCode ni ses fichiers d’authentification.
+
+```sh
+go run ./cmd/maki -provider opencode
+go run ./cmd/maki -provider opencode -model '?'
+go run ./cmd/maki -provider opencode -model IDENTIFIANT
+```
+
+En plein écran, la première commande ouvre le même catalogue que la ligne **OpenCode (pay as you go)** dans `/provider`. `-model '?'` liste sans génération les identifiants de conversation texte dont le [catalogue](https://opencode.ai/docs/console/api/models/#inference-model-lists) établit le caractère payant. Les modèles gratuits réservés au client OpenCode et les entrées ambiguës sont exclus. Avec `-model IDENTIFIANT`, utilise l’identifiant exact. Maki ne remplace pas un modèle indisponible et n’essaie pas la route Go.
+
+Chaque génération, y compris un compactage autorisé, peut débiter les crédits de l’espace. Maki envoie au [point d’accès Responses](https://opencode.ai/docs/console/harnesses/#base-urls) le modèle, la question et, en mode interactif, l’instruction de Maki et le contexte actif. Inspecte `/context` et tape `/clear` si tu ne veux pas transmettre les échanges précédents. Si le modèle annonce `capabilities.tools.supported: true`, Maki propose les outils activés en plein écran (y compris avec `-debug 2>traces.log`). La clé n’est envoyée qu’en `Authorization: Bearer` à `https://opencode.ai`, sans suivre les redirections. Un identifiant aléatoire de conversation sert au routage et au cache : il change après `/clear`, au relancement et pour chaque ligne d’une entrée redirigée. Il reste en mémoire uniquement.
+
+`-debug` montre le JSON des requêtes et les fragments reçus, pas la clé, les en-têtes ni les erreurs brutes. Les [compteurs de contexte](#lire-les-compteurs) ne mesurent pas la facturation. Pour vérifier le débit, consulte l’historique d’utilisation de la Console.
+
+### OpenCode Go (forfait)
+
+Choisis `opencode-go` pour la route du [forfait OpenCode Go](https://opencode.ai/docs/console/go/) ou `opencode` pour [payer à l’usage](#opencode-à-lusage), même si un modèle figure dans les deux catalogues. Pour Go, `OPENCODE_API_KEY` doit donner accès à un espace abonné. La présence d’une clé ou le succès du catalogue ne confirme pas l’abonnement.
+
+```sh
+go run ./cmd/maki -provider opencode-go
+go run ./cmd/maki -provider opencode-go -model '?'
+go run ./cmd/maki -provider opencode-go -model IDENTIFIANT
+```
+
+En plein écran, la première commande ouvre le même catalogue que la ligne **OpenCode Go** dans `/provider`. `-model '?'` liste sans génération les modèles de conversation texte du catalogue Go. Avec `-model IDENTIFIANT`, utilise l’identifiant exact, sans préfixe `opencode-go/`. Maki affiche **OpenCode Go** et n’essaie jamais l’autre route.
+
+Réserve Go aux [requêtes typiques d’un agent de programmation](https://opencode.ai/docs/console/go/#where-can-i-use-it). Maki s’identifie avec son propre `User-Agent` et transmet un identifiant de conversation aléatoire dans `x-opencode-session`, jamais le chemin du projet. Cet identifiant reste stable lors d’un changement de modèle ; `/clear`, un nouveau lancement et chaque ligne redirigée démarrent une nouvelle conversation.
+
+Les modèles payants de Go partagent des [limites sur cinq heures, à la semaine et au mois](https://opencode.ai/docs/console/go/#usage-limits). Changer de modèle ne les réinitialise pas. Si Go refuse une requête, Maki ne la renvoie pas. Un HTTP 429 seul ne dit pas si le forfait est épuisé.
+
+**La route Go ne garantit pas une imputation au forfait.** Dans la [Console](https://opencode.ai/console), ouvre **Go subscription** et vérifie que **Use balance** est désactivée avant un essai que tu veux limiter au forfait. Si l’option est active, n’envoie pas la question pour cet essai : après dépassement, OpenCode peut débiter le solde de l’espace [même sur la route Go](https://opencode.ai/docs/console/go/#usage-beyond-limits). Maki ne modifie pas ce réglage. Après l’essai, consulte la consommation du forfait dans **Go subscription** et l’historique d’utilisation de l’espace pour vérifier l’imputation. Si elle reste indéterminée, ne la déduis pas de la trace `-debug`.
+
 ## Commandes
 
 En plein écran, tape `/` au début du brouillon pour afficher les commandes. Continue à taper pour filtrer, puis utilise `↑` et `↓` pour naviguer. `Tab` complète sans exécuter. `Entrée` exécute la commande surlignée, même si tu n’as pas fini de la taper. `Échap` ferme les suggestions sans effacer le brouillon. Un texte sans commande correspondante, comme `/tmp/maki`, reste une question ordinaire.
@@ -87,11 +135,30 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | Commande | Effet |
 | --- | --- |
 | `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
-| `/model` | Changer de modèle chez le fournisseur actif. |
-| `/context` | Inspecter les messages du prochain envoi, les compteurs du dernier tour réussi et l’occupation estimée. |
-| `/clear` | Vider le contexte et effacer ses mesures, sans effacer l’affichage. |
+| `/model` | Changer de modèle dans le catalogue du fournisseur actif. |
+| `/context` | Inspecter l’instruction de Maki, les [consignes `AGENTS.md`](#consignes-agentsmd), les outils proposés, les échanges du prochain envoi et les mesures du dernier tour réussi. |
+| `/cost` | [Consulter le coût estimé de la session](#lire-le-coût-estimé), sans envoi. Disponible en plein écran. |
+| `/tools` | Afficher ou [modifier la sélection d’outils](#choisir-les-outils-proposés) sans contacter le fournisseur. |
+| `/permissions` | Consulter les règles d’accord des [outils de fichiers](#autoriser-un-accès-hors-périmètre) et du [shell](#exécuter-une-commande-shell) en plein écran, sans contacter le fournisseur. |
+| `/yolo` | Basculer le [mode d’autorisation](#mode-dautorisation-normal-et-yolo) (`Normal` ou `YOLO`) pour la session en cours, en plein écran. |
+| `/harness` | [Choisir le harnais actif](#choisir-un-harnais-avec-harness) (`Maki` ou `Antigravity`) pour la session en cours, en plein écran. |
+| `/clear` | Vider le contexte et ses mesures, puis revenir à l’accueil en plein écran. |
+| `/compact` | Demander au modèle de remplacer les échanges en mémoire par un résumé, après confirmation. |
+| `/autocompact` | Activer le compactage automatique après confirmation, ou le désactiver. |
 | `/update` | Vérifier les mises à jour et proposer l’installation. |
 | `/quit` | Quitter Maki. |
+
+### Choisir un harnais avec `/harness`
+
+En plein écran, `/harness` choisit l’agent qui conduit la conversation entre **Maki** (actif au démarrage) et **Antigravity**. `/provider` reste dédié au fournisseur d’inférence du harnais Maki. Le choix de `/harness` n’est pas mémorisé d’un lancement à l’autre et n’existe pas en mode texte. Parcourir le menu ou l’annuler avec `Échap` ne lance aucun processus et ne modifie pas la conversation.
+
+**Prérequis pour Antigravity.** Installe le [CLI officiel `agy`](https://antigravity.google/docs/cli/acp/) et connecte-toi au préalable avec ton compte **Google AI Pro** (`agy login`). Avant de lancer `agy acp --sandbox`, Maki affiche le dossier de travail, le périmètre d’accès du CLI et les conditions de consommation, puis attend ta confirmation.
+
+**Vérifications et limites du forfait.** Avant tout envoi, Maki retire les variables d’environnement susceptibles de basculer vers une clé API ou un projet Google Cloud (`GEMINI_API_KEY`, `AGY_ADC_AUTH`, `GOOGLE_CLOUD_*`), vérifie `~/.gemini/antigravity-cli/settings.json` (blocage si `modelProvider`, `gcp.project`, `useG1Credits: true`, `toolPermission: "always-proceed"`, `allowNonWorkspaceAccess: true` ou des règles `permissions.allow` sont présents), puis contrôle dans ACP le forfait `g1-pro-tier` (`Google AI Pro`) et le mode de revue `default`. Si l’une de ces conditions manque, l’activation est bloquée sans rediriger le message vers Maki. Comme `agy acp` n’expose pas le réglage serveur des crédits IA, vérifie dans Antigravity que le dépassement payant par crédits reste désactivé sur ton compte et compare ton relevé si besoin.
+
+**Commandes disponibles et isolation.** Sous Antigravity, son nom, son forfait et son modèle actif apparaissent près de l’éditeur, et les compteurs de Maki sont masqués. Les messages ordinaires vont à la même session Antigravity, avec réponses au fil de l’eau, actions et demandes de permission ACP que Maki n’approuve jamais automatiquement (`Échap` interrompt le tour en cours). Antigravity conserve sa propre boucle, ses outils, ses appels au modèle, ses hooks et ses serveurs MCP, et ne suit pas `.agentignore` pour les lectures dans le dossier de travail. `/model` permet de changer de modèle Antigravity dans la session en cours (`session/set_model`) sans modifier le modèle Maki ni le mode de revue `default`. `/harness` et `/quit` restent locales ; les commandes propres à Maki (`/provider`, `/context`, `/tools`, `/permissions`, `/yolo`, `/clear`, `/compact`, `/cost`, `/autocompact`, `/update`) expliquent comment revenir sur Maki sans modifier sa session ni rien envoyer au CLI.
+
+**Retour sur Maki.** Les conversations et le rappel de saisie restent isolés dans les deux sens, mais le dossier de travail est partagé : changer de harnais n’annule aucune modification de fichier. Revenir sur Maki via `/harness` demande confirmation, ferme le processus Antigravity et restaure la conversation, le fournisseur et le modèle de Maki. Une nouvelle activation d’Antigravity ouvre toujours une session vierge.
 
 ### Mises à jour
 
@@ -111,15 +178,17 @@ Une installation vérifie la signature du manifeste, l’archive et le démarrag
 
 ### Changer de modèle ou de fournisseur
 
-**Le changement conserve le contexte et les compteurs.** L’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. À la prochaine question, le nouveau fournisseur recevra aussi les échanges précédents, y compris si tu passes d’un modèle local à OpenAI. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas les transmettre.
+**Changer de fournisseur ou de modèle conserve tout le contexte**, y compris les résultats d’outils, les réponses et les résumés qui en dérivent. Les compteurs restent, mais l’estimation d’occupation disparaît jusqu’à ce que le nouveau modèle fournisse ses propres mesures. Le prochain envoi transmettra le contexte au modèle actif, sans autre confirmation pour une question. Cela inclut les échanges d’une conversation locale si tu passes à OpenCode ou à un autre fournisseur distant. Vérifie `/context` et tape `/clear` avant l’envoi si tu ne veux pas partager cet historique. Si aucun outil n’est proposé au nouveau modèle, les anciens appels et résultats sont transmis en texte, sans exécuter d’outil.
 
-Dans le catalogue, tape du texte pour filtrer les modèles sans nouvelle requête. Utilise les flèches et `Entrée` pour choisir, ou `Échap` pour annuler. Maki surligne le modèle actif s’il figure dans le catalogue du fournisseur actif, sinon le premier modèle. Pour actualiser la liste de `/model` sans changer de session, repasse par `/provider` et sélectionne à nouveau le couple actif.
+Dans le catalogue, tape du texte pour filtrer les modèles sans nouvelle requête. Utilise les flèches et `Entrée` pour choisir, ou `Échap` pour annuler. **Valider un modèle affiché ne lance aucune génération** : si le catalogue contient déjà ses capacités, aucune requête n’est envoyée avant le premier tour ; sinon (par exemple avec Ollama), Maki interroge uniquement ses métadonnées afin de connaître immédiatement ses niveaux de raisonnement. Maki surligne le modèle actif s’il figure dans le catalogue de l’offre active. Un modèle présent dans une autre offre n’est pas présélectionné, même si son identifiant est identique. Pour actualiser la liste de `/model`, repasse par `/provider`. Choisir la ligne GitHub Copilot vérifie l’accès et charge le catalogue. Valider un modèle de ce catalogue, même le modèle actif, met fin à l’accord de compactage automatique.
 
 Dans le menu `/provider` :
 
-- Une coche indique un accès vérifié. Maki sonde brièvement Ollama et oMLX à l’ouverture du menu. Sur une ligne locale, `F1` ouvre la documentation officielle.
+- Une coche indique un accès vérifié. Maki sonde brièvement Ollama et oMLX à l’ouverture du menu. Sur une ligne locale, `F1` ouvre la documentation officielle. Sur OpenAI ou GitHub Copilot sans coche, `Enter Check access` indique que Maki n’a pas encore vérifié l’accès.
 - Sur OpenAI, `Entrée` utilise directement le profil choisi avec `-account` ou `default`. Une autorisation dans le navigateur peut être nécessaire.
-- Sur cette même ligne, `Ctrl+D` propose de déconnecter le profil sans effacer le contexte. Si OpenAI est encore le fournisseur actif, reconnecte-le avec `/provider` avant d’envoyer une question.
+- Sur GitHub Copilot, `Entrée` vérifie l’accès et charge le catalogue. Si aucune session n’est mémorisée, Maki peut afficher le [code d’appareil](#github-copilot-expérimental). Ouvrir le menu ou déplacer le curseur ne contacte pas Copilot.
+- Sur **OpenCode (pay as you go)** ou **OpenCode Go**, `Entrée` charge uniquement le catalogue de l’offre choisie. Ouvrir le menu ou déplacer le curseur ne contacte pas OpenCode. Maki ne lance pas de connexion par navigateur et n’affiche pas de coche pour ces lignes. Le libellé près du modèle indique la route, pas la provenance du paiement.
+- Sur OpenAI ou GitHub Copilot, `Ctrl+D` demande confirmation avant la déconnexion locale. Le contexte et le choix mémorisé restent en place. Si tu déconnectes le fournisseur actif, valide un modèle avec `/provider` pour te reconnecter, ou choisis un autre fournisseur avant tout envoi.
 
 ## Raccourcis
 
@@ -127,43 +196,255 @@ En plein écran, saisis ta question entre les deux traits. Le fournisseur et le 
 
 | Touche ou geste | Action |
 | --- | --- |
-| Flèches | Déplacer le curseur dans le brouillon. |
-| `Ctrl+J` | Insérer une nouvelle ligne. |
+| `←` et `→` | Déplacer le curseur dans la ligne. |
+| `↑` et `↓` | Changer de ligne dans le brouillon. Sur la première ligne, `↑` rappelle les questions précédentes. Sur la dernière, `↓` revient aux plus récentes, puis au brouillon initial. |
+| `Ctrl+J`, `Maj+Entrée` ou `Ctrl+Entrée` | Insérer une nouvelle ligne. |
+| `Maj+Tab` | Faire défiler l’effort de raisonnement du modèle actif (`default`, puis les niveaux pris en charge par effort croissant, puis retour à `default`). |
 | `Entrée` | Envoyer la question. |
 | `Échap` | Interrompre la génération, quitter `/context` ou annuler une sélection. |
+| Clic-glisser sur macOS | Sélectionner le texte visible dans la conversation ou `/context`. Relâcher pour le copier. |
 | Molette, pavé tactile, `Page précédente` ou `Page suivante` | Faire défiler la conversation. |
-| `Ctrl+C` | Quitter Maki, même pendant une génération. |
+| `Ctrl+C` | Vider le brouillon. Une seconde pression à moins de 500 ms quitte Maki, même si le brouillon était vide ou si une génération est en cours. |
 
-L’animation `◉ Cooking…` reste active pendant l’attente et la génération. La réponse apparaît progressivement. Remonte pour relire un passage sans que les nouveaux fragments déplacent le texte. Reviens en bas pour reprendre le suivi. En cas d’échec après le premier fragment, Maki signale que la réponse est partielle. À la sortie, le terminal précédent réapparaît sans que Maki y réimprime la conversation.
+Sur macOS, fais glisser la souris **sans `Maj`** pour limiter la sélection au panneau Maki, même sous Herdr. Le texte reste fixe pendant le geste. Au relâchement, Maki remplace le contenu du presse-papiers via `pbcopy`, sans `Cmd+C`. La copie conserve les retours à la ligne et l’indentation du texte, sans les coupures dues à la largeur du panneau ni les barres ajoutées par `/context`. Un clic simple ou un glissement limité à la marge ne copie rien. Si tu fais défiler le texte pendant le geste, la sélection est annulée.
 
-Dans iTerm2, tu peux aussi associer `Maj+Espace` à `Send Hex Code` avec la valeur `0x0a` dans `Settings > Profiles > Keys > Key Mappings` ([documentation](https://iterm2.com/documentation-preferences-profiles-keys.html)). Ce raccourci envoie le même octet que `Ctrl+J` et s’applique à tout le profil. Si un espace ordinaire apparaît dans Herdr, utilise `Ctrl+J`.
+Le premier `Ctrl+C` ne touche ni au contexte ni aux questions déjà envoyées. Les écrans modaux gardent leurs propres raccourcis.
+
+`Maj+Tab` ne déclenche aucun appel réseau, ne modifie ni le brouillon ni le curseur et ne remplace pas `Tab` dans le menu `/`. En mode `default`, Maki laisse la requête inchangée (sans surcharger ni désactiver le raisonnement). Le niveau choisi apparaît près du modèle actif, reste conservé entre les tours et après `/clear`, est mémorisé dans `state.json` avec le fournisseur et le modèle actifs, puis restauré au prochain lancement si le même couple est repris et si le niveau est encore proposé. Il revient à `default` au changement effectif de modèle ou de fournisseur. Si aucun niveau n’est établi pour le modèle et le protocole actifs, `Maj+Tab` signale que le réglage est indisponible.
+
+Tu peux modifier une question rappelée sans changer l’original. Seule `Entrée` l’envoie. Maki garde tes questions en mémoire jusqu’à sa fermeture, même après une interruption ou `/clear`. Le rappel ne rétablit pas les échanges effacés dans le contexte du modèle. Les commandes locales ne figurent pas dans cet historique.
+
+Un dégradé orange parcourt le trait supérieur de la saisie en aller-retour pendant le tour, de l’attente à la fin de la réponse. Avec `NO_COLOR`, une courte encoche suit le même trajet sans couleur. `Échap` interrompt la génération et le trait redevient continu. La réponse apparaît progressivement. Remonte pour relire un passage sans que les nouveaux fragments déplacent le texte. Reviens en bas pour reprendre le suivi. En cas d’échec après le premier fragment, Maki signale que la réponse est partielle. À la sortie, le terminal précédent réapparaît sans que Maki y réimprime la conversation.
+
+En plein écran sur macOS et Linux, Maki active le protocole clavier Kitty (mode désambiguïsation) et `modifyOtherKeys` (niveau 1) sur l’écran alternatif, puis les désactive en quittant. `Maj+Entrée` et `Ctrl+Entrée` insèrent ainsi une nouvelle ligne dans Ghostty, Herdr et les terminaux compatibles ; `Option+Entrée` fonctionne aussi quand le terminal envoie `Échap` puis `Entrée`. Le contenu collé n’est pas réécrit. Si ton terminal ne rapporte pas les modificateurs sur `Entrée`, utilise `Ctrl+J` ou associe `Maj+Espace` dans iTerm2 à `Send Hex Code` avec la valeur `0x0a` dans `Settings > Profiles > Keys > Key Mappings` ([documentation](https://iterm2.com/documentation-preferences-profiles-keys.html)). Ce raccourci envoie le même octet que `Ctrl+J` et s’applique à tout le profil. Si un espace ordinaire apparaît dans Herdr, utilise `Ctrl+J`.
 
 ## Contexte et cache
 
-Quand tu saisis une question au clavier, Maki envoie **tous les échanges réussis de la session** depuis le lancement ou le dernier `/clear`, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
+Quand tu saisis une question au clavier, Maki envoie son instruction fixe puis les consignes `AGENTS.md` actives dans `instructions` sur la route Responses. Dans `input`, il envoie le résumé s’il y en a un, les échanges réussis qui ne sont pas résumés, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
 
-`/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, fais défiler le détail de `/context` et reviens avec `Échap`. Après `/clear`, la mention `Contexte réinitialisé.` sépare les échanges. Cette commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
+`/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, fais défiler le détail de `/context` et reviens avec `Échap`. En plein écran, `/clear` retire aussi les échanges affichés et revient à l’accueil sans changer de fournisseur ni de modèle. En mode texte, il affiche `Context cleared.` sans effacer ce qui a déjà été imprimé. Cette commande ne supprime ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
+
+### Consignes `AGENTS.md`
+
+**En mode interactif, Maki charge les consignes au démarrage et les transmet sans confirmation à chaque modèle sélectionné, même distant.** Vérifie `/context` avant ta première question dans un projet inconnu. Les consignes peuvent apparaître dans les traces `-debug`. N’y mets pas de secrets. `-tools=` ne désactive pas ce chargement.
+
+1. Pour tes préférences, crée `~/.maki/AGENTS.md` (sous Windows, `%USERPROFILE%\.maki\AGENTS.md`).
+2. Pour les conventions du projet, crée `AGENTS.md` dans le dossier où tu lances Maki. Pour l’exclure, ajoute `/AGENTS.md` au [`.agentignore`](#exclusions-avec-agentignore) de ce dossier avant le lancement. Maki ne cherche ni dans les parents ni dans les sous-dossiers.
+3. Tape `/context` : tu vois l’instruction de Maki, puis la source globale et la source du projet avec leur état. Le texte du projet peut préciser les conventions globales. Ces consignes ne déclenchent aucun outil et ne modifient pas les permissions du harnais. Les chemins des sources et leur état ne sont pas ajoutés aux instructions transmises.
+
+Chaque fichier doit être un fichier texte UTF-8 ordinaire de 32 Kio au maximum (64 Kio cumulés). Maki ne crée pas ces fichiers et ne suit ni les liens ni les références dans leur contenu. Un fichier absent ou vide n’ajoute rien. Un fichier illisible, invalide ou trop long reste inactif en entier. Si les deux emplacements coïncident, Maki ne charge le fichier qu’une fois, comme source globale.
+
+Le préfixe reste identique après `/clear`, compactage et changement de fournisseur. Relance Maki pour prendre en compte un changement, y compris une exclusion. Avec une entrée redirigée, Maki ne lit aucun des deux fichiers.
+
+### Résumer les échanges à la demande
+
+1. Ouvre `/context` pour voir ce qui sera envoyé. Saisis `/compact`, vérifie le destinataire, puis confirme avec `Ctrl+Y` en plein écran ou `yes` en mode texte. Annule avec `Échap` en plein écran ou `Entrée` sans texte en mode texte.
+2. Après un succès, rouvre `/context`. Le résumé apparaît comme un message de l’assistant, sans l’autorité d’une instruction. L’occupation est indisponible jusqu’à un tour mesuré avec le nouveau contexte. Les anciens échanges restent à l’écran, mais ne sont plus renvoyés. `/clear` retire aussi le résumé.
+
+La confirmation transmet l’historique actif entier au destinataire affiché, y compris les résultats d’outils et tout résumé dérivé. Le résumé peut omettre ou déformer des informations, et le gain de place n’est pas garanti. Sans nouvel échange, Maki n’envoie rien. En cas d’échec, d’appel d’outil ou d’interruption (`Échap` en plein écran, `Ctrl+C` en mode texte pendant l’inférence), Maki garde le contexte et les mesures précédents sans relancer.
+
+### Activer le compactage automatique
+
+Au démarrage, le compactage automatique est désactivé. Tape `/autocompact`, vérifie le fournisseur et le modèle affichés, puis confirme avec `Ctrl+Y` en plein écran ou `yes` en mode texte. Cet accord autorise au plus un renvoi de l’historique actif entier par tour, y compris les résultats d’outils présents dans le contexte. Il n’est pas mémorisé et prend fin quand tu retapes `/autocompact`, que tu fermes Maki ou que tu sélectionnes un autre destinataire. Une nouvelle connexion au même fournisseur et modèle demande aussi un nouvel accord. `/clear` laisse l’accord en place et `/compact` demande toujours sa propre confirmation.
+
+Après une réponse finale réussie, Maki tente le compactage si l’occupation estimée atteint **75 %** de la fenêtre avant arrondi, cache inclus, et qu’il reste au moins **1 024 tokens estimés** pour la consigne et le résumé. En dessous du seuil, il ne fait rien. Si l’occupation ou la fenêtre est inconnue, ou si la marge manque, il indique la raison et n’envoie rien. La marge n’est pas une limite de génération et ne garantit pas que la requête tiendra.
+
+Maki annonce le compactage après la réponse et ne tente pas de compacter le résumé lui-même. Interromps-le avec `Échap` en plein écran ou `Ctrl+C` en mode texte. En cas d’interruption ou d’échec, le tour qui vient de réussir reste dans `/context`, sans relance automatique.
+
+### Choisir les outils proposés
+
+Par défaut, Maki sélectionne `read`, le shell natif (`bash` sur macOS/Linux, `powershell` sur Windows), `edit` et `write`. Le catalogue comprend aussi `ls`, `find` et `grep`, désactivés au démarrage. Seuls les outils sélectionnés et compatibles avec la machine, le mode et la route sont proposés au modèle. Si le shell manque, Maki ne le remplace pas.
+
+`-tools` remplace la sélection initiale. Par exemple, `-tools ls,grep` ne sélectionne que ces deux outils et `-tools=` démarre sans outils. Un nom inconnu arrête le lancement avant tout contact fournisseur.
+
+Tape `/tools` pour voir la sélection (`enabled` ou `disabled`) et les motifs d’indisponibilité (`unavailable`). Pour ajouter `grep` au prochain envoi, tape `/tools enable grep`, même après un démarrage sans outils. Retire-le avec `/tools disable grep`. Ces choix survivent à `/clear` et au changement de fournisseur ou de modèle, mais pas à un redémarrage. La commande fonctionne aussi en mode texte interactif (y compris avec `-debug` lorsque les traces partagent le terminal), où les outils restent indisponibles.
+
+`/context` montre les définitions séparément des appels et des résultats. Après un changement de modèle, si les capacités ne sont pas encore vérifiées, la vue le signale : rouvre-la après le premier envoi pour voir les définitions que Maki peut proposer. Désactiver un outil n’efface pas ses résultats déjà en mémoire ; utilise `/clear` pour qu’ils ne soient plus envoyés. Les [exceptions des outils de fichiers](#autoriser-un-accès-hors-périmètre) et les [lancements du shell](#exécuter-une-commande-shell) nécessitent chacun un accord ponctuel. Pour n’autoriser que les outils de lecture dédiés, démarre avec `-tools read,ls,find,grep`.
+
+Pour ajouter un outil natif depuis les sources, suis la [procédure de développement](DEVELOPPEMENT.md#ajouter-un-outil-natif).
+
+### Enchaîner des outils
+
+Le modèle peut demander jusqu’à huit appels à `read`, `ls`, `find` ou `grep` dans une même inférence. Maki vérifie le lot avant tout accès, exécute les appels un à la fois dans l’ordre et renvoie tous leurs résultats ensemble. Si un appel échoue, aucun résultat de ce lot n’est envoyé. Pour qu’un résultat guide l’appel suivant, comme dans `find` puis `read`, le modèle doit faire les deux demandes sur des inférences séparées. Les outils de lecture peuvent s’enchaîner sans plafond par tour ; chaque outil conserve ses propres limites. Une demande d’`edit` ou de `write` doit être seule et ne peut être suivie que d’une réponse finale, sans nouvelle exécution d’outil.
+
+Une commande `bash` ou `powershell` doit être seule dans son inférence. Le modèle peut ensuite demander une autre commande ou un autre outil. Un code de sortie non nul ou un délai dépassé avec arrêt confirmé lui donne un résultat ; si l’arrêt est incertain, Maki interrompt le tour.
+
+Une réponse finale sans appel termine le tour. `/context` montre alors les paires dans l’ordre, les appels regroupés en lots et les mesures de chaque inférence.
+
+Appuie sur `Échap` pour interrompre la chaîne. En cas d’interruption, de refus ou d’erreur, notamment si le fournisseur signale une fenêtre de contexte dépassée, Maki ne relance pas le modèle et ne compacte pas le tour en cours. Le dernier contexte réussi reste intact, sauf si le dernier outil exécuté est `edit`, `write` ou le shell et a produit un résultat : Maki conserve alors l’appel et le résultat même si la réponse finale échoue. Le fil indique combien de résultats ont déjà été transmis et si l’envoi du résultat suivant est incertain. Ni l’interruption ni `/clear` n’annulent un envoi déjà effectué.
+
+<a id="autoriser-une-lecture-dessai"></a>
+
+### Observer une lecture
+
+**Le modèle peut demander une lecture sans que tu aies nommé le fichier.** Si `read` est proposé, Maki peut transmettre sans confirmation un extrait admissible du dossier de lancement ou d’un sous-dossier, y compris à un modèle distant. Pour ne partager aucun fichier via les outils, démarre avec `-tools=`. `/tools disable read` désactive uniquement `read`. `/clear` retire les extraits du contexte mais ne désactive pas l’outil.
+
+`read` est disponible en plein écran sur macOS et Linux, y compris avec `-debug` lorsque `stderr` est redirigé (`2>traces.log`), sur tous les fournisseurs pris en charge :
+- **Ollama** : modèles déclarés compatibles avec `tools` dans `/api/show`, locaux ou distants.
+- **OpenCode / OpenCode Go** : modèles déclarés `capabilities.tools.supported: true` dans `/v1/models`.
+- **GitHub Copilot** : modèles déclarés `capabilities.supports.tool_calls: true` dans `/models`, sur les trois protocoles (Responses, Chat Completions et Messages).
+- **oMLX** et **OpenAI (forfait ChatGPT)** : proposés par défaut sur leur route Responses faute de champ de capacité dans le catalogue ; utilise `-tools=` ou `/tools disable read` si un modèle les refuse.
+
+Le modèle choisit s’il appelle l’outil. Pour garder l’inférence sur ta machine avec Ollama, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
+
+1. Lance Maki dans un dossier d’essai ne contenant que des données fictives, dont `docs/fictif.txt` avec trois lignes distinctes. Demande « Utilise read pour lire docs/fictif.txt en indiquant seulement le chemin ». Si le modèle n’envoie que `path`, le fil affiche `✓ read  docs/fictif.txt · start 1 · limit 200 lines` avant la réponse.
+2. Demande ensuite « Lis uniquement la deuxième ligne de docs/fictif.txt avec read ». Si le modèle demande cette plage, le fil affiche `✓ read  docs/fictif.txt · start 2 · limit 1 line`. La plage indique la demande effective, pas le nombre de lignes lues. La trace ne recopie pas l’extrait ; la réponse du modèle peut le citer.
+3. Après la réponse finale, ouvre `/context` pour voir l’appel original, le résultat et les mesures de chaque inférence. Au changement de fournisseur, le contexte suit le prochain envoi, extraits et résumés compris.
+
+Le symbole et le nom de l’outil indiquent le statut local : `✓ read` en vert après un succès, `× read` en rouge si la lecture échoue, `– read` en gris si la demande n’est pas exécutée. Avec `NO_COLOR`, les symboles restent visibles sans couleur. Le motif d’un problème figure sous la trace. Une demande non exécutée montre les arguments reçus sans ajouter de valeurs par défaut. Un succès local reste affiché même si la relance échoue ou est interrompue.
+
+`read` ne filtre pas les fichiers par nom, caractère, extension, caractère caché ou présomption de sensibilité. Maki lit des extraits UTF-8 sans octet NUL dans les fichiers ordinaires, y compris les fichiers cachés, Unicode ou sans extension. **Sans règle `.agentignore` applicable, un fichier sensible dans le dossier de lancement peut être lu, modifié ou transmis automatiquement, même à un modèle distant.** Même sous accord, Maki refuse `..`, les liens symboliques, les fichiers à plusieurs liens physiques et les changements de périphérique pendant la lecture depuis la racine autorisée. Une lecture est limitée à 200 lignes, 32 Kio de résultat et 1 Mio parcouru. Une troncature par ces limites est signalée. Si la première ligne demandée n’est pas atteinte, Maki n’envoie pas d’extrait.
+
+### Exclusions avec `.agentignore`
+
+Pour exclure des fichiers des accès automatiques de `read`, `grep`, `edit` et `write`, crée un `.agentignore` dans le dossier de lancement ou un sous-dossier. **Maki n’applique jamais les règles de `.gitignore`**, même si `.agentignore` est absent ou vide. Un fichier suivi par Git peut être exclu, et inversement.
+
+```gitignore
+# Exclure les fichiers locaux, sauf le modèle d’exemple
+.env
+.env.*
+!.env.example
+/private/
+```
+
+Les motifs reprennent la syntaxe de `.gitignore`. Dans cet exemple, les trois premiers motifs s’appliquent aussi aux sous-dossiers. `/private/` ne vise que le dossier `private` situé à côté du fichier de règles. Maki lit les `.agentignore` du dossier de lancement jusqu’au dossier de la cible. La dernière règle applicable l’emporte, avec la casse exacte. Une négation `!` ne réinclut pas un fichier dont le dossier parent reste exclu.
+
+Une lecture explicite d’un fichier exclu demande un [accord ponctuel](#autoriser-un-accès-hors-périmètre) sur ce fichier et la plage de lignes demandée. `ls` et `find` peuvent toujours en révéler le nom. Le [shell](#exécuter-une-commande-shell) n’applique pas ces règles.
+
+Maki lit au plus 64 Kio par fichier de règles et 256 Kio au total par appel à `read`. Si les règles ou le nom exact de la cible ne peuvent pas être vérifiés dans les limites du contrôle, Maki refuse la lecture sans proposer d’exception. Ni les règles ni un extrait refusé ne sont envoyés.
+
+### Modifier un passage
+
+**Avec `edit` actif, Maki peut modifier un fichier texte sans confirmation dans le périmètre automatique.** Valide le plan dans la conversation. `/tools disable edit` désactive uniquement `edit` : `write` et le shell peuvent aussi écrire. Maki ne vérifie pas qu’un appel respecte le plan formulé en texte.
+
+Dans un dossier jetable, écris `couleur=bleu` dans `Makefile` puis demande de remplacer `couleur=bleu` par `couleur=vert`. Si le modèle utilise `edit`, le fil affiche le chemin et la différence appliquée. `/context` contient l’appel et un statut, sans différence ni extrait ajouté au résultat. Le passage doit correspondre octet pour octet et n’apparaître qu’une fois. Pour une [exception de chemin](#autoriser-un-accès-hors-périmètre), l’accord autorise la lecture locale puis l’écriture proposée, sans seconde demande.
+
+`edit` exige un fichier existant, UTF-8 sans NUL, de 1 Mio au plus avant et après remplacement, et une différence de 16 Kio au plus. Maki préserve le propriétaire, le groupe, les permissions et les octets hors remplacement. Il refuse les ACL, les drapeaux spéciaux et les attributs étendus, avec une seule exception sur macOS : `com.apple.provenance`. Maki laisse macOS gérer cet attribut sans garantir que sa valeur reste identique après remplacement. `com.apple.quarantine` reste bloquant. L’écriture est limitée aux volumes APFS locaux sur macOS et aux volumes ext4, XFS, Btrfs ou tmpfs sur Linux lorsque les contrôles de métadonnées sont disponibles.
+
+Maki recontrôle la cible et ses octets avant le renommage atomique. Un changement détecté arrête l’écriture. Il reste une fenêtre entre ce contrôle et le renommage : évite les écritures simultanées depuis un autre éditeur. Si la réponse finale échoue après modification, le fichier reste modifié, sans réessai ni annulation implicite.
+
+<a id="creer-ou-reecrire-un-fichier"></a>
+
+### Créer ou réécrire un fichier
+
+**Avec `write` actif, Maki peut créer ou réécrire un fichier entier sans confirmation dans le même périmètre qu’`edit`.** Pour désactiver cet outil, tape `/tools disable write`. Le modèle fournit `path`, `operation` et `content`. `create` exige un dossier parent existant et crée un fichier en `0600`, sans pouvoir écraser une entrée concurrente. `replace` exige un fichier existant et remplace tout son contenu. Maki ne bascule jamais d’une opération à l’autre.
+
+Sur une copie jetable, demande « Crée `Makefile` avec `couleur=bleu` en mode `create` », puis demande la même création : le premier appel crée le fichier, le second refuse de l’écraser. Le fil montre l’opération, la taille et la différence locale, y compris si le contenu est vide. Seul un statut rejoint le résultat transmis. Les plafonds, les volumes et les restrictions de métadonnées sont ceux d’[`edit`](#modifier-un-passage). Hors périmètre, un accord porte sur le chemin, l’opération et le contenu exacts.
+
+### Observer une liste de répertoire
+
+**Avec `ls` actif, Maki transmet sans confirmation les listes dans le dossier de lancement, même à un modèle distant.** Pour empêcher de nouvelles listes, tape `/tools disable ls` avant ta question. Pour essayer uniquement `ls`, lance Maki avec `-tools ls` dans un dossier de données fictives et demande « Utilise `ls` sur `.` ». Le chemin est relatif au dossier de lancement.
+
+La liste contient uniquement les noms et types d’entrées immédiates, y compris les noms masqués et exclus par `.agentignore`. Les liens sont signalés sans être suivis. Aucun fichier n’est ouvert et aucun sous-répertoire n’est parcouru. Voir un nom dans la liste ne donne pas le droit de lire le fichier : `read` demande un accord ponctuel s’il est exclu par `.agentignore`. Maki examine au plus 501 entrées et renvoie au plus 500 noms triés dans 50 Kio de résultat. Au-delà d’un plafond, il signale la troncature ; un répertoire vide est signalé séparément. Après un tour réussi, `/context` montre le résultat réutilisé sans nouvel accès au disque. `/clear` le retire des prochains envois.
+
+### Autoriser un accès hors périmètre
+
+Depuis le dossier de lancement, `ls` et `find` listent aussi les entrées cachées ou ignorées. Un `read`, `edit` ou `write` sur un fichier exclu par [`.agentignore`](#exclusions-avec-agentignore), une création ou modification de `.agentignore`, ou un `grep` sur un dossier de départ exclu demande un accord ponctuel. Un `grep` dans un dossier admis saute les descendants ignorés sans demander d’accord. Si tu autorises un dossier ignoré, les exclusions sous ce dossier restent actives.
+
+Pour une cible extérieure, indique son chemin absolu sans lien symbolique. Un chemin absolu situé dans le dossier de lancement reste intérieur ; un dossier voisin au préfixe commun reste extérieur. L’accord couvre uniquement cette opération sur la cible désignée, pas ses voisines ni un appel suivant. Un `grep` extérieur applique les exclusions à partir du dossier approuvé, y compris les `.agentignore` de son sous-arbre. Pour une lecture extérieure, l’accord porte sur ce fichier et peut autoriser sa lecture même s’il serait ignoré. `find` et `grep` rendent les chemins extérieurs en absolu.
+
+Un panneau remplace la zone de saisie sous la conversation. Il montre l’outil, les arguments, le motif de l’exception, les données transmissibles et le destinataire. Pour `edit` et `write`, l’aperçu montre la modification demandée avant toute vérification du contenu sur disque.
+
+Aucune action n’est présélectionnée. Choisis avec `↑` ou `↓`, puis confirme avec `Entrée`. Les raccourcis directs restent disponibles : `Ctrl+Y` autorise uniquement cet appel, et `Échap` refuse et arrête le tour. Si les détails ne tiennent pas à l’écran, agrandis la fenêtre pour pouvoir autoriser l’appel. Un redimensionnement efface la sélection.
+
+Dans un lot, un refus arrête les appels suivants et aucun résultat de ce lot n’est envoyé. Les appels antérieurs ne sont pas annulés.
+
+La même règle s’applique à tous les fournisseurs. Chaque accord vaut pour ce seul appel et n’est jamais réutilisé pour la session : un second appel identique déclenche une nouvelle demande. Les résultats déjà transmis restent dans le contexte après un changement de fournisseur ; `/clear` les retire des prochains envois sans annuler un envoi passé. `/permissions` rappelle cette règle localement, sans requête au modèle.
+
+### Mode d’autorisation (`Normal` et `YOLO`)
+
+Par défaut, Maki démarre toujours en mode `Normal`. En plein écran, tape `/yolo` pour basculer entre `Normal` et `YOLO` : la même commande active puis désactive le mode, sans argument. `/yolo` suivi d'un argument affiche l'usage sans changer l'état.
+
+**En mode `YOLO`, Maki autorise sans confirmation les commandes du shell et les accès des outils de fichiers hors du dossier de lancement.** Un indicateur `YOLO` reste affiché en permanence dans l’interface, même avec `NO_COLOR`, et `/permissions` rappelle le mode actif. Cet état survit à `/clear` et aux changements de fournisseur ou de modèle, mais n’est jamais mémorisé : quitter puis relancer Maki revient au mode `Normal`.
+
+- **Ce que `YOLO` conserve** : les exclusions [`.agentignore`](#exclusions-avec-agentignore) et la création ou modification de `.agentignore` exigent toujours ton accord pour les outils de fichiers (`read`, `grep`, `edit`, `write`). Les outils désactivés ou indisponibles, la validation des arguments, les contrôles d’intégrité, l’interruption (`Échap`) et les confirmations propres aux commandes utilisateur (`/compact`, `/autocompact`, `/update`, déconnexion) restent inchangés.
+- **Risque du shell** : le shell natif n’applique pas `.agentignore` et n’est pas confiné. En `YOLO`, une commande demandée par le modèle peut modifier des fichiers hors projet, utiliser le réseau et transmettre des données à un fournisseur distant avec tes droits. Utilise `YOLO` uniquement dans un environnement isolé sans secrets : un dossier jetable seul ne confine pas le shell.
+
+### Retrouver des fichiers par nom
+
+Dans un dossier d’essai, lance Maki avec `-tools find` et demande « Utilise `find` dans `src` avec le motif `*.go` ». `path` vaut `.` pour le dossier de lancement ou un chemin relatif pour un sous-dossier. Le motif, limité à 255 octets, porte sur le nom seul et respecte la casse. Il accepte `*`, `?`, les classes comme `[0-9]` et l’échappement par `\`, mais pas `/`. La recherche est déjà récursive : `**` n’a pas de signification particulière.
+
+Dans le dossier de lancement, `find` peut transmettre les chemins trouvés sans confirmation, même à un modèle distant. Pour empêcher de nouveaux parcours, tape `/tools disable find` avant ta question. Comme `ls`, `find` inclut les noms masqués et exclus par `.agentignore`. Il ne suit pas les liens symboliques, ne traverse pas de changement de périphérique et n’ouvre aucun fichier. Seuls les chemins correspondants de fichiers ordinaires sont renvoyés, par exemple `"src/pkg/main.go"`, relativement au dossier de lancement pour cette recherche.
+
+Une recherche couvre au plus 8 niveaux de sous-dossiers depuis le départ et 2 000 entrées examinées, même sans correspondance. Elle renvoie au plus 500 chemins dans 50 Kio. Si un plafond empêche de terminer le parcours ou de renvoyer tous les chemins, le résultat est marqué incomplet. Seul un parcours complet peut conclure à l’absence de correspondance. Après un tour réussi, `/context` montre le résultat réutilisé sans nouveau parcours, même après un changement de fournisseur. `/clear` le retire des prochains envois.
+
+### Rechercher du texte
+
+Dans un dossier de données fictives, crée `exemple.txt` avec `axb` puis `a.b` sur la ligne suivante. Lance Maki avec `-tools grep` ou tape `/tools enable grep` en cours de session, puis demande « Utilise `grep` avec le motif `a.b` dans `.` ». Si le modèle appelle l’outil et termine son tour, `/context` montre `"exemple.txt":2: "a.b"`, sans la première ligne. Le motif est littéral, sensible à la casse, non vide et limité à 255 octets sur une seule ligne. `path` désigne le dossier de lancement (`.`) ou un sous-dossier relatif.
+
+Dans le périmètre automatique, `grep` lit plusieurs fichiers et peut transmettre chaque ligne correspondante sans confirmation, même à un modèle distant. La ligne peut contenir des données sensibles en plus de la chaîne cherchée. Tape `/tools disable grep` pour empêcher de nouveaux parcours. Après un tour réussi, les extraits restent dans `/context` et suivent le prochain envoi, même après un changement de fournisseur, sans rouvrir les fichiers. `/clear` les retire du contexte mais n’annule pas un envoi déjà effectué. La trace du fil montre la demande et son statut, sans recopier les lignes.
+
+`grep` reprend les [exclusions `.agentignore` de `read`](#exclusions-avec-agentignore), sans filtrer par extension, et vérifie que chaque fichier ordinaire non ignoré est entièrement en UTF-8 et sans octet NUL. Il n’ouvre pas un fichier non ordinaire ni ne suit un lien. La recherche couvre au plus 8 niveaux et 2 000 entrées de parcours. Maki lit au plus 1 Mio par fichier et 8 Mio au total, lectures répétées des règles `.agentignore` comprises. Il renvoie au plus 100 lignes dans 32 Kio et omet celles de plus de 4 Kio. Les guillemets délimitent le chemin et le texte ; les caractères de contrôle sont échappés. Si une limite force une omission ou qu’une lecture dans le sous-arbre ne peut pas être vérifiée, le résultat est marqué incomplet, même sans correspondance.
+
+### Exécuter une commande shell
+
+**Maki te demande ton accord avant chaque lancement de `bash` (macOS et Linux, affiché `$`) ou `powershell` (Windows, affiché `PS>`).** Tape `/permissions` pour consulter les règles sans contacter le fournisseur.
+
+- **Réponse automatique** : pour `pwd` avec les deux outils ou `Get-Location` avec PowerShell, Maki renvoie le chemin du dossier de lancement sans démarrer de processus ni demander d’accord. Le fil indique `automatic (no shell started)`. Le résultat contient le chemin seul, sans tableau PowerShell. Le nom, la casse et les espaces doivent correspondre exactement.
+- **Accord ponctuel** : toute autre commande valide, y compris `pwd -P`, `pwd; echo suite` ou `git status`, attend ton accord. Le panneau affiche la commande entière entre guillemets, le délai, le dossier de lancement, le motif et le destinataire. Les caractères de contrôle sont échappés : `\n` représente un saut de ligne. Maki exécute la commande originale, sans la réécrire.
+
+Choisis `Allow once` puis `Entrée`, ou utilise `Ctrl+Y`. Si les détails ne tiennent pas à l’écran, agrandis la fenêtre pour pouvoir confirmer. `Échap` refuse et arrête le tour sans exécuter la commande ni transmettre de résultat pour cet appel. Une commande identique redemande ton accord, même dans le même tour.
+
+Une commande approuvée s’exécute **avec tes droits, sans confinement**. Le modèle reçoit sa sortie, même à distance. Le shell hérite de l’environnement et peut accéder au réseau, lire ou modifier des fichiers ignorés ou extérieurs au projet. Ni `.agentignore` ni la désactivation des outils de fichiers ne l’en empêchent. Tape `/tools disable bash` (ou `/tools disable powershell` sous Windows) pour empêcher de nouvelles exécutions. Les résultats déjà transmis restent dans `/context` après un changement de fournisseur ; `/clear` les retire des prochains envois sans annuler un envoi passé ni annuler les effets locaux de la commande.
+
+Chaque commande approuvée démarre un nouveau shell non interactif dans le dossier de lancement (`/bin/bash`, puis `bash`, `/bin/sh` ou `sh` par ordre de préférence sur Unix ; `pwsh.exe` sinon `powershell.exe` avec sortie UTF-8 sur Windows). Un `cd` n’affecte pas les appels suivants. Le modèle fournit `command` et un délai facultatif `timeout` (1 à 600 s, 120 s par défaut). La sortie combinée (`stdout` et `stderr`) est tronquée en mémoire aux dernières 2 000 lignes ou 50 Kio ; le fil affiche `… $` ou `… PS>` dès le début, même sans sortie, puis `✓` en cas de succès ou `×` en cas d’échec. La progression reste locale, sans interprétation des séquences du terminal ni doublon dans le contexte.
+
+À l’annulation (`Échap`), à l’échéance du délai ou à la fin du shell, Maki arrête le groupe de processus sur Unix ou le *Job Object* associé à PowerShell sur Windows. Sur Unix, un enfant qui quitte le groupe et ferme ses sorties peut échapper à cet arrêt. Si Maki ne peut pas confirmer l’arrêt du groupe, il le signale et interrompt le tour. Il ne rejoue pas la commande et n’annule pas ses effets. Si aucun shell compatible n’est trouvé, l’outil reste indisponible et n’apparaît pas dans `/context`.
 
 ### Lire les compteurs
 
-Exemple en bas à droite de l’écran : `↑ 12.0k  ↓ 2.0k  ◈ 10.0k  Cache 83.3%  Contexte ≈14.0k 42.7%`.
+Exemple en bas à droite de l’écran : `↑ 12.0k  ↓ 2.0k  ◈ 10.0k  Cache 83.3%  Context ≈14.0k 42.7%`.
 
-`/context` donne les valeurs entières du dernier tour réussi, y compris en mode texte interactif :
+Avec Copilot, le total d’entrée de Chat Completions inclut déjà le cache. Pour Messages, Maki additionne les tokens d’entrée hors cache, ceux écrits dans le cache et ceux relus. Seuls ces derniers comptent comme réutilisés.
+
+`/context` donne les valeurs entières de chaque inférence du dernier tour réussi, y compris en mode texte interactif. Les compteurs en bas de l’écran et l’occupation estimée ne portent que sur la dernière inférence :
 
 - **Cache** : sur 12 000 tokens en entrée (`↑`), le fournisseur en a réutilisé 10 000 (`◈`), soit 83,3 %. Les 2 000 autres sont hors cache.
 - **Contexte** : les 12 000 tokens en entrée et les 2 000 générés (`↓`) occupent environ 14 000 tokens, soit 42,7 % d’une fenêtre de 32 768. Il resterait 18 768 tokens avant la prochaine question. Un `!` signale un dépassement estimé.
 
-Maki ne cumule pas les tours et ne soustrait pas le cache. Le prochain envoi peut être tokenisé différemment. Le reste estimé ne garantit pas la longueur de la prochaine réponse.
+Maki ne cumule ni les inférences ni les tours pour l’occupation et ne soustrait pas le cache. Le prochain envoi peut être tokenisé différemment. Le reste estimé ne garantit pas la longueur de la prochaine réponse.
 
 `◈ 0` signifie que le fournisseur déclare zéro token réutilisé. `—` indique une mesure absente ou un taux impossible à calculer. Sans fenêtre connue, Maki affiche l’occupation disponible sans taux de remplissage ni reste chiffré.
 
-Après chaque réponse interactive réussie, Maki lit la fenêtre du modèle chargé dans [`GET /api/ps`](https://docs.ollama.com/api/ps) pour Ollama (`context_length`) ou [`GET /v1/models`](https://github.com/jundot/omlx/blob/main/omlx/server.py) pour oMLX (`max_model_len`). Cette lecture ne relance pas le modèle. Si elle échoue ou dépasse 500 ms, la réponse reste acquise. Pour [OpenAI avec ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), Maki laisse la fenêtre inconnue sans appel supplémentaire.
+Après chaque réponse interactive réussie, Maki lit la fenêtre du modèle chargé dans [`GET /api/ps`](https://docs.ollama.com/api/ps) pour Ollama (`context_length`) ou [`GET /v1/models`](https://github.com/jundot/omlx/blob/main/omlx/server.py) pour oMLX (`max_model_len`). Cette lecture ne relance pas le modèle. Si elle échoue ou dépasse 500 ms, la réponse reste acquise. Pour [OpenAI avec ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), Maki laisse la fenêtre inconnue sans appel supplémentaire. Pour OpenCode, Maki utilise `limit.context` du modèle vérifié et les compteurs standard de Responses, sans utiliser les compteurs de facturation OpenCode.
 
-Maki ne sauvegarde pas la conversation sur disque. Le volume renvoyé augmente à chaque tour, sans résumé ni suppression automatique. Si le modèle refuse une requête trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
+Maki ne sauvegarde pas la conversation sur disque. Le compactage doit pouvoir envoyer le contexte entier au modèle : si la requête est déjà trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
+
+### Lire le coût estimé
+
+En plein écran, `≈$0.05` en haut à gauche estime en dollars le total depuis le lancement de Maki. Le montant s’actualise entre les inférences, y compris avant une relance après outil. Seul le bandeau arrondit au centime supérieur : un cumul de `$0.043` s’affiche `≈$0.05`. Si le montant ne tient pas à côté du modèle, il est masqué et `/cost` reste disponible avec le détail précis.
+
+`Local` indique une session constituée uniquement d’inférences locales confirmées. `—` signifie qu’il n’y a pas encore d’estimation. Dans `/cost` uniquement, `*` signale un sous-total partiel, un équivalent API pour un abonnement, ou les deux. La vue indique lesquelles de ces raisons s’appliquent, sans contacter de service ni afficher la conversation. Utilise `Échap` pour revenir et `Page précédente` ou `Page suivante` pour faire défiler le détail.
+
+Le relevé ventile les inférences par fournisseur et modèle : entrée hors cache, lecture et écriture du cache et sortie. L’économie compare la même entrée sans cache aux montants ventilés, surcoût d’écriture compris. Si une mesure ou un tarif manque, ou si une condition tarifaire ne peut pas être résolue, Maki ne chiffre que les catégories connues. Une requête interrompue peut donc compter alors qu’elle ne figure pas dans `/context`.
+
+Le cumul comprend les relances après outil et les compactages. L’exécution locale d’un outil ne compte pas comme inférence. Un compactage manuel constitue son propre tour ; un compactage automatique est rattaché au tour qui le déclenche. `/clear` et les changements de modèle ou de fournisseur conservent le cumul. Rien n’est écrit sur disque et un nouveau lancement repart de zéro.
+
+OpenCode à l’usage fournit ses tarifs dans le catalogue déjà consulté par Maki. Pour les abonnements, Maki utilise un équivalent API identifiable dans un [instantané embarqué de models.dev](DEVELOPPEMENT.md#actualiser-les-tarifs-de-référence), sans le télécharger à l’exécution. Ce tarif standard peut être périmé et ne dit rien du débit réel ni des quotas du forfait. Pour la facture ou l’imputation d’une requête, consulte le fournisseur.
+
+### Mesurer le volume des outils
+
+```sh
+go test ./internal/ui -run '^TestToolContextVolume$' -v
+```
+
+Le test compare la sélection par défaut au catalogue complet sur la même route Responses simulée, avec la même question et deux sorties fictives de `bash`. Il mesure en octets JSON la valeur de `instructions`, le tableau `tools` et la somme des deux valeurs `output` à la relance. Chaque sortie garde son avertissement même si tu désactives le shell. Ces tailles ne mesurent ni les tokens facturés ni la réutilisation du cache.
+
+### Comparer le préfixe lors d’une lecture
+
+Sur macOS ou Linux, depuis la racine du dépôt, lance ce test. Il utilise un fichier temporaire de trois lignes fictives et un transport Ollama simulé, sans serveur ni clé. Avec `-debug 2>traces.log`, les traces HTTP contiennent les extraits et sorties d’outils transmis au modèle : utilise uniquement des données fictives.
+
+```sh
+go test ./internal/ui -run '^TestReadLoopSuccess$' -v
+```
+
+1. Dans les deux requêtes affichées, vérifie que `model`, `instructions` et `tools` sont identiques. Les premiers éléments de `input` sont inchangés. La relance ajoute `function_call`, puis `function_call_output` avec la seule ligne demandée, `extrait autorisé`.
+2. Dans le premier `/context` affiché, compare la demande de lecture et la relance : la simulation indique respectivement 0 token de cache et une mesure absente (`—`). L’occupation vaut 22 tokens (20 en entrée et 2 en sortie à la relance). Le `/context` suivant, après une réponse sans outil, n’affiche plus qu’une inférence.
+3. Pour observer les compteurs d’un fournisseur réel, suis la [lecture d’essai](#observer-une-lecture) sans `-debug`. Garde le même modèle et utilise uniquement des données fictives. Un préfixe préservé dans la requête ne prouve pas sa réutilisation par le serveur. Seuls ses compteurs la déclarent ; zéro ou `—` sont des résultats valables.
 
 ## Mode texte et scripts
 
-Si l’entrée ou la sortie est redirigée, si le terminal est incompatible avec le plein écran ou si les traces `-debug` partagent le terminal, Maki passe en mode texte. **`-model` est alors obligatoire**, même avec un choix mémorisé. Maki affiche `Me :`, lit une question par ligne et affiche `Agent :` puis la réponse.
+Si l’entrée ou la sortie est redirigée, si le terminal est incompatible avec le plein écran ou si les traces `-debug` partagent le terminal, Maki passe en mode texte. **`-model` est alors obligatoire**, même avec un choix mémorisé. Maki affiche `Me:`, lit une question par ligne et affiche `Agent:` puis la réponse.
 
 Exemple avec PowerShell :
 
@@ -171,7 +452,7 @@ Exemple avec PowerShell :
 "Combien font 2 + 2 ?", "Combien font 3 + 3 ?" | go run ./cmd/maki -model qwen3:4b
 ```
 
-Avec une entrée redirigée, chaque question est indépendante. `/context` et `/clear` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
+Avec une entrée redirigée, chaque question est indépendante et part sans instruction de Maki ni consigne `AGENTS.md`. `/context`, `/clear`, `/tools`, `/compact` et `/autocompact` ne sont pas interprétés comme des commandes locales. Avec une saisie au clavier, rediriger la sortie ou les traces conserve le contexte. `/provider` et `/model` nécessitent le plein écran. `/quit` termine la lecture dans les deux modes.
 
 En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute pas de couleurs aux sorties redirigées ni lorsque `NO_COLOR` est défini. En plein écran, sans couleur, les questions sont plus en retrait que les réponses.
 
@@ -183,6 +464,6 @@ En mode texte, les traces sont en cyan et les réponses en vert. Maki n’ajoute
 go run ./cmd/maki -model qwen3:4b -debug
 ```
 
-`-debug` affiche sur `stderr` la méthode, l’URL, le JSON envoyé et le statut HTTP. Pour Responses, tu vois ensuite le type de chaque événement SSE et les fragments `response.output_text.delta` dès leur réception. Un statut HTTP 200 ne suffit pas : Maki attend `response.completed` pour confirmer la fin du texte. Les en-têtes, le contenu des catalogues, les échanges OAuth et les erreurs brutes du serveur ne sont pas affichés.
+`-debug` affiche sur `stderr` la méthode, l’URL, le JSON envoyé et le statut HTTP. Pour Responses, tu vois ensuite le type de chaque événement SSE et les fragments `response.output_text.delta` dès leur réception. Un statut HTTP 200 ne suffit pas : Maki attend `response.completed` pour confirmer la fin du texte. Pour Copilot, Chat Completions exige une fin `stop` suivie de `[DONE]` ; Messages exige `end_turn` ou `stop_sequence` puis `message_stop`. Une coupure, même après affichage de texte, laisse le contexte inchangé. Les en-têtes, le contenu des catalogues, les échanges OAuth et les erreurs brutes du serveur ne sont pas affichés.
 
 Si les traces et les réponses partagent le terminal, Maki désactive l’animation et affiche la réponse en un bloc après validation du flux. Pour garder le plein écran et le rendu progressif, redirige uniquement `stderr`. Par exemple, `go run ./cmd/maki -model qwen3:4b -debug 2>traces.log` écrit les traces et les erreurs dans un fichier.

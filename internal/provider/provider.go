@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider/copilot"
 	"github.com/necsus/maki/internal/provider/openai"
 )
 
@@ -27,7 +28,11 @@ func New(name, account string, client *http.Client, trace func(string, ...any)) 
 		return omlx{api}, nil
 	case "openai":
 		return openai.New(client, account, trace)
+	case "copilot":
+		return copilot.New(client, trace)
+	case "opencode", "opencode-go":
+		return newOpenCode(name == "opencode-go", client, trace)
 	default:
-		return nil, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx ou openai avec -provider", name)
+		return nil, fmt.Errorf("unknown provider %q; use -provider with ollama, omlx, openai, copilot, opencode, or opencode-go", name)
 	}
 }

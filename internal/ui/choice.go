@@ -8,21 +8,34 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/necsus/maki/internal/agent"
 )
 
 // Le profil et le reste de la session ne font jamais partie du fichier.
+// Reasoning est la préférence d’effort pour ce couple fournisseur/modèle ;
+// son absence signifie le réglage par défaut du fournisseur.
 type modelChoice struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
+	Provider  string                `json:"provider"`
+	Model     string                `json:"model"`
+	Reasoning agent.ReasoningEffort `json:"reasoning,omitempty"`
+}
+
+func makiDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return ""
+	}
+	return filepath.Join(home, ".maki")
 }
 
 func (m *tui) useChoiceFile() {
-	dir, err := os.UserConfigDir()
-	if err != nil || !filepath.IsAbs(dir) {
-		m.saveChoice = func(modelChoice) error { return errors.New("répertoire de configuration indisponible") }
+	dir := makiDir()
+	if dir == "" {
+		m.saveChoice = func(modelChoice) error { return errors.New("configuration directory unavailable") }
 		return
 	}
-	path := filepath.Join(dir, "maki", "state.json")
+	path := filepath.Join(dir, "state.json")
 	m.saveChoice = func(c modelChoice) error { return c.save(path) }
 	if m.agent == nil {
 		m.lastChoice = readChoice(path)
@@ -47,6 +60,12 @@ func readChoice(path string) modelChoice {
 		!slices.Contains(providerChoices, choice.Provider) || strings.TrimSpace(choice.Model) == "" {
 		return modelChoice{}
 	}
+	// Un niveau inconnu invalide le champ, pas le choix du modèle.
+	if level, ok := agent.ParseReasoningEffort(string(choice.Reasoning)); ok {
+		choice.Reasoning = level
+	} else {
+		choice.Reasoning = agent.ReasoningDefault
+	}
 	return choice
 }
 
@@ -56,7 +75,7 @@ func (c modelChoice) save(path string) error {
 		return err
 	}
 	if len(data) > maxChoiceBytes {
-		return errors.New("choix trop volumineux")
+		return errors.New("saved selection too large")
 	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {

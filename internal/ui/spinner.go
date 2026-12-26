@@ -41,7 +41,7 @@ func animate(ctx context.Context, out *terminalText) error {
 			_, err = fmt.Fprintf(out.file, "\r\x1b[32m%c\x1b[38;2;250;128;114m◉\x1b[32m%c\x1b[37m Working…\x1b[39m", parts[0], parts[2])
 		}
 		if err != nil {
-			return fmt.Errorf("afficher l’attente : %w", err)
+			return fmt.Errorf("display progress: %w", err)
 		}
 		select {
 		case <-ctx.Done():

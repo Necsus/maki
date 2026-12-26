@@ -19,12 +19,19 @@ type SessionInfo struct {
 	Provider string
 	Model    string
 	Profile  string
+	Tools    *agent.ToolSelection
 }
 
 func (s SessionInfo) providerLabel() string {
 	switch s.Provider {
 	case "openai":
 		return "OpenAI"
+	case "copilot":
+		return "GitHub Copilot"
+	case "opencode":
+		return "OpenCode (pay as you go)"
+	case "opencode-go":
+		return "OpenCode Go"
 	case "ollama":
 		return "Ollama"
 	case "omlx":
@@ -32,6 +39,14 @@ func (s SessionInfo) providerLabel() string {
 	default:
 		return statusText(s.Provider)
 	}
+}
+
+func (s SessionInfo) modelLabel() string {
+	name := s.Provider
+	if name == "copilot" || name == "opencode" || name == "opencode-go" {
+		name = s.providerLabel()
+	}
+	return statusText(name + " · " + s.Model)
 }
 
 func (s SessionInfo) writeDebugInfo(w io.Writer, color bool) error {
@@ -51,13 +66,13 @@ func (s SessionInfo) WriteProfile(w io.Writer) error {
 	if s.Provider != "openai" {
 		return nil
 	}
-	if _, err := fmt.Fprintf(w, "Profil ChatGPT : %s\n", statusText(s.Profile)); err != nil {
-		return fmt.Errorf("afficher le profil ChatGPT : %w", err)
+	if _, err := fmt.Fprintf(w, "ChatGPT profile: %s\n", statusText(s.Profile)); err != nil {
+		return fmt.Errorf("display ChatGPT profile: %w", err)
 	}
 	return nil
 }
 
-var ErrModelRequired = errors.New("-model est obligatoire hors interface plein écran")
+var ErrModelRequired = errors.New("-model is required outside full-screen mode")
 
 func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderActions) error {
 	output := newTerminalText(os.Stdout, "\x1b[32m")
@@ -65,9 +80,18 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 	buffered := debug && sameTerminal(os.Stdout, os.Stderr)
 	interactive := interactiveDevice(os.Stdin)
 	fullscreen := useTUI(interactive, output.interactive, buffered)
-	if session.Model == "" {
-		if !fullscreen {
-			return ErrModelRequired
+	if !interactive || !interactiveDevice(os.Stderr) {
+		// Ne jamais produire de code d’appareil si l’entrée ou stderr est redirigé.
+		actions.ConnectCopilot = nil
+	}
+	if session.Model == "" && !fullscreen {
+		return ErrModelRequired
+	}
+	if fullscreen && (session.Model == "" || session.Provider == "copilot") {
+		if debug && session.Model != "" {
+			if err := session.writeDebugInfo(os.Stderr, false); err != nil {
+				return fmt.Errorf("display provider and model: %w", err)
+			}
 		}
 		return runTUI(ctx, nil, session, output.color != "", actions)
 	}
@@ -76,7 +100,15 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 			return err
 		}
 	}
-	catalog, err := actions.Connect(ctx, session.Provider)
+	var catalog Catalog
+	var err error
+	if session.Provider == "copilot" && actions.ConnectCopilot != nil {
+		catalog, err = actions.ConnectCopilot(ctx, os.Stderr)
+	} else if session.Provider == "copilot" {
+		catalog, err = actions.WithoutLogin(ctx, session.Provider)
+	} else {
+		catalog, err = actions.Connect(ctx, session.Provider)
+	}
 	if err != nil {
 		return err
 	}
@@ -86,14 +118,36 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 	}
 	if debug {
 		if err := session.writeDebugInfo(os.Stderr, buffered && output.color != ""); err != nil {
-			return fmt.Errorf("afficher le fournisseur et le modèle : %w", err)
+			return fmt.Errorf("display provider and model: %w", err)
 		}
 	}
 	if fullscreen {
 		return runTUI(ctx, a, session, output.color != "", actions)
 	}
-	output.conversation = initialContext(interactive)
+	if !debug && session.Provider == "opencode-go" {
+		if _, err := fmt.Fprintln(os.Stderr, session.modelLabel()); err != nil {
+			return fmt.Errorf("display provider and model: %w", err)
+		}
+	}
+	if err := output.initContext(ctx, interactive, os.Stderr); err != nil {
+		return err
+	}
+	output.session = session
 	return output.runText(ctx, a, os.Stdin, buffered)
+}
+
+func (output *terminalText) initContext(ctx context.Context, interactive bool, notices io.Writer) error {
+	output.conversation = initialContext(interactive)
+	if !interactive {
+		return nil
+	}
+	output.conversation.Files = agent.LoadInstructionFiles(ctx, makiDir())
+	if notice := instructionNotice(output.conversation.Files); notice != "" {
+		if _, err := fmt.Fprintln(notices, "AGENTS.md · "+notice); err != nil {
+			return fmt.Errorf("display instruction sources: %w", err)
+		}
+	}
+	return nil
 }
 
 func useTUI(input, output, sharedDebug bool) bool {
@@ -103,12 +157,12 @@ func useTUI(input, output, sharedDebug bool) bool {
 func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Reader, buffered bool) error {
 	input := bufio.NewScanner(r)
 	for {
-		if _, err := fmt.Fprint(output.file, "Me : "); err != nil {
-			return fmt.Errorf("afficher l’invite : %w", err)
+		if _, err := fmt.Fprint(output.file, "Me: "); err != nil {
+			return fmt.Errorf("display prompt: %w", err)
 		}
 		if !input.Scan() {
 			if err := input.Err(); err != nil {
-				return fmt.Errorf("lire le message : %w", err)
+				return fmt.Errorf("read message: %w", err)
 			}
 			return nil
 		}
@@ -119,12 +173,21 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 		if text == "" {
 			continue
 		}
-		local := contextCommand(output.conversation, text)
+		local := contextCommand(output.conversation, text, nil)
+		if output.conversation != nil && local == "" {
+			local = output.session.toolsCommand(a, text, false)
+		}
+		if output.conversation != nil && permissionsCommand(text) != nil {
+			local = "Tool approvals are available in full-screen mode."
+		}
+		if output.conversation != nil && yoloCommand(text) != nil {
+			local = "The /yolo toggle is available in full-screen mode."
+		}
 		if output.conversation != nil && text == "/update" {
-			local = "Utilisez maki update dans le terminal."
+			local = "Run maki update in the terminal."
 		}
 		if output.conversation != nil && (text == "/provider" || text == "/model") {
-			local = "La sélection est disponible dans l’interface plein écran."
+			local = "Selection is available in full-screen mode."
 		}
 		if local != "" {
 			if output.color != "" {
@@ -135,17 +198,37 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 			}
 			continue
 		}
-		if output.conversation != nil {
+		if output.conversation != nil && text == "/autocompact" {
+			if err := output.toggleAutoCompact(input, a); err != nil {
+				return err
+			}
+			continue
+		}
+		compact := output.conversation != nil && text == "/compact"
+		if compact {
+			confirmed, err := output.confirmCompact(input, consentManualCompact)
+			if err != nil {
+				return err
+			}
+			if !confirmed {
+				continue
+			}
+		} else if output.conversation != nil {
 			text = input.Text()
 		}
 		turn, stop := signal.NotifyContext(ctx, os.Interrupt)
-		err := output.answer(turn, a, text, buffered)
+		var err error
+		if compact {
+			err = output.compact(turn, a)
+		} else {
+			err = output.answer(turn, a, text, buffered)
+		}
 		stop()
 		if err != nil {
 			if output.conversation == nil || ctx.Err() != nil {
 				return err
 			}
-			if writeErr := output.printf("Erreur : %s\n", terminalSafe(err.Error())); writeErr != nil {
+			if writeErr := output.printf("Error: %s\n", terminalSafe(err.Error())); writeErr != nil {
 				return writeErr
 			}
 		}
@@ -168,7 +251,7 @@ func NewTrace() (printf func(string, ...any), closeTrace func()) {
 	out := newTerminalText(os.Stderr, "\x1b[36m")
 	return func(format string, args ...any) {
 		if err := out.printf(format, args...); err != nil {
-			fmt.Fprintln(os.Stderr, "maki : écrire la trace :", err)
+			fmt.Fprintln(os.Stderr, "maki: write trace:", err)
 		}
 	}, out.close
 }
@@ -179,6 +262,8 @@ type terminalText struct {
 	interactive  bool
 	restore      func() error
 	conversation *agent.Conversation
+	session      SessionInfo
+	autoCompact  *agent.Agent
 }
 
 func newTerminalText(file *os.File, color string) *terminalText {
@@ -201,7 +286,7 @@ func colorsEnabled(interactive bool) bool {
 func (out *terminalText) close() {
 	if out.restore != nil {
 		if err := out.restore(); err != nil {
-			fmt.Fprintln(os.Stderr, "maki : restaurer le mode de la console :", err)
+			fmt.Fprintln(os.Stderr, "maki: restore console mode:", err)
 		}
 	}
 }

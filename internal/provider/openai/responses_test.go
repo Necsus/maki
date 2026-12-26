@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -61,14 +62,14 @@ func TestChatGPT(t *testing.T) {
 	if models, err := p.ListModels(t.Context()); err != nil || !slices.Equal(models, []string{"visible"}) {
 		t.Fatalf("modèles visibles : %v, erreur : %v", models, err)
 	}
-	if err := p.CheckModel(t.Context(), "absent"); err == nil || !strings.Contains(err.Error(), "visible") || strings.Contains(err.Error(), "privé") {
+	if _, err := p.CheckModel(t.Context(), "absent"); err == nil || !strings.Contains(err.Error(), "visible") || strings.Contains(err.Error(), "privé") {
 		t.Fatalf("catalogue incorrect : %v", err)
 	}
-	if err := p.CheckModel(t.Context(), "visible"); err != nil {
-		t.Fatal(err)
+	if caps, err := p.CheckModel(t.Context(), "visible"); err != nil || caps.Tools != agent.ToolsSupported {
+		t.Fatalf("capacités ChatGPT : %+v (%v)", caps, err)
 	}
 	var answer strings.Builder
-	_, err := p.Chat(t.Context(), "visible", messages, &answer)
+	_, err := p.Chat(t.Context(), "visible", agent.Prompt{Messages: messages}, &answer)
 	if answer.String() != "Bonjour" || err != nil {
 		t.Fatalf("réponse %q, erreur %v", answer.String(), err)
 	}
@@ -109,11 +110,11 @@ func TestStreamTraceExcludesRawErrors(t *testing.T) {
 func TestIncompleteStreams(t *testing.T) {
 	p := connectedProvider(t)
 	for _, tc := range []struct{ event, want string }{
-		{"", "interrompu"},
-		{`{"type":"response.incomplete"}`, "incomplète"},
-		{`{"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}`, "limite"},
-		{`{"type":"error","code":"subscription_sharing_usage_unavailable"}`, "indisponible"},
-		{`not-json`, "invalide"},
+		{"", "interrupted"},
+		{`{"type":"response.incomplete"}`, "incomplete"},
+		{`{"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}`, "limit"},
+		{`{"type":"error","code":"subscription_sharing_usage_unavailable"}`, "unavailable"},
+		{`not-json`, "invalid"},
 	} {
 		stream := fragment
 		if tc.event != "" {
@@ -139,12 +140,12 @@ func TestRemoteErrors(t *testing.T) {
 		p.client.Transport = transport(func(*http.Request) (*http.Response, error) {
 			return reply(status, `{"detail":"test-access"}`)
 		})
-		if err := p.CheckModel(t.Context(), "test"); err == nil || strings.Contains(err.Error(), "test-access") || strings.Contains(trace.String(), "test-access") {
+		if _, err := p.CheckModel(t.Context(), "test"); err == nil || strings.Contains(err.Error(), "test-access") || strings.Contains(trace.String(), "test-access") {
 			t.Fatalf("erreur HTTP %d ignorée ou sensible", status)
 		}
 	}
 	p.client.Transport = transport(func(*http.Request) (*http.Response, error) { return reply(400, "") })
-	if err := p.Logout(t.Context()); err == nil || !strings.Contains(err.Error(), "non confirmée") {
+	if err := p.Logout(t.Context()); err == nil || !strings.Contains(err.Error(), "unconfirmed") {
 		t.Fatal("échec de révocation non signalé")
 	}
 	if _, err := p.token(t.Context(), false); !errors.Is(err, errExpired) {
@@ -175,5 +176,27 @@ func TestRefreshRecovery(t *testing.T) {
 	simulateLogin(t, p, nil, testScopes)
 	if err := p.Connect(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestChatGPTToolsAndDebug(t *testing.T) {
+	const call = `data: {"type":"response.completed","response":{"usage":{"input_tokens":15,"output_tokens":5},"output":[{"type":"function_call","id":"fc_1","call_id":"call_1","name":"echo","status":"completed","arguments":"{\"word\":\"abricot\"}"}]}}` + "\n\n"
+	tool := agent.ToolDefinition{Name: "echo", Description: "Répète un mot.", Parameters: map[string]agent.ToolParameter{"word": {Type: "string"}}}
+	p := connectedProvider(t)
+	p.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		defer r.Body.Close()
+		return reply(200, call)
+	})
+	usage, err := p.Chat(t.Context(), "test", agent.Prompt{Tools: []agent.ToolDefinition{tool}}, io.Discard)
+	var requests *agent.ToolRequests
+	if !errors.As(err, &requests) || len(requests.Calls) != 1 || requests.Calls[0].Incomplete ||
+		usage.Input == nil || *usage.Input != 15 || usage.Output == nil || *usage.Output != 5 {
+		t.Fatalf("appel ou mesures ChatGPT : %+v, %v", usage, err)
+	}
+	var trace strings.Builder
+	p.trace = func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) }
+	_, err = p.Chat(t.Context(), "test", agent.Prompt{Tools: []agent.ToolDefinition{tool}}, io.Discard)
+	if !errors.As(err, &requests) || len(requests.Calls) != 1 || !strings.Contains(trace.String(), `"tools"`) || !strings.Contains(trace.String(), `<<< SSE "response.completed"`) {
+		t.Fatalf("outils ChatGPT non tracés en mode debug : err=%v trace=%q", err, trace.String())
 	}
 }

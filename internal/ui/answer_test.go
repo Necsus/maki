@@ -14,9 +14,11 @@ import (
 
 type chatFunc func(context.Context, io.Writer) error
 
-func (chatFunc) CheckModel(context.Context, string) error { return nil }
+func (chatFunc) CheckModel(context.Context, string) (agent.ModelCapabilities, error) {
+	return agent.ModelCapabilities{}, nil
+}
 
-func (f chatFunc) Chat(ctx context.Context, _ string, _ []agent.Message, out io.Writer) (agent.Usage, error) {
+func (f chatFunc) Chat(ctx context.Context, _ string, _ agent.Prompt, out io.Writer) (agent.Usage, error) {
 	return agent.Usage{}, f(ctx, out)
 }
 
@@ -40,7 +42,7 @@ func TestAnswer(t *testing.T) {
 			if buffered && buf.Len() != 0 {
 				t.Fatal("le texte ou le spinner se mélange aux traces")
 			}
-			if !buffered && buf.String() != "Agent :  Bon" {
+			if !buffered && buf.String() != "Agent:  Bon" {
 				t.Fatal("premier fragment non affiché immédiatement")
 			}
 			_, err := io.WriteString(w, "jour !\nSuite\n")
@@ -49,7 +51,7 @@ func TestAnswer(t *testing.T) {
 		if err := out.answer(t.Context(), a, "question", buffered); err != nil {
 			t.Fatal(err)
 		}
-		if buf.String() != "Agent :  Bonjour !\nSuite\n" {
+		if buf.String() != "Agent:  Bonjour !\nSuite\n" {
 			t.Errorf("sortie inattendue : %q", buf.String())
 		}
 	}
@@ -63,7 +65,7 @@ func TestAnswerErrors(t *testing.T) {
 		want     string
 	}{
 		{"", false, ""},
-		{"début", false, "Agent : début\n"},
+		{"début", false, "Agent: début\n"},
 		{"début", true, ""},
 	} {
 		var buf strings.Builder
@@ -75,7 +77,7 @@ func TestAnswerErrors(t *testing.T) {
 			return failure
 		})
 		err := out.answer(t.Context(), a, "question", tc.buffered)
-		if !errors.Is(err, failure) || strings.Contains(err.Error(), "partielle") != (tc.want != "") || buf.String() != tc.want {
+		if !errors.Is(err, failure) || strings.Contains(err.Error(), "partial response") != (tc.want != "") || buf.String() != tc.want {
 			t.Errorf("sortie %q, erreur %v", buf.String(), err)
 		}
 	}
@@ -141,7 +143,7 @@ func TestSpinnerStops(t *testing.T) {
 			err := out.answer(ctx, a, "question", false)
 			want := "\r            \r"
 			if mode == "réponse" {
-				want += "Agent : texte\n"
+				want += "Agent: texte\n"
 			}
 			if (err == nil) != (mode == "réponse") || !strings.HasPrefix(buf.String(), "\r◜◉  Working…") || !strings.HasSuffix(buf.String(), want) {
 				t.Fatalf("sortie %q, erreur %v", buf.String(), err)

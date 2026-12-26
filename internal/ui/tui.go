@@ -15,6 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/necsus/maki/internal/acp"
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/update"
 )
@@ -24,10 +25,11 @@ func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	defer cancel()
 	m := newTUI(ctx, a, session, color)
 	m.actions = actions
-	m.useChoiceFile()
+	m.loadUserFiles()
 	// Resolve before replacing the running executable (notably /proc/self/exe).
 	path, pathErr := os.Executable()
 	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(os.Stdin),
+		tea.WithOutput(newEnhancedKeysOutput(os.Stdout)),
 		tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	// Une fermeture externe du terminal peut court-circuiter les touches de sortie.
 	if m.turn != nil {
@@ -35,6 +37,12 @@ func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 		for range m.turn.fragments {
 		}
 	}
+	if m.acpTurn != nil {
+		m.acpTurn.cancel()
+		for range m.acpTurn.events {
+		}
+	}
+	m.closeAntigravity()
 	m.updates.stop()
 	if err == nil && m.updates.restart {
 		if pathErr != nil {
@@ -44,7 +52,10 @@ func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		return cmd.Run()
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return m.startupErr
 }
 
 type tui struct {
@@ -59,21 +70,50 @@ type tui struct {
 	width    int
 	height   int
 
-	conversation *agent.Conversation
-	inspection   string
-	exchanges    []*exchange
-	history      string // rendu jusqu’à la dernière question incluse
-	turn         *turn
-	frame        int
-	quitting     bool
-	actions      ProviderActions
-	openAI       openAIAccess
-	catalog      *modelCatalog // catalogue du fournisseur actif, jamais celui d’un changement en attente
-	selection    *selection
-	lastChoice   modelChoice
-	saveChoice   func(modelChoice) error
-	commands     commandMenu
-	updates      updatePanel
+	input             inputHistory
+	mark              textSelection
+	copyText          func(context.Context, string) error
+	copying           bool
+	copyFailed        bool
+	copiedUntil       time.Time
+	statusNotice      string
+	statusNoticeUntil time.Time
+	reasoning         agent.ReasoningEffort
+	conversation      *agent.Conversation
+	cost              sessionCost
+	inspection        string
+	inspectedContext  []contextBlock
+	exchanges         []*exchange
+	history           string // rendu jusqu’à la dernière question incluse
+	historyRows       int
+	rows              textRows
+	turn              *turn
+	acpTurn           *acpTurn
+	harness           activeHarness
+	acp               acpSession
+	makiSaved         *makiSnapshot
+	harnessUI         *harnessPanel
+	acpModel          *acpModelPanel
+	acpConsent        *acpConsent
+	startAntigravity  func(context.Context, string) (acpSession, error)
+	compactConsent    compactConsent
+	toolConsent       *toolConsent
+	mode              agent.ToolMode
+	autoCompact       *agent.Agent // Accord en mémoire pour cette instance du destinataire.
+	activity          activity
+	quitting          bool
+	lastCtrlC         time.Time
+	actions           ProviderActions
+	openAI            openAIAccess
+	copilotVerified   bool
+	copilotSignedOut  bool // Reste bloqué tant qu’un modèle n’a pas été validé après déconnexion.
+	startupErr        error
+	catalog           *modelCatalog // catalogue du fournisseur actif, jamais celui d’un changement en attente
+	selection         *selection
+	lastChoice        modelChoice
+	saveChoice        func(modelChoice) error
+	commands          commandMenu
+	updates           updatePanel
 }
 
 func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool) *tui {
@@ -81,9 +121,13 @@ func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	if a != nil && session.Provider == "openai" {
 		m.openAI = openAIVerified
 	}
+	if runtime.GOOS == "darwin" {
+		m.copyText = pbcopy
+	}
 	m.updates.client = update.New()
+	m.startAntigravity = defaultStartAntigravity
 	m.conversation = initialContext(true)
-	m.model = statusText(session.Provider + " · " + session.Model)
+	m.model = session.modelLabel()
 	m.dir = launchDir()
 	m.viewport = viewport.New(0, 0)
 	m.editor = textarea.New()
@@ -96,18 +140,33 @@ func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 		// NO_COLOR neutralise aussi la vidéo inverse du curseur de Bubbles.
 		m.editor.Cursor.Style = lipgloss.NewStyle().Transform(tint("7").paint)
 	}
-	m.editor.KeyMap.InsertNewline.SetKeys("ctrl+j")
+	m.editor.KeyMap.InsertNewline.SetKeys("ctrl+j", "alt+enter")
 	m.editor.MaxWidth = 0
 	m.editor.Focus()
 	m.resize(80, 24)
 	return m
 }
 
+func (m *tui) loadUserFiles() {
+	m.useChoiceFile()
+	m.conversation.Files = agent.LoadInstructionFiles(m.ctx, makiDir())
+	m.reflow()
+}
+
 func (m *tui) resize(width, height int) {
 	if m.width == width && m.height == height {
 		return
 	}
-	m.width, m.height = max(1, width), max(1, height)
+	m.mark = textSelection{}
+	width = max(1, width)
+	if m.toolConsent != nil {
+		m.toolConsent.cursor = -1
+	}
+	if m.acpConsent != nil {
+		m.acpConsent.cursor = -1
+	}
+	m.activity.resize(m.width, width)
+	m.width, m.height = width, max(1, height)
 	m.editor.SetWidth(m.width)
 	m.viewport.Width = m.width
 	m.layout(true)
@@ -168,7 +227,7 @@ func (m *tui) layout(resized bool) {
 func launchDir() string {
 	dir, err := os.Getwd()
 	if err != nil {
-		return "Dossier indisponible"
+		return "Directory unavailable"
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		if rel, err := filepath.Rel(home, dir); err == nil && filepath.IsLocal(rel) {
@@ -195,7 +254,10 @@ func (m *tui) initSelection() tea.Cmd {
 		return nil
 	}
 	if m.session.Provider != "" {
-		return m.chooseModel(m.session.Provider)
+		if m.session.Model != "" {
+			return m.openDirectModel()
+		}
+		return m.chooseModel(m.session.Provider, true)
 	}
 	if m.lastChoice.Provider != "" && m.actions.WithoutLogin != nil {
 		m.selection = &selection{step: restoreModel, provider: m.lastChoice.Provider}
@@ -204,13 +266,11 @@ func (m *tui) initSelection() tea.Cmd {
 	return m.chooseProvider()
 }
 
-type tickMsg struct{ turn *turn }
-
-func tick(t *turn) tea.Cmd {
-	return tea.Tick(frameInterval, func(time.Time) tea.Msg { return tickMsg{t} })
-}
-
 func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	msg = decodeExtendedKey(msg)
+	if msg == nil {
+		return m, nil
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
@@ -222,8 +282,24 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case updateResult:
 		return m, m.receiveUpdate(msg)
 	case tea.MouseMsg:
-		if !m.updates.open && m.selection == nil && (msg.Button == tea.MouseButtonWheelUp || msg.Button == tea.MouseButtonWheelDown) {
-			m.viewport, _ = m.viewport.Update(msg)
+		return m, m.mouse(msg)
+	case clipboardResult:
+		m.copying, m.copyFailed = false, msg.err != nil
+		if m.copyFailed {
+			m.copiedUntil = time.Time{}
+			return m, nil
+		}
+		const duration = 1500 * time.Millisecond
+		m.copiedUntil = time.Now().Add(duration)
+		return m, tea.Tick(duration, func(now time.Time) tea.Msg { return copyNoticeExpired{now} })
+	case copyNoticeExpired:
+		if !msg.now.Before(m.copiedUntil) {
+			m.copiedUntil = time.Time{}
+		}
+		return m, nil
+	case statusNoticeExpired:
+		if !msg.now.Before(m.statusNoticeUntil) {
+			m.clearStatusNotice()
 		}
 		return m, nil
 	case localProbeResult:
@@ -231,19 +307,53 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			msg.menu.available[msg.provider] = msg.available
 		}
 		return m, nil
+	case deviceNotice:
+		if m.selection != nil && m.selection.task == msg.task && !m.quitting {
+			m.selection.deviceNotice = msg.text
+		}
+		return m, nil
 	case selectionResult:
 		return m, m.receiveSelection(msg)
+	case harnessStartMsg:
+		return m, m.receiveHarnessStart(msg)
+	case acpModelResultMsg:
+		return m, m.receiveACPModelResult(msg)
 	case tea.KeyMsg:
+		m.mark, m.copyFailed = textSelection{}, false
+		if m.acpConsent != nil && msg.Type != tea.KeyCtrlC {
+			m.acpConsentKey(msg)
+			return m, nil
+		}
+		if m.harnessUI != nil && msg.Type != tea.KeyCtrlC {
+			return m, m.harnessKey(msg)
+		}
+		if m.acpModel != nil && msg.Type != tea.KeyCtrlC {
+			return m, m.acpModelKey(msg)
+		}
+		if m.toolConsent != nil && msg.Type != tea.KeyCtrlC {
+			m.toolConsentKey(msg)
+			return m, nil
+		}
+		if m.compactConsent != noCompactConsent && msg.Type != tea.KeyCtrlC {
+			return m, m.compactConsentKey(msg)
+		}
 		if m.updates.open {
 			return m, m.updateKey(msg.Type)
 		}
 		if m.selection != nil {
 			return m, m.selectionKey(msg)
 		}
-		if m.turn == nil && !m.quitting && m.commandMenuKey(msg.Type) {
+		if m.turn == nil && m.acpTurn == nil && !m.quitting && m.commandMenuKey(msg.Type) {
 			return m, nil
 		}
 		switch msg.Type {
+		case tea.KeyShiftTab:
+			if m.turn == nil && m.acpTurn == nil && !m.quitting && m.inspection == "" {
+				if rows, _ := m.commandMenuSize(); rows == 0 {
+					return m, m.cycleReasoning()
+				}
+			}
+			return m, nil
 		case tea.KeyPgUp:
 			m.viewport.PageUp()
 			return m, nil
@@ -251,14 +361,15 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.viewport.PageDown()
 			return m, nil
 		case tea.KeyCtrlC:
-			m.quitting = true
-			if m.turn == nil {
-				return m, tea.Quit
+			if m.acpConsent != nil || m.harnessUI != nil || m.acpModel != nil || m.toolConsent != nil || m.compactConsent != noCompactConsent || m.quitting {
+				return m, m.quit()
 			}
-			m.turn.cancel()
+			return m, m.clearOrQuit(time.Now())
 		case tea.KeyEsc:
 			if m.turn != nil {
 				m.turn.cancel()
+			} else if m.acpTurn != nil {
+				m.acpTurn.cancel()
 			} else if m.inspection != "" {
 				m.inspection = ""
 				m.reflow()
@@ -268,30 +379,72 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 		case tea.KeyEnter:
-			if m.turn == nil && !m.quitting {
+			if !msg.Alt && m.turn == nil && m.acpTurn == nil && !m.quitting {
 				return m, m.submit()
 			}
 		}
 	case tickMsg:
-		if m.turn != nil && msg.turn == m.turn && m.turn.ctx.Err() == nil {
-			m.frame = (m.frame + 1) % len(frames)
-			return m, tick(m.turn)
+		if msg.turn != m.turn || !m.animating() {
+			return m, nil
 		}
-		return m, nil
+		m.activity.step(m.width)
+		return m, m.activityTick()
+	case acpTickMsg:
+		if msg.turn != m.acpTurn || !m.animating() {
+			return m, nil
+		}
+		m.activity.step(m.width)
+		return m, m.activityTick()
 	case fragmentMsg:
 		if m.turn != nil && msg.turn == m.turn {
 			return m, m.receive(msg)
 		}
 		return m, nil
+	case acpEventMsg:
+		return m, m.receiveACPEvent(msg)
 	}
-	if m.turn != nil || m.quitting {
+	if m.turn != nil || m.acpTurn != nil || m.quitting {
 		return m, nil
 	}
 	var cmd tea.Cmd
-	m.editor, cmd = m.editor.Update(msg)
+	if key, ok := msg.(tea.KeyMsg); !ok || key.Alt || !m.recall(key.Type) {
+		m.editor, cmd = m.editor.Update(msg)
+	}
 	m.refreshCommandMenu()
 	m.layout(false)
 	return m, cmd
+}
+
+func (m *tui) clearOrQuit(now time.Time) tea.Cmd {
+	if !m.lastCtrlC.IsZero() && now.Sub(m.lastCtrlC) < 500*time.Millisecond {
+		return m.quit()
+	}
+	m.lastCtrlC = now
+	m.editor.Reset()
+	m.input.offset, m.input.draft = 0, ""
+	m.commands = commandMenu{}
+	m.layout(false)
+	return nil
+}
+
+func (m *tui) quit() tea.Cmd {
+	m.quitting = true
+	m.cancelHarnessStartup()
+	if m.acpConsent != nil {
+		m.acpConsent.request.Respond(acp.PermissionDecision{Cancelled: true})
+		m.acpConsent = nil
+	}
+	if m.turn == nil && m.acpTurn == nil {
+		m.closeAntigravity()
+		return tea.Quit
+	}
+	if m.turn != nil {
+		m.turn.cancel()
+	}
+	if m.acpTurn != nil {
+		m.acpTurn.cancel()
+	}
+	return nil
 }
 
 func (m *tui) submit() tea.Cmd {
@@ -300,12 +453,34 @@ func (m *tui) submit() tea.Cmd {
 		question = m.commands.matches[m.commands.cursor].name
 	}
 	m.commands = commandMenu{}
-	switch strings.TrimSpace(question) {
-	case "":
+	command := strings.TrimSpace(question)
+	if command == "" {
 		return nil
+	}
+	m.input.offset, m.input.draft = 0, ""
+	switch command {
 	case "/quit":
-		m.quitting = true
-		return tea.Quit
+		return m.quit()
+	case "/harness":
+		m.editor.Reset()
+		m.layout(false)
+		m.openHarnessMenu()
+		return nil
+	}
+	if m.harness == harnessAntigravity {
+		if words := strings.Fields(command); len(words) > 0 && words[0] == "/model" {
+			m.editor.Reset()
+			m.layout(false)
+			m.openACPModelMenu()
+			return nil
+		}
+		if cmd, ok := makiOnlyCommand(question); ok {
+			m.handleMakiOnlyUnderAntigravity(cmd)
+			return nil
+		}
+		return m.startACPExchange(question)
+	}
+	switch command {
 	case "/update":
 		m.editor.Reset()
 		m.layout(false)
@@ -314,104 +489,289 @@ func (m *tui) submit() tea.Cmd {
 		m.editor.Reset()
 		m.layout(false)
 		return m.chooseProvider()
+	case "/context":
+		m.editor.Reset()
+		m.layout(false)
+		heading := "Context · Esc to return"
+		if m.agent == nil || m.agent.NeedsModelCheck() {
+			heading += "\n\nThe model and its capabilities will be checked on the next request."
+		}
+		tools := m.session.offeredTools().Definitions(m.agent)
+		m.inspect(heading, contextBlocks(m.conversation, tools)...)
+		return nil
+	case "/clear":
+		m.editor.Reset()
+		m.layout(false)
+		contextCommand(m.conversation, question, nil)
+		m.exchanges = nil
+		m.history, m.inspection = "", ""
+		m.reflow()
+		return nil
+	case "/cost":
+		m.editor.Reset()
+		m.layout(false)
+		m.inspect(m.cost.detail())
+		return nil
+	case "/compact":
+		m.requestCompact()
+		return nil
+	case "/autocompact":
+		m.requestAutoCompact()
+		return nil
 	case "/model":
 		m.editor.Reset()
 		m.layout(false)
-		if m.openAIRequiresLogin() {
+		if m.requiresLogin() {
 			m.showLoginNotice()
 			return nil
 		}
-		return m.chooseModel(m.session.Provider)
+		return m.chooseModel(m.session.Provider, false)
 	}
-	text := contextCommand(m.conversation, question)
-	if text == "" && m.openAIRequiresLogin() {
+	if words := permissionsCommand(question); words != nil {
+		m.editor.Reset()
+		m.layout(false)
+		m.inspect("Tool approvals · Esc to return\n\n" + m.managePermissions(words))
+		return nil
+	}
+	if words := yoloCommand(question); words != nil {
+		m.editor.Reset()
+		m.layout(false)
+		m.handleYoloCommand(words)
+		return nil
+	}
+	if text := m.session.toolsCommand(m.agent, question, true); text != "" {
+		m.editor.Reset()
+		m.layout(false)
+		m.inspect("Tools · Esc to return\n\n" + text)
+		return nil
+	}
+	if m.requiresLogin() {
 		m.showLoginNotice()
 		return nil
 	}
+	m.input.sent = append(m.input.sent, question)
 	m.editor.Reset()
+	return m.startExchange(question, false)
+}
+
+func (m *tui) inspect(text string, blocks ...contextBlock) {
+	m.inspectedContext = nil
+	m.inspection = text
+	if len(blocks) > 0 {
+		m.inspectedContext = append([]contextBlock{{body: text}}, blocks...)
+		m.inspection = contextText(m.inspectedContext)
+	}
+	m.reflow()
+	m.viewport.GotoTop()
+}
+
+func (m *tui) startExchange(question string, compact bool) tea.Cmd {
 	wasInspecting := m.inspection != ""
 	m.inspection = ""
-	if text != "" {
-		m.layout(false)
-		if strings.TrimSpace(question) == "/clear" {
-			m.exchanges = append(m.exchanges, &exchange{question: text, local: true})
-			m.reflow()
-			m.viewport.GotoBottom()
-		} else {
-			m.inspection = "Contexte · Échap pour revenir\n\n" + text
-			m.reflow()
-			m.viewport.GotoTop()
-		}
-		return nil
-	}
+	m.clearStatusNotice()
 	m.editor.Blur()
 	m.layout(false)
-	m.exchanges = append(m.exchanges, &exchange{question: terminalSafe(question)})
-	m.frame = 0
-	m.turn = startTurn(m.ctx, m.agent, m.conversation, question)
+	m.exchanges = append(m.exchanges, &exchange{question: terminalSafe(question), local: compact})
+	m.activity = activity{direction: 1}
 	m.reflow()
-	if wasInspecting || len(m.exchanges) == 1 {
+	if compact || wasInspecting || len(m.exchanges) == 1 {
 		m.viewport.GotoBottom()
 	}
-	return tea.Batch(tick(m.turn), m.turn.next)
+	m.turn = startTurn(m.ctx, m.agent, m.conversation, question, compact, m.session.offeredTools(), m.mode, m.reasoning)
+	return tea.Batch(m.activityTick(), m.turn.next)
 }
 
 func (m *tui) header() string {
-	var spinner string
-	if m.turn != nil {
-		frame := []rune(frames[m.frame])
-		spinner = m.styles.green.paint(string(frame[0])) + m.styles.salmon.paint("◉") + m.styles.green.paint(string(frame[2]))
-		label := " " + spinner + " Cooking…  "
-		hint := "Esc for interrupt"
-		if lipgloss.Width(label+hint)+lipgloss.Width(m.model) >= m.width {
-			hint = "Esc"
-		}
-		if lipgloss.Width(label+hint) > m.width {
-			label = spinner + " "
-		}
-		spinner = label + m.styles.gray.paint(hint) + " "
+	if m.harness == harnessAntigravity {
+		return m.antigravityHeader()
 	}
-	space := m.width - lipgloss.Width(spinner)
-	if space <= 0 {
-		return lipgloss.NewStyle().MaxWidth(m.width).Render(spinner)
+	badge := ""
+	if m.mode == agent.ToolModeYOLO {
+		badge = " YOLO"
 	}
-	model := lipgloss.NewStyle().MaxWidth(space).Render(m.model)
-	return spinner + strings.Repeat(" ", space-lipgloss.Width(model)) + m.styles.gray.paint(model)
+	if badge != "" && m.width <= lipgloss.Width(badge) {
+		return m.styles.red.paint(lipgloss.NewStyle().MaxWidth(m.width).Render("YOLO"))
+	}
+	modelWidth := m.width
+	if badge != "" {
+		modelWidth = max(0, m.width-lipgloss.Width(badge)-2)
+	}
+	model := m.modelHeaderLabel(modelWidth)
+	cost := " " + m.cost.session.label(true)
+	available := m.width - lipgloss.Width(model) - lipgloss.Width(badge)
+	left := ""
+	if lipgloss.Width(cost)+2 <= available {
+		left = cost
+	}
+	gap := max(0, available-lipgloss.Width(left))
+	return m.styles.red.paint(badge) + m.styles.gray.paint(left+strings.Repeat(" ", gap)+model)
+}
+
+func (m *tui) antigravityHeader() string {
+	left := " Antigravity"
+	if m.width < lipgloss.Width(left) {
+		return m.styles.green.paint(lipgloss.NewStyle().MaxWidth(m.width).Render("Antigravity"))
+	}
+	plan := "Google AI Pro"
+	model := ""
+	if m.acp != nil {
+		info := m.acp.Info()
+		if info.TierName != "" {
+			plan = statusText(info.TierName)
+		}
+		model = antigravityModelLabel(info)
+	}
+	right := plan
+	if model != "" {
+		right = plan + " · " + model
+	}
+	available := m.width - lipgloss.Width(left)
+	if lipgloss.Width(right)+2 > available {
+		switch {
+		case model != "" && lipgloss.Width(model)+2 <= available:
+			right = model
+		case lipgloss.Width(plan)+2 <= available:
+			right = plan
+		case model != "" && available >= 6:
+			right = lipgloss.NewStyle().MaxWidth(available-3).Render(model) + "…"
+		default:
+			right = ""
+		}
+	}
+	gap := max(0, available-lipgloss.Width(right))
+	return m.styles.green.paint(left) + m.styles.gray.paint(strings.Repeat(" ", gap)+right)
 }
 
 func (m *tui) footer() string {
+	if m.copyFailed {
+		return m.styles.red.paint(lipgloss.NewStyle().MaxWidth(m.width).Render("Clipboard copy failed (pbcopy)."))
+	}
+	if m.harness == harnessAntigravity {
+		return m.antigravityFooter()
+	}
 	u := m.conversation.Usage
 	counts := "  ↑ " + shortCount(u.Input) + "  ↓ " + shortCount(u.Output) + "  ◈ " + shortCount(u.Cached)
 	label := m.versionLabel(m.styles.gray)
 	available := m.width - lipgloss.Width(label)
-	if available < 3 {
+	yoloInFooter := m.mode == agent.ToolModeYOLO && m.height < m.editor.Height()+4
+	left, color := m.dir, m.styles.gray
+	reserved := 3
+	if yoloInFooter {
+		color = m.styles.red
+		reserved = len("YOLO") + 2
+	}
+	noticeActive := !m.copiedUntil.IsZero() || !m.statusNoticeUntil.IsZero()
+	if !m.copiedUntil.IsZero() {
+		left, color = "Copied", m.styles.green
+		reserved = len(left) + 2
+	} else if !m.statusNoticeUntil.IsZero() {
+		left, color = m.statusNotice, m.styles.yellow
+		reserved = min(lipgloss.Width(left), max(3, available)) + 2
+	}
+	if available < reserved {
+		if !m.copiedUntil.IsZero() || !m.statusNoticeUntil.IsZero() {
+			label = color.paint(left)
+		} else if yoloInFooter {
+			label = m.styles.red.paint("YOLO")
+		}
 		return lipgloss.NewStyle().MaxWidth(m.width).Render(label)
 	}
 	stats := "  " + indicators(m.conversation)
-	if lipgloss.Width(counts+stats)+3 <= available {
+	if lipgloss.Width(counts+stats)+reserved <= available {
 		stats = counts + stats
-	} else if lipgloss.Width(stats)+3 > available {
+	} else if lipgloss.Width(stats)+reserved > available {
 		stats = ""
 	}
 	space := available - lipgloss.Width(stats) - 2
-	dir := m.dir
-	if lipgloss.Width(dir) > space {
-		dir = filepath.Join("…", filepath.Base(dir))
+	if yoloInFooter && !noticeActive {
+		const prefix = "YOLO · "
+		if space < lipgloss.Width(prefix)+3 {
+			left = "YOLO"
+		} else if lipgloss.Width(prefix+left) > space {
+			left = prefix + filepath.Join("…", filepath.Base(left))
+		} else {
+			left = prefix + left
+		}
+	} else if !noticeActive && lipgloss.Width(left) > space {
+		left = filepath.Join("…", filepath.Base(left))
 	}
-	dir = lipgloss.NewStyle().MaxWidth(space).Render(dir)
-	padding := strings.Repeat(" ", max(0, space-lipgloss.Width(dir)))
-	return m.styles.gray.paint(dir+padding+"  ") + label + m.styles.gray.paint(stats)
+	left = lipgloss.NewStyle().MaxWidth(space).Render(left)
+	padding := strings.Repeat(" ", max(0, space-lipgloss.Width(left)))
+	return color.paint(left+padding+"  ") + label + m.styles.gray.paint(stats)
+}
+
+func (m *tui) antigravityFooter() string {
+	label := m.versionLabel(m.styles.gray)
+	available := m.width - lipgloss.Width(label)
+	inFooter := m.height < m.editor.Height()+4
+	left, color := m.dir, m.styles.gray
+	reserved := 3
+	if inFooter {
+		color = m.styles.green
+		reserved = len("Antigravity") + 2
+	}
+	noticeActive := !m.copiedUntil.IsZero() || !m.statusNoticeUntil.IsZero()
+	if !m.copiedUntil.IsZero() {
+		left, color = "Copied", m.styles.green
+		reserved = len(left) + 2
+	} else if !m.statusNoticeUntil.IsZero() {
+		left, color = m.statusNotice, m.styles.yellow
+		reserved = min(lipgloss.Width(left), max(3, available)) + 2
+	}
+	if available < reserved {
+		if noticeActive {
+			label = color.paint(left)
+		} else if inFooter {
+			label = m.styles.green.paint("Antigravity")
+		}
+		return lipgloss.NewStyle().MaxWidth(m.width).Render(label)
+	}
+	space := available - 2
+	if inFooter && !noticeActive {
+		const prefix = "Antigravity · "
+		if space < lipgloss.Width(prefix)+3 {
+			left = "Antigravity"
+		} else if lipgloss.Width(prefix+left) > space {
+			left = prefix + filepath.Join("…", filepath.Base(left))
+		} else {
+			left = prefix + left
+		}
+	} else if !noticeActive && lipgloss.Width(left) > space {
+		left = filepath.Join("…", filepath.Base(left))
+	}
+	left = lipgloss.NewStyle().MaxWidth(space).Render(left)
+	padding := strings.Repeat(" ", max(0, space-lipgloss.Width(left)))
+	return color.paint(left+padding+"  ") + label
 }
 
 func (m *tui) View() string {
-	if m.quitting && m.turn == nil {
+	if m.quitting && m.turn == nil && m.acpTurn == nil {
 		return ""
 	}
 	if m.updates.open {
 		return m.updateView()
 	}
 	if m.selection != nil {
-		return m.selectionScreen()
+		return m.screenWithPanel(m.selectionView())
+	}
+	if m.acpConsent != nil {
+		panel, _ := m.acpConsentView()
+		return m.screenWithPanel(panel)
+	}
+	if m.harnessUI != nil {
+		panel, _ := m.harnessView()
+		return m.screenWithPanel(panel)
+	}
+	if m.acpModel != nil {
+		return m.screenWithPanel(m.acpModelView())
+	}
+	if m.toolConsent != nil {
+		panel, _ := m.toolConsentView()
+		return m.screenWithPanel(panel)
+	}
+	if m.compactConsent != noCompactConsent {
+		view, _ := m.compactConsentView()
+		return view
 	}
 	editor := m.editor.View()
 	if m.height == 1 {
@@ -426,13 +786,17 @@ func (m *tui) View() string {
 		footer = rule + "\n" + footer
 	}
 	if m.height >= 4 {
-		editor = rule + "\n" + editor
+		top := rule
+		if m.animating() {
+			top = m.activity.rule(m.width, m.styles)
+		}
+		editor = top + "\n" + editor
 	}
 	if m.height >= m.editor.Height()+4 {
 		editor = m.header() + "\n" + editor
 	}
 	if m.viewport.Height > 0 {
-		editor = m.viewport.View() + "\n" + editor
+		editor = m.conversationView() + "\n" + editor
 	}
 	return editor + "\n" + footer
 }

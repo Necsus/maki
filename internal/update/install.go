@@ -18,23 +18,23 @@ import (
 
 func (c *Client) lock() (*os.File, error) {
 	if !version.Stable(c.Current) || c.path == "" || c.initial == nil {
-		return nil, errors.New("mise à jour réservée aux binaires distribués par Maki")
+		return nil, errors.New("updates are only available for binaries distributed by Maki")
 	}
 	lock, err := lockFile(c.path + ".lock")
 	if err != nil {
-		return nil, fmt.Errorf("installation verrouillée ou dossier non accessible : %w", err)
+		return nil, fmt.Errorf("installation locked or directory inaccessible: %w", err)
 	}
 	current, err := os.Lstat(c.path)
 	if err != nil || !os.SameFile(current, c.initial) || !current.Mode().IsRegular() {
 		lock.Close()
-		return nil, errors.New("le binaire a changé depuis le lancement ; relancez Maki")
+		return nil, errors.New("the binary has changed since startup; restart Maki")
 	}
 	return lock, nil
 }
 
 func (c *Client) Install(ctx context.Context, tag string, progress func(string)) error {
 	if !version.Newer(tag, c.Current) {
-		return errors.New("aucune mise à jour stable applicable")
+		return errors.New("no applicable stable update")
 	}
 	lock, err := c.lock()
 	if err != nil {
@@ -56,7 +56,7 @@ func (c *Client) Install(ctx context.Context, tag string, progress func(string))
 	if err := stage(ctx, candidate, data, tag); err != nil {
 		return err
 	}
-	progress("Installation de " + tag + "…")
+	progress("Installing " + tag + "…")
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func stage(ctx context.Context, path string, data []byte, tag string) error {
 	out, err := exec.CommandContext(ctx, path, "--version").Output()
 	if err != nil || !strings.HasPrefix(string(out), "Maki "+tag+" ") ||
 		!strings.HasSuffix(strings.TrimSpace(string(out)), " "+runtime.GOOS+"/"+runtime.GOARCH) {
-		return errors.New("le nouveau binaire ne démarre pas ou sa version ou sa plateforme est incorrecte")
+		return errors.New("the new binary failed to start or has the wrong version or platform")
 	}
 	return nil
 }
@@ -121,7 +121,7 @@ func readBackupDigest(path string) ([]byte, error) {
 	const size = sha256.Size * 2
 	digest, err := io.ReadAll(io.LimitReader(f, size+1))
 	if err != nil || len(digest) > size {
-		return nil, errors.New("empreinte de sauvegarde illisible ou trop volumineuse")
+		return nil, errors.New("backup checksum unreadable or too large")
 	}
 	return digest, nil
 }
@@ -155,7 +155,7 @@ func (c *Client) Rollback() error {
 	previous := c.path + ".previous"
 	info, err := os.Lstat(previous)
 	if err != nil || !info.Mode().IsRegular() || os.SameFile(info, c.initial) {
-		return errors.New("aucune version précédente à restaurer")
+		return errors.New("no previous version to restore")
 	}
 	want, err := readBackupDigest(previous + ".sha256")
 	if err != nil {
@@ -163,7 +163,7 @@ func (c *Client) Rollback() error {
 	}
 	got, err := fileDigest(previous)
 	if err != nil || string(want) != got {
-		return errors.New("sauvegarde illisible ou altérée")
+		return errors.New("backup unreadable or modified")
 	}
 	return restore(c.path, previous)
 }

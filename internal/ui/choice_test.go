@@ -10,33 +10,46 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/necsus/maki/internal/agent"
 )
 
 func temporaryChoicePath(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("AppData", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("HOME", dir)
-	config, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rel, err := filepath.Rel(dir, config); err != nil || !filepath.IsLocal(rel) {
+	t.Setenv("USERPROFILE", dir)
+	if makiDir() != filepath.Join(dir, ".maki") {
 		t.Fatal("le répertoire de configuration doit être isolé dans le dossier temporaire")
 	}
-	return filepath.Join(config, "maki", "state.json")
+	return filepath.Join(dir, ".maki", "state.json")
 }
 
 func assertChoice(t *testing.T, path, provider, model string) {
+	t.Helper()
+	assertChoiceReasoning(t, path, provider, model, "")
+}
+
+func assertChoiceReasoning(t *testing.T, path, provider, model, reasoning string) {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var fields map[string]string
-	if json.Unmarshal(data, &fields) != nil || len(fields) != 2 || fields["provider"] != provider || fields["model"] != model {
-		t.Fatalf("choix enregistré : %s, attendu : %s / %s uniquement", data, provider, model)
+	if json.Unmarshal(data, &fields) != nil || fields["provider"] != provider || fields["model"] != model {
+		t.Fatalf("choix enregistré : %s, attendu : %s / %s", data, provider, model)
+	}
+	for key := range fields {
+		if key != "provider" && key != "model" && key != "reasoning" {
+			t.Fatalf("champ inattendu dans state.json : %s", data)
+		}
+	}
+	if reasoning == "" && len(fields) != 2 {
+		t.Fatalf("champ reasoning présent alors qu’il doit être absent : %s", data)
+	}
+	if fields["reasoning"] != reasoning {
+		t.Fatalf("reasoning enregistré : %q, attendu : %q (%s)", fields["reasoning"], reasoning, data)
 	}
 }
 
@@ -71,7 +84,7 @@ func TestRememberInteractiveChoices(t *testing.T) {
 			t.Fatalf("reprise de %s / %s : %s", provider, model, m.View())
 		}
 		submitModelTest(m, "/context")
-		if !strings.Contains(m.View(), "Contexte vide.") || m.conversation.Usage.Input != nil {
+		if !strings.Contains(m.View(), "No messages in memory.") || m.conversation.Usage.Input != nil {
 			t.Fatal(m.View())
 		}
 		key(m, tea.KeyEsc)
@@ -85,8 +98,8 @@ func TestRememberInteractiveChoices(t *testing.T) {
 	key(m, tea.KeyDown)
 	finishSelection(t, m, key(m, tea.KeyEnter))
 	key(m, tea.KeyDown)
-	finishSelection(t, m, key(m, tea.KeyEnter))
-	if len(b.requests) != 0 {
+	pickModel(t, m)
+	if len(b.requests) != 0 || len(b.checked) != 0 {
 		t.Fatal("génération avant la première question")
 	}
 	t.Chdir(t.TempDir())
@@ -94,13 +107,13 @@ func TestRememberInteractiveChoices(t *testing.T) {
 	finishModelTurn(t, m, "Q1")
 	submitModelTest(m, "/model")
 	key(m, tea.KeyDown)
-	finishSelection(t, m, key(m, tea.KeyEnter))
+	pickModel(t, m)
 	m = restart("ollama", "third")
 	submitModelTest(m, "/provider")
 	key(m, tea.KeyDown)
 	finishSelection(t, m, key(m, tea.KeyEnter))
 	key(m, tea.KeyDown)
-	finishSelection(t, m, key(m, tea.KeyEnter))
+	pickModel(t, m)
 	restart("omlx", "second")
 }
 
@@ -118,7 +131,7 @@ func TestRestoreWithoutLogin(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newTUI(t.Context(), nil, SessionInfo{Profile: "default"}, false)
-			m.lastChoice = modelChoice{"openai", "second"}
+			m.lastChoice = modelChoice{Provider: "openai", Model: "second"}
 			m.actions.Connect = func(context.Context, string) (Catalog, error) {
 				t.Fatal("connexion interactive sans choix explicite")
 				return Catalog{}, nil
@@ -149,7 +162,7 @@ func TestRestoreWithoutLogin(t *testing.T) {
 func TestCancelRestoreIgnoresLateVerification(t *testing.T) {
 	b := &modelBackend{models: []string{"first", "second"}}
 	m := newTUI(t.Context(), nil, SessionInfo{}, false)
-	m.lastChoice = modelChoice{"omlx", "second"}
+	m.lastChoice = modelChoice{Provider: "omlx", Model: "second"}
 	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
 	m.actions.WithoutLogin = m.actions.Connect
 	verify := finishSelection(t, m, m.Init())
@@ -166,7 +179,7 @@ func TestCancelRestoreIgnoresLateVerification(t *testing.T) {
 
 func TestChoiceWithArguments(t *testing.T) {
 	path := temporaryChoicePath(t)
-	if err := (modelChoice{"omlx", "second"}).save(path); err != nil {
+	if err := (modelChoice{Provider: "omlx", Model: "second"}).save(path); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -235,12 +248,32 @@ func TestInvalidChoiceIgnoredUntilSelection(t *testing.T) {
 	}
 }
 
-func TestOversizedChoiceKeepsPreviousFile(t *testing.T) {
+func TestChoiceReasoningRoundTripAndInvalidIgnored(t *testing.T) {
 	path := temporaryChoicePath(t)
-	if err := (modelChoice{"omlx", "second"}).save(path); err != nil {
+	choice := modelChoice{Provider: "ollama", Model: "second", Reasoning: agent.ReasoningHigh}
+	if err := choice.save(path); err != nil {
 		t.Fatal(err)
 	}
-	large := modelChoice{"ollama", strings.Repeat("x", maxChoiceBytes)}
+	assertChoiceReasoning(t, path, "ollama", "second", "high")
+	if got := readChoice(path); got != choice {
+		t.Fatalf("relecture : %+v, attendu %+v", got, choice)
+	}
+
+	// Un niveau inconnu est ignoré sans faire perdre le modèle mémorisé.
+	if err := os.WriteFile(path, []byte(`{"provider":"omlx","model":"second","reasoning":"bogus"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := readChoice(path); got.Provider != "omlx" || got.Model != "second" || got.Reasoning != agent.ReasoningDefault {
+		t.Fatalf("niveau inconnu non ignoré : %+v", got)
+	}
+}
+
+func TestOversizedChoiceKeepsPreviousFile(t *testing.T) {
+	path := temporaryChoicePath(t)
+	if err := (modelChoice{Provider: "omlx", Model: "second"}).save(path); err != nil {
+		t.Fatal(err)
+	}
+	large := modelChoice{Provider: "ollama", Model: strings.Repeat("x", maxChoiceBytes)}
 	if err := large.save(path); err == nil {
 		t.Fatal("un choix illisible au prochain lancement ne doit pas remplacer le précédent")
 	}
@@ -258,8 +291,8 @@ func TestChoiceFileUnavailable(t *testing.T) {
 	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
 	m.useChoiceFile()
 	finishSelection(t, m, m.Init())
-	finishSelection(t, m, key(m, tea.KeyEnter))
-	if m.agent == nil || !strings.Contains(m.View(), "n’a pas été mémorisé") {
+	pickModel(t, m)
+	if !strings.Contains(m.View(), "Could not save") {
 		t.Fatal(m.View())
 	}
 	entries, err := os.ReadDir(filepath.Dir(path))
@@ -271,8 +304,14 @@ func TestChoiceFileUnavailable(t *testing.T) {
 
 func TestRedirectedInputIgnoresChoice(t *testing.T) {
 	path := temporaryChoicePath(t)
-	if err := (modelChoice{"omlx", "second"}).save(path); err != nil {
+	if err := (modelChoice{Provider: "omlx", Model: "second"}).save(path); err != nil {
 		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	for _, name := range []string{filepath.Join(filepath.Dir(path), "AGENTS.md"), "AGENTS.md"} {
+		if err := os.WriteFile(name, []byte("not for scripts"), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	script := filepath.Join(t.TempDir(), "input")
 	if err := os.WriteFile(script, []byte("Q1\n"), 0600); err != nil {
@@ -294,7 +333,7 @@ func TestRedirectedInputIgnoresChoice(t *testing.T) {
 	if err := Run(t.Context(), SessionInfo{Provider: "ollama", Model: "first"}, false, actions); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.requests) != 1 || b.requests[0].model != "first" {
+	if len(b.requests) != 1 || b.requests[0].model != "first" || b.requests[0].instructions != "" {
 		t.Fatalf("le script doit utiliser le modèle explicite : %+v", b.requests)
 	}
 	assertChoice(t, path, "omlx", "second")

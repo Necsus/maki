@@ -24,7 +24,11 @@ func (out *terminalText) answer(ctx context.Context, a *agent.Agent, question st
 		reply.stop = startSpinner(ctx, out, cancel)
 	}
 	next, err := a.Ask(ctx, out.conversation, question, dst)
-	if err == nil && buffered {
+	var requests *agent.ToolRequests
+	if out.conversation != nil && errors.As(err, &requests) {
+		err = nil // Un statut local, pas une erreur à afficher comme réponse du modèle.
+	}
+	if err == nil && buffered && (requests == nil || requests.Cause == nil) {
 		_, err = reply.Write(buf.Bytes())
 	}
 	if err := reply.finish(err); err != nil {
@@ -33,8 +37,11 @@ func (out *terminalText) answer(ctx context.Context, a *agent.Agent, question st
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if requests != nil {
+		return out.printf("%s\n", toolNotice(requests))
+	}
 	out.conversation = next
-	return nil
+	return out.maybeAutoCompact(ctx, a)
 }
 
 type answerWriter struct {
@@ -62,14 +69,14 @@ func (w *answerWriter) Write(data []byte) (int, error) {
 	}
 	format := "%s"
 	if !w.started {
-		format = "Agent : %s"
+		format = "Agent: %s"
 	}
 	text := string(data)
 	if w.out.conversation != nil {
 		text = terminalSafe(text)
 	}
 	if err := w.out.printf(format, text); err != nil {
-		return 0, fmt.Errorf("afficher la réponse : %w", err)
+		return 0, fmt.Errorf("display response: %w", err)
 	}
 	w.started = true
 	w.newline = data[len(data)-1] == '\n'
@@ -84,7 +91,7 @@ func (w *answerWriter) finish(err error) error {
 		err = errors.Join(err, w.out.printf("\n"))
 	}
 	if err != nil && w.started {
-		return fmt.Errorf("réponse partielle : %w", err)
+		return fmt.Errorf("partial response: %w", err)
 	}
 	return err
 }

@@ -40,33 +40,62 @@ func parseOptions(args []string) (options, error) {
 	flags.StringVar(&s.Profile, "account", "", "")
 	flags.BoolVar(&opt.logout, "logout", false, "")
 	flags.BoolVar(&opt.debug, "debug", false, "")
+	tools := flags.String("tools", "", "")
 	if err := flags.Parse(args); err != nil {
 		return opt, err
 	}
 	var explicitProvider bool
-	flags.Visit(func(f *flag.Flag) { explicitProvider = explicitProvider || f.Name == "provider" })
-	if explicitProvider && s.Provider != "ollama" && s.Provider != "omlx" && s.Provider != "openai" {
-		return opt, fmt.Errorf("fournisseur %q inconnu ; choisir ollama, omlx ou openai avec -provider", s.Provider)
+	var selectedTools *string
+	flags.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "provider":
+			explicitProvider = true
+		case "tools":
+			selectedTools = tools
+		}
+	})
+	if explicitProvider {
+		switch s.Provider {
+		case "ollama", "omlx", "openai", "copilot", "opencode", "opencode-go":
+		default:
+			return opt, fmt.Errorf("unknown provider %q; use -provider with ollama, omlx, openai, copilot, opencode, or opencode-go", s.Provider)
+		}
 	}
 	s.Model = strings.TrimSpace(s.Model)
 	if s.Provider == "" && s.Model != "" {
 		s.Provider = "ollama"
 	}
-	if (opt.logout || s.Profile != "") && s.Provider != "openai" {
-		return opt, errors.New("-account et -logout nécessitent -provider openai")
+	if s.Profile != "" && s.Provider != "openai" {
+		return opt, errors.New("-account requires -provider openai")
+	}
+	if opt.logout && s.Provider != "openai" && s.Provider != "copilot" {
+		return opt, errors.New("-logout requires -provider openai or copilot")
 	}
 	if opt.logout && s.Model != "" || flags.NArg() != 0 {
-		return opt, errors.New("arguments incompatibles ou inattendus")
+		return opt, errors.New("incompatible or unexpected arguments")
 	}
 	if s.Profile == "" {
 		s.Profile = "default"
 	}
-	return opt, nil
+	var err error
+	s.Tools, err = agent.SelectTools(agent.NativeTools(), selectedTools)
+	return opt, err
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage : maki [-provider ollama|omlx|openai] [-model NOM] [-account PROFIL] [-debug]")
-	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFIL]")
+	fmt.Fprintln(w, "Usage: maki [-provider ollama|omlx|openai|copilot|opencode|opencode-go] [-model NAME] [-account PROFILE] [-tools NAME,...] [-debug]")
+	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFILE]")
+	fmt.Fprintln(w, "        maki -provider copilot -logout")
+	fmt.Fprintln(w, "        In full-screen mode, -provider alone opens the catalog, including opencode (pay as you go) and opencode-go (subscription).")
+	fmt.Fprintln(w, "        -model is required outside full-screen mode.")
+	fmt.Fprintln(w, "        Interactive sessions automatically send active ~/.maki/AGENTS.md and ./AGENTS.md instructions to each model. Check /context before sending.")
+	fmt.Fprintln(w, "        Default selection: read, bash (powershell on Windows), edit, write. Optional: ls, find, grep.")
+	fmt.Fprintln(w, "        Only available tools are offered in full-screen mode. File tools can send names or excerpts and modify files within their scope. File exceptions require approval.")
+	fmt.Fprintln(w, "        Each shell launch requires approval. Commands run as you, can access files and the network, and send output to the model.")
+	fmt.Fprintln(w, "        Maki answers pwd (and Get-Location on PowerShell) directly without launching a shell or asking for approval.")
+	fmt.Fprintln(w, "        Use /yolo in full-screen mode to toggle YOLO (auto-approves shell and external paths; use only in an isolated environment without secrets). Normal is the default.")
+	fmt.Fprintln(w, "        -tools replaces the selection; -tools= starts with none. Use /tools to check availability or change the selection.")
+	fmt.Fprintln(w, "        With either OpenCode plan or Copilot, -model '?' lists models without running inference.")
 	fmt.Fprintln(w, "        maki --version")
 	fmt.Fprintln(w, "        maki update [--check|--rollback]")
 }
@@ -78,12 +107,12 @@ func main() {
 		return
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "maki :", err)
+		fmt.Fprintln(os.Stderr, "maki:", err)
 		usage(os.Stderr)
 		os.Exit(2)
 	}
 	if err := run(opt); err != nil {
-		fmt.Fprintln(os.Stderr, "maki :", err)
+		fmt.Fprintln(os.Stderr, "maki:", err)
 		if errors.Is(err, ui.ErrModelRequired) {
 			usage(os.Stderr)
 			os.Exit(2)
@@ -111,6 +140,13 @@ func run(opt options) error {
 		defer closeTrace()
 	}
 	ctx := context.Background()
+	if opt.logout && opt.session.Provider == "copilot" {
+		if err := logoutCopilot(client); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "GitHub Copilot session removed from the local keychain.")
+		return nil
+	}
 	if opt.logout {
 		remote, err := openai.New(client, opt.session.Profile, trace)
 		if err != nil {
@@ -122,10 +158,31 @@ func run(opt options) error {
 		if err := remote.Logout(ctx); err != nil {
 			return err
 		}
-		fmt.Fprintln(os.Stderr, "Profil ChatGPT déconnecté.")
+		fmt.Fprintln(os.Stderr, "Signed out of the ChatGPT profile.")
 		return nil
 	}
-	return ui.Run(ctx, opt.session, opt.debug, providerActions(client, opt.session.Profile, trace))
+	actions := providerActions(client, opt.session.Profile, trace)
+	if (opt.session.Provider == "opencode" || opt.session.Provider == "opencode-go") && opt.session.Model == "?" {
+		return listOpenCodeModels(ctx, actions, opt.session.Provider, os.Stdout)
+	}
+	return ui.Run(ctx, opt.session, opt.debug, actions)
+}
+
+func listOpenCodeModels(ctx context.Context, actions ui.ProviderActions, name string, out io.Writer) error {
+	catalog, err := actions.WithoutLogin(ctx, name)
+	if err != nil {
+		return err
+	}
+	models, err := catalog.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, model := range models {
+		if _, err := fmt.Fprintln(out, model); err != nil {
+			return fmt.Errorf("display OpenCode catalog: %w", err)
+		}
+	}
+	return nil
 }
 
 const catalogTimeout = 5 * time.Second
@@ -141,14 +198,9 @@ func catalog(p provider.Catalog) ui.Catalog {
 			}
 			return models, ctx.Err()
 		},
+		Pick: func(model string) *agent.Agent { return agent.NewFromCatalog(p, model) },
 		Open: func(ctx context.Context, model string) (*agent.Agent, error) {
-			ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
-			defer cancel()
-			a, err := agent.New(ctx, p, model)
-			if err != nil {
-				return nil, err
-			}
-			return a, ctx.Err()
+			return agent.New(ctx, p, model)
 		},
 	}
 }

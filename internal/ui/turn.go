@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"unicode"
 
@@ -13,19 +14,30 @@ import (
 // Le fournisseur ne touche jamais au terminal. Un envoi en attente est
 // débloqué par l’annulation, même si la boucle TUI s’est arrêtée.
 type turn struct {
-	ctx       context.Context
-	cancel    context.CancelFunc
-	fragments chan string
-	// Le résultat n’est lu qu’après fermeture du canal.
-	result *agent.Conversation
-	err    error
+	ctx         context.Context
+	cancel      context.CancelFunc
+	fragments   chan fragmentMsg
+	compact     bool
+	costStarted bool // Lu et modifié uniquement par la boucle TUI.
+	// Ces champs ne sont lus qu’après fermeture du canal.
+	result       *agent.Conversation
+	err          error
+	tool         *agent.ToolExecution // Dernier statut local, même si sa livraison a été annulée.
+	toolUnposted bool
+	unposted     []agent.Inference
 }
 
-func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string) *turn {
+func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string, compact bool, tools *agent.ToolSelection, mode agent.ToolMode, reasoning agent.ReasoningEffort) *turn {
 	ctx, cancel := context.WithCancel(ctx)
-	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan string)}
+	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan fragmentMsg), compact: compact}
 	go func() {
-		t.result, t.err = a.Ask(ctx, current, question, t)
+		ctx := agent.ObserveInferences(ctx, t.observeInference)
+		if compact {
+			t.result, t.err = a.Compact(ctx, current, tools)
+		} else {
+			hooks := agent.ToolHooks{Mode: mode, Reasoning: reasoning, Observe: t.observeTool, Approve: t.approveTool, Progress: t.observeProgress}
+			t.result, t.err = a.AskWithTools(ctx, current, question, t, tools, hooks)
+		}
 		close(t.fragments)
 	}()
 	return t
@@ -39,53 +51,184 @@ func (t *turn) Write(data []byte) (int, error) {
 		return 0, err
 	}
 	select {
-	case t.fragments <- string(data):
+	case t.fragments <- fragmentMsg{turn: t, text: string(data)}:
 		return len(data), nil
 	case <-t.ctx.Done():
 		return 0, t.ctx.Err()
 	}
 }
 
+func (t *turn) observeInference(inference agent.Inference) {
+	// Après annulation, garder l’ordre jusqu’à la fermeture du canal.
+	if t.ctx.Err() == nil {
+		select {
+		case t.fragments <- fragmentMsg{turn: t, inference: &inference}:
+			return
+		case <-t.ctx.Done():
+		}
+	}
+	t.unposted = append(t.unposted, inference)
+}
+
+func (t *turn) observeProgress(progress agent.ToolProgress) {
+	if t.ctx.Err() != nil {
+		return
+	}
+	select {
+	case t.fragments <- fragmentMsg{turn: t, progress: &progress}:
+	case <-t.ctx.Done():
+	}
+}
+
 type fragmentMsg struct {
-	turn *turn
-	text string
-	done bool
+	turn      *turn
+	text      string
+	tool      *agent.ToolExecution
+	progress  *agent.ToolProgress
+	consent   *toolConsent
+	inference *agent.Inference
+	done      bool
 }
 
 func (t *turn) next() tea.Msg {
-	text, ok := <-t.fragments
-	return fragmentMsg{turn: t, text: text, done: !ok}
+	if msg, ok := <-t.fragments; ok {
+		return msg
+	}
+	return fragmentMsg{turn: t, done: true}
 }
 
 func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 	t := m.turn
 	x := m.current()
 	if !msg.done {
-		if t.ctx.Err() == nil {
-			x.answer.WriteString(terminalSafe(msg.text))
+		if msg.inference != nil {
+			m.addInference(t, *msg.inference)
+		} else if msg.tool != nil {
+			x.liveTool = nil
+			x.addTools(m.styles.executionTrace(*msg.tool))
+			m.refresh()
+		} else if t.ctx.Err() == nil {
+			if msg.consent != nil {
+				m.receiveToolConsent(msg.consent)
+			} else if msg.progress != nil {
+				x.liveTool = m.styles.progressTrace(*msg.progress)
+			} else {
+				x.answer.WriteString(terminalSafe(msg.text))
+			}
 			m.refresh()
 		}
 		return t.next
 	}
+	return m.finishTurn(t, x)
+}
+
+func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
+	for _, inference := range t.unposted {
+		m.addInference(t, inference)
+	}
+	m.toolConsent = nil
+	x.liveTool = nil
+	completedQuestion := false
+	observed := m.finishToolTrace(t, x)
+	err := t.err
+	var failed *agent.ToolTurnError
+	var transfer agent.ToolTransfer
+	if errors.As(err, &failed) {
+		err, transfer = failed.Cause, failed.Transfer
+	}
+	mutationProcessed := t.tool != nil && t.tool.Mutation != nil
+	shellProcessed := t.tool != nil && agent.IsShellTool(t.tool.Name) && t.tool.Err == nil
+	if t.result != nil && t.tool != nil && (mutationProcessed || shellProcessed || t.err != nil) {
+		// En cas d’erreur, l’agent ne rend un contexte que pour une opération
+		// déjà exécutée, même si l’appel suivant vient d’être refusé.
+		m.conversation = t.result
+	}
 	if t.ctx.Err() != nil {
-		x.notice = m.styles.gray.paint("Génération interrompue.")
-	} else if t.err != nil {
-		message := terminalSafe(t.err.Error())
-		if x.answer.Len() > 0 {
-			message = "Réponse partielle : " + message
+		message := "Generation interrupted."
+		if t.compact {
+			message = "Compaction interrupted."
 		}
-		x.notice = m.styles.red.paint(message)
+		x.notice = m.styles.gray.paint(message)
+		if t.result != nil {
+			// Échap a été pris en compte après la réponse et avant son adoption.
+			transfer.Confirmed = t.result.LastToolResultCount()
+		}
+	} else if err != nil {
+		if !observed {
+			message := terminalSafe(err.Error())
+			if x.answer.Len() > 0 {
+				message = "Partial response: " + message
+			}
+			x.notice = m.styles.red.paint(message)
+		}
 	} else {
 		m.conversation = t.result
+		completedQuestion = !t.compact && !mutationProcessed
+		if t.compact {
+			x.notice = m.styles.gray.paint(compactDone)
+		}
+	}
+	if mutationProcessed && t.tool.Mutation.Preview != "" && (err != nil || t.ctx.Err() != nil) {
+		x.appendNotice(m.styles.gray.paint("The change remains on disk. No automatic retry or rollback."))
+	} else if shellProcessed && !t.tool.ShellDirect && (err != nil || t.ctx.Err() != nil) {
+		x.appendNotice(m.styles.gray.paint("Command effects are not undone. No automatic retry."))
+	}
+	if notice := transfer.Notice(); notice != "" {
+		x.appendNotice(m.styles.gray.paint(notice))
 	}
 	t.cancel()
 	m.turn = nil
 	if m.quitting {
 		return tea.Quit
 	}
+	if completedQuestion && m.ctx.Err() == nil {
+		ready, notice := compactAfterTurn(m.autoCompact, m.agent, m.conversation)
+		if ready {
+			cmd := m.startExchange(autoCompactStarted, true)
+			m.turn.costStarted = true // Le compactage automatique appartient au tour qui le déclenche.
+			return cmd
+		}
+		if notice != "" {
+			x.notice = m.styles.gray.paint(notice)
+		}
+	}
 	m.editor.Focus()
 	m.refresh()
 	return nil
+}
+
+func (m *tui) addInference(t *turn, inference agent.Inference) {
+	if !t.costStarted {
+		m.cost.last = costTotal{}
+		t.costStarted = true
+	}
+	m.cost.add(costRoute{provider: m.session.Provider, model: m.session.Model}, inference)
+}
+
+// Rapporte les demandes que la boucle n’a pas exécutées et indique si
+// l’erreur de fin est déjà expliquée dans la trace.
+func (m *tui) finishToolTrace(t *turn, x *exchange) bool {
+	if t.toolUnposted {
+		x.addTools(m.styles.executionTrace(*t.tool))
+	}
+	var failed *agent.ToolTurnError
+	if errors.As(t.err, &failed) && len(failed.Skipped) > 0 {
+		var lines []traceLine
+		for _, call := range failed.Skipped {
+			lines = append(lines, m.styles.skippedCall(call.Name, call.Arguments))
+		}
+		x.addTools(append(lines, traceReason("Batch stopped before these calls.")))
+	}
+	var requests *agent.ToolRequests
+	if !errors.As(t.err, &requests) {
+		return t.tool != nil && t.tool.Err != nil
+	}
+	reason := ""
+	if t.compact {
+		reason = "Compaction does not run tools."
+	}
+	x.addTools(m.styles.skippedTrace(requests, reason))
+	return true
 }
 
 // Les données du modèle ne doivent pas piloter le curseur du terminal.

@@ -46,7 +46,7 @@ func openVault(dir string) (*vault, error) {
 	file, err := os.Open(path)
 	first := errors.Is(err, os.ErrNotExist)
 	if err != nil && !first {
-		return nil, fmt.Errorf("lecture des sessions Maki : %w", err)
+		return nil, fmt.Errorf("read Maki sessions: %w", err)
 	}
 	if !first {
 		defer file.Close()
@@ -59,11 +59,11 @@ func openVault(dir string) (*vault, error) {
 		err = keyring.Set(service, "vault-v1", encoded)
 	}
 	if err != nil {
-		return nil, errors.New("clé Maki indisponible dans le trousseau système")
+		return nil, errors.New("Maki key unavailable in the system keychain")
 	}
 	key, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil || len(key) != 32 {
-		return nil, errors.New("clé Maki invalide dans le trousseau système")
+		return nil, errors.New("invalid Maki key in the system keychain")
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -81,11 +81,11 @@ func openVault(dir string) (*vault, error) {
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxVaultSize+1))
 	if err != nil || len(data) > maxVaultSize {
-		return nil, errors.New("fichier de sessions Maki illisible ou trop volumineux")
+		return nil, errors.New("Maki session file unreadable or too large")
 	}
 	plain, err := gcm.Open(nil, nil, data, []byte(service))
 	if err != nil || json.Unmarshal(plain, v) != nil || v.HostID == "" || v.Profiles == nil {
-		return nil, errors.New("sessions Maki illisibles, fichier conservé")
+		return nil, errors.New("Maki sessions unreadable, file preserved")
 	}
 	return v, nil
 }
@@ -101,10 +101,10 @@ func hostUUID() string {
 func (v *vault) save() error {
 	plain, err := json.Marshal(v)
 	if err != nil {
-		return errors.New("encodage de la session Maki impossible")
+		return errors.New("could not encode Maki session")
 	}
 	if len(plain)+v.cipher.Overhead() > maxVaultSize {
-		return errors.New("fichier de sessions Maki trop volumineux")
+		return errors.New("Maki session file too large")
 	}
 	file, err := os.CreateTemp(filepath.Dir(v.path), "openai-*.tmp")
 	if err != nil {
@@ -125,7 +125,7 @@ func (p *Provider) withProfile(fn func(*vault, *profile) error) error {
 	}
 	lock, err := lockFile(filepath.Join(p.dir, "openai.lock"))
 	if err != nil {
-		return fmt.Errorf("session Maki occupée ou verrou inaccessible : %w", err)
+		return fmt.Errorf("Maki session busy or lock unavailable: %w", err)
 	}
 	defer lock.Close()
 	v, err := openVault(p.dir)

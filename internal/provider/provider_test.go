@@ -63,7 +63,7 @@ func TestInvalidContextWindow(t *testing.T) {
 				}
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}}
-			if err := (omlx{api}).CheckModel(t.Context(), "test"); err != nil {
+			if _, err := (omlx{api}).CheckModel(t.Context(), "test"); err != nil {
 				t.Fatal(err)
 			}
 			if (omlx{api}).ContextWindow(t.Context(), "test") != nil || (ollama{api}).ContextWindow(t.Context(), "test") != nil {
@@ -88,7 +88,7 @@ func TestOllamaCheckModel(t *testing.T) {
 		{http.StatusOK, ""},
 		{http.StatusNotFound, "ollama list"},
 		{http.StatusInternalServerError, "HTTP 500"},
-		{0, "Ollama est-il démarré"},
+		{0, "is Ollama running"},
 	} {
 		client := &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
 			defer req.Body.Close()
@@ -111,7 +111,7 @@ func TestOllamaCheckModel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = provider.CheckModel(t.Context(), "test:1")
+		_, err = provider.CheckModel(t.Context(), "test:1")
 		if tc.want == "" {
 			if err != nil {
 				t.Fatal(err)
