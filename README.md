@@ -1,11 +1,11 @@
 <h1 align="center">
-  <img src="https://maki.necsus.dev/maki.svg" width="96" height="96" alt="">
+  <img src="https://maki.necsus.dev/assets/maki.svg" width="96" height="96" alt="">
   <br>
   Maki
 </h1>
 
 <p align="center">
-  Discute avec une IA dans ton terminal et vois ce que ton modèle reçoit.
+  Reprends le contrôle sur ton contexte, tes outils et tes permissions.
   <br>
   <a href="https://maki.necsus.dev/">Site officiel</a> ·
   <a href="https://maki.necsus.dev/telecharger.html">Téléchargement</a> ·
@@ -15,9 +15,15 @@
 
 ## À propos
 
-Maki est un client de conversation écrit en Go. Il fonctionne avec **Ollama** et **oMLX** pour les modèles locaux, et avec **OpenAI** via un forfait ChatGPT éligible. [GitHub Copilot](GUIDE.md#github-copilot-expérimental) est également proposé dans les menus en plein écran. Cet accès expérimental nécessite une application GitHub propre à Maki. Les menus proposent aussi [OpenCode (pay as you go)](GUIDE.md#opencode-à-lusage) et [OpenCode Go](GUIDE.md#opencode-go-forfait). Les deux nécessitent une clé Console dans `OPENCODE_API_KEY` et un espace autorisé pour l’offre choisie. Tu peux inspecter le contexte du prochain envoi, voir combien de tokens le fournisseur déclare avoir réutilisés et consulter les [traces HTTP](GUIDE.md#traces-http).
+**Maki est un harnais d’agent de programmation écrit en Go, directement dans ton terminal.** Il travaille avec un modèle local (**Ollama**, **oMLX**) ou distant (**OpenAI** via un forfait ChatGPT éligible, [OpenCode (pay as you go)](GUIDE.md#opencode-à-lusage) et [OpenCode Go](GUIDE.md#opencode-go-forfait) via `OPENCODE_API_KEY`, [GitHub Copilot expérimental](GUIDE.md#github-copilot-expérimental) avec une application GitHub propre à Maki), exécute des outils natifs sous ton contrôle et rend chaque étape observable : ce que le modèle reçoit, ce qu’il demande et ce que le harnais décide.
 
-Maki est aussi un [projet d’apprentissage](CADRAGE.md) : comprendre ce qu’un agent de programmation transmet au modèle et ce qu’il fait des réponses. Depuis les sources, tu peux suivre une [lecture d’essai](GUIDE.md#observer-une-lecture) ou [observer une liste de répertoire](GUIDE.md#observer-une-liste-de-répertoire), puis inspecter le résultat transmis.
+- **Outils natifs et permissions explicites.** Par défaut, `read`, `edit` et `write` opèrent dans le dossier de lancement, borné par [`.agentignore`](GUIDE.md#exclusions-avec-agentignore) (sans lire `.gitignore`). Chaque exception de fichier, ainsi que la création ou modification de `.agentignore`, demande un accord ponctuel. Chaque lancement du shell natif ([`bash`](GUIDE.md#exécuter-une-commande-shell) ou `powershell`) attend aussi ton accord, hors `pwd` et `Get-Location`. Les outils facultatifs `ls`, `find` et `grep` s’ajoutent à la demande, et jusqu’à huit appels de lecture d’une même inférence sont vérifiés avant tout accès puis exécutés dans l’ordre. Le [mode `YOLO`](GUIDE.md#mode-dautorisation-normal-et-yolo) temporaire (`/yolo`) lève les confirmations du shell et des chemins extérieurs pour une session isolée.
+- **Contexte sous contrôle.** Maki transmet les [consignes `AGENTS.md`](GUIDE.md#consignes-agentsmd), montre le prochain envoi avec [`/context`](GUIDE.md#contexte-et-cache), résume l’historique avec `/compact` ou le [compactage automatique](GUIDE.md#activer-le-compactage-automatique), choisit les outils proposés avec `/tools` et repart à zéro avec `/clear`.
+- **Observation mesurée.** Tokens et cache déclarés par le fournisseur, [coût estimé](GUIDE.md#lire-le-coût-estimé) de la session (`/cost`), volume des outils et [traces HTTP](GUIDE.md#traces-http) avec `-debug`.
+- **Fournisseurs et harnais interchangeables.** Changer de fournisseur ou de modèle conserve la conversation ; [`/harness`](GUIDE.md#choisir-un-harnais-avec-harness) bascule la session vers Antigravity (ACP) et retour.
+- **Un binaire pour macOS, Linux et Windows** (x64 et ARM64), avec [mises à jour signées](GUIDE.md#mises-à-jour) et retour arrière (`maki update --rollback`).
+
+Maki est aussi un [projet d’apprentissage](CADRAGE.md) : chaque mécanisme du harnais (contexte, boucle agentique, permissions, observation) reste visible et modifiable pour comprendre ce qu’un agent transmet au modèle et ce qu’il fait de ses réponses.
 
 ## Démarrage
 
