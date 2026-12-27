@@ -50,6 +50,14 @@
         if ($directories -notcontains $bin) {
             [Environment]::SetEnvironmentVariable('Path', ("$bin;$path").TrimEnd(';'), 'User')
         }
+        $config = Join-Path $env:USERPROFILE '.maki'
+        if (-not (Test-Path -LiteralPath $config)) {
+            $null = New-Item -ItemType Directory -Path $config -Force
+        }
+        $agents = Join-Path $config 'AGENTS.md'
+        if (-not (Test-Path -LiteralPath $agents)) {
+            $null = New-Item -ItemType File -Path $agents
+        }
         Write-Host "Installed $target. Open a new terminal and run maki."
     } finally {
         Remove-Item -LiteralPath $tmp -Recurse -Force

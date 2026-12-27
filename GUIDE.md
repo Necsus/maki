@@ -228,11 +228,11 @@ Quand tu saisis une question au clavier, Maki envoie son instruction fixe puis l
 
 **En mode interactif, Maki charge les consignes au démarrage et les transmet sans confirmation à chaque modèle sélectionné, même distant.** Vérifie `/context` avant ta première question dans un projet inconnu. Les consignes peuvent apparaître dans les traces `-debug`. N’y mets pas de secrets. `-tools=` ne désactive pas ce chargement.
 
-1. Pour tes préférences, crée `~/.maki/AGENTS.md` (sous Windows, `%USERPROFILE%\.maki\AGENTS.md`).
+1. Pour tes préférences globales, renseigne `~/.maki/AGENTS.md` (sous Windows, `%USERPROFILE%\.maki\AGENTS.md`). Les installateurs publiés créent `~/.maki` et ce fichier vide s’il est absent ; tu peux aussi le créer toi-même.
 2. Pour les conventions du projet, crée `AGENTS.md` dans le dossier où tu lances Maki. Pour l’exclure, ajoute `/AGENTS.md` au [`.agentignore`](#exclusions-avec-agentignore) de ce dossier avant le lancement. Maki ne cherche ni dans les parents ni dans les sous-dossiers.
 3. Tape `/context` : tu vois l’instruction de Maki, puis la source globale et la source du projet avec leur état. Le texte du projet peut préciser les conventions globales. Ces consignes ne déclenchent aucun outil et ne modifient pas les permissions du harnais. Les chemins des sources et leur état ne sont pas ajoutés aux instructions transmises.
 
-Chaque fichier doit être un fichier texte UTF-8 ordinaire de 32 Kio au maximum (64 Kio cumulés). Maki ne crée pas ces fichiers et ne suit ni les liens ni les références dans leur contenu. Un fichier absent ou vide n’ajoute rien. Un fichier illisible, invalide ou trop long reste inactif en entier. Si les deux emplacements coïncident, Maki ne charge le fichier qu’une fois, comme source globale.
+Chaque fichier doit être un fichier texte UTF-8 ordinaire de 32 Kio au maximum (64 Kio cumulés). Maki ne crée ni ne modifie ces fichiers et ne suit ni les liens ni les références dans leur contenu. Un fichier absent ou vide n’ajoute rien. Un fichier illisible, invalide ou trop long reste inactif en entier. Si les deux emplacements coïncident, Maki ne charge le fichier qu’une fois, comme source globale.
 
 Le préfixe reste identique après `/clear`, compactage et changement de fournisseur. Relance Maki pour prendre en compte un changement, y compris une exclusion. Avec une entrée redirigée, Maki ne lit aucun des deux fichiers.
 
