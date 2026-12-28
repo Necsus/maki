@@ -36,6 +36,8 @@ func (s SessionInfo) providerLabel() string {
 		return "OpenCode Go"
 	case "ollama":
 		return "Ollama"
+	case "ollama-cloud":
+		return "Ollama Cloud"
 	case "omlx":
 		return "oMLX"
 	default:
@@ -45,7 +47,7 @@ func (s SessionInfo) providerLabel() string {
 
 func (s SessionInfo) modelLabel() string {
 	name := s.Provider
-	if name == "copilot" || name == "opencode" || name == "opencode-go" {
+	if name == "copilot" || name == "opencode" || name == "opencode-go" || name == "ollama-cloud" {
 		name = s.providerLabel()
 	}
 	return statusText(name + " · " + s.Model)
@@ -74,7 +76,7 @@ func (s SessionInfo) WriteProfile(w io.Writer) error {
 	return nil
 }
 
-var ErrModelRequired = errors.New("-model is required outside full-screen mode")
+var ErrModelRequired = errors.New("-model is required")
 
 func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderActions) error {
 	output := newTerminalText(os.Stdout, "\x1b[32m")
@@ -96,7 +98,7 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 		}
 		keyResolved = true
 	}
-	if session.Model == "" && !fullscreen {
+	if session.Model == "" && (!fullscreen || session.Provider == "ollama-cloud") {
 		return ErrModelRequired
 	}
 	if fullscreen && (session.Model == "" || session.Provider == "copilot") {

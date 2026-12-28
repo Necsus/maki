@@ -33,6 +33,7 @@ func TestParseOptions(t *testing.T) {
 		{"OpenCode Go picker", []string{"-provider", "opencode-go", "-model", " "}, options{session: ui.SessionInfo{Provider: "opencode-go", Profile: "default"}}},
 		{"OpenCode Go catalogue", []string{"-provider", "opencode-go", "-model", "?"}, options{session: ui.SessionInfo{Provider: "opencode-go", Model: "?", Profile: "default"}}},
 		{"OpenCode Go direct", []string{"-provider", "opencode-go", "-model", "exact"}, options{session: ui.SessionInfo{Provider: "opencode-go", Model: "exact", Profile: "default"}}},
+		{"Ollama Cloud", []string{"-provider", "ollama-cloud", "-model", "?"}, options{session: ui.SessionInfo{Provider: "ollama-cloud", Model: "?", Profile: "default"}}},
 		{"default Ollama", []string{"-model", "test"}, options{session: ui.SessionInfo{Provider: "ollama", Model: "test", Profile: "default"}}},
 		{"logout", []string{"-provider", "openai", "-logout"}, options{session: ui.SessionInfo{Provider: "openai", Profile: "default"}, logout: true}},
 	} {
@@ -96,7 +97,7 @@ func TestParseToolOptions(t *testing.T) {
 
 func TestMissingModelOutsideTUI(t *testing.T) {
 	t.Setenv("TERM", "dumb")
-	for _, name := range []string{"omlx", "copilot", "opencode", "opencode-go"} {
+	for _, name := range []string{"ollama-cloud", "omlx", "copilot", "opencode", "opencode-go"} {
 		for _, debug := range []bool{false, true} {
 			err := ui.Run(t.Context(), ui.SessionInfo{Provider: name}, debug, ui.ProviderActions{})
 			if !errors.Is(err, ui.ErrModelRequired) {
@@ -137,14 +138,14 @@ func TestListOpenCodeModels(t *testing.T) {
 			})}
 			actions := providerActions(client, "", nil)
 			var out strings.Builder
-			if err := listOpenCodeModels(t.Context(), actions, tc.offer, &out); err == nil || !strings.Contains(err.Error(), settings.File()) ||
+			if err := listProviderModels(t.Context(), actions, tc.offer, &out); err == nil || !strings.Contains(err.Error(), settings.File()) ||
 				strings.Contains(err.Error(), "OPENCODE_API_KEY") || out.Len() != 0 || calls != 0 {
 				t.Fatalf("sans clé : sortie %q, appels %d, erreur %v", out.String(), calls, err)
 			}
 			if err := settings.SaveKey(settings.File(), tc.offer, key); err != nil {
 				t.Fatal(err)
 			}
-			if err := listOpenCodeModels(t.Context(), actions, tc.offer, &out); err != nil || out.String() != tc.want || calls != 1 {
+			if err := listProviderModels(t.Context(), actions, tc.offer, &out); err != nil || out.String() != tc.want || calls != 1 {
 				t.Fatalf("avec clé : sortie %q, appels %d, erreur %v", out.String(), calls, err)
 			}
 			chosen, err := actions.Connect(t.Context(), tc.offer, key)
@@ -155,6 +156,52 @@ func TestListOpenCodeModels(t *testing.T) {
 				t.Fatalf("modèle de l’autre offre : appels %d, erreur %v", calls, err)
 			}
 		})
+	}
+}
+
+func TestListOllamaCloudModels(t *testing.T) {
+	const key = "ollama_fictive-pour-catalogue"
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("TERM", "dumb")
+	t.Setenv("OLLAMA_API_KEY", "env-ignore-"+key)
+	calls := 0
+	client := &http.Client{Transport: openCodeCatalogTransport(func(req *http.Request) (*http.Response, error) {
+		calls++
+		switch req.Method + " " + req.URL.String() {
+		case "GET https://ollama.com/api/tags":
+			if req.Header.Get("Authorization") != "Bearer "+key {
+				t.Fatal("clé stockée absente du catalogue")
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"models":[{"name":"z"},{"name":"a"}]}`))}, nil
+		case "POST http://127.0.0.1:11434/api/show":
+			if req.Header.Get("Authorization") != "" {
+				t.Fatal("clé Cloud transmise au serveur local")
+			}
+			return nil, errors.New("connexion refusée")
+		default:
+			t.Fatalf("requête inattendue : %s %s", req.Method, req.URL)
+			return nil, nil
+		}
+	})}
+	actions := providerActions(client, "", nil)
+	var out strings.Builder
+	if err := listProviderModels(t.Context(), actions, "ollama-cloud", &out); err == nil ||
+		!strings.Contains(err.Error(), settings.File()) || strings.Contains(err.Error(), "OLLAMA_API_KEY") ||
+		strings.Contains(err.Error(), "env-ignore") || strings.Contains(err.Error(), "ollama serve") ||
+		strings.Contains(err.Error(), "ollama pull") || out.Len() != 0 || calls != 0 {
+		t.Fatalf("sans clé : sortie %q, appels %d, erreur %v", out.String(), calls, err)
+	}
+	if err := settings.SaveKey(settings.File(), "ollama-cloud", key); err != nil {
+		t.Fatal(err)
+	}
+	if err := listProviderModels(t.Context(), actions, "ollama-cloud", &out); err != nil || out.String() != "z\na\n" || calls != 1 {
+		t.Fatalf("avec clé : sortie %q, appels %d, erreur %v", out.String(), calls, err)
+	}
+	if err := ui.Run(t.Context(), ui.SessionInfo{Provider: "ollama", Model: "local", Profile: "default"}, false, actions); err == nil ||
+		!strings.Contains(err.Error(), "is Ollama running") || !strings.Contains(err.Error(), "local") || calls != 2 {
+		t.Fatalf("-model seul doit rester local : appels %d, erreur %v", calls, err)
 	}
 }
 

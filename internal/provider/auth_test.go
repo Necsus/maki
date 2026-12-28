@@ -10,7 +10,7 @@ import (
 )
 
 func TestProviderKeyPolicies(t *testing.T) {
-	for _, name := range []string{"opencode", "opencode-go"} {
+	for _, name := range []string{"opencode", "opencode-go", "ollama-cloud"} {
 		policy := KeyPolicyFor(name)
 		if policy.Mode != KeyRequired || !policy.Validate("oc_sk_valide-1") || policy.Validate("") || policy.Validate("avec espace") {
 			t.Fatalf("%s : politique inattendue %+v", name, policy)
@@ -30,6 +30,7 @@ func TestEnvironmentKeysAreIgnored(t *testing.T) {
 	const envKey = "oc_sk_fictive-variable-environnement"
 	t.Setenv("OPENCODE_API_KEY", envKey)
 	t.Setenv("OMLX_API_KEY", envKey)
+	t.Setenv("OLLAMA_API_KEY", envKey)
 	client := &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
 		if strings.Contains(req.URL.String(), envKey) || req.Header.Get("Authorization") != "" {
 			t.Fatal("clé d’environnement transmise")
@@ -39,9 +40,11 @@ func TestEnvironmentKeysAreIgnored(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"local"}]}`))}, nil
 	})}
-	for _, name := range []string{"opencode", "opencode-go"} {
+	for _, name := range []string{"opencode", "opencode-go", "ollama-cloud"} {
 		p, err := New(name, "", "", client, nil)
-		if p != nil || err == nil || !strings.Contains(err.Error(), "missing") || strings.Contains(err.Error(), "OPENCODE_API_KEY") {
+		if p != nil || err == nil || !strings.Contains(err.Error(), "missing") ||
+			strings.Contains(err.Error(), "OPENCODE_API_KEY") || strings.Contains(err.Error(), "OLLAMA_API_KEY") ||
+			strings.Contains(err.Error(), envKey) {
 			t.Fatalf("%s : fournisseur ou erreur inattendue : %T, %v", name, p, err)
 		}
 	}

@@ -46,6 +46,8 @@ func KeyPolicyFor(name string) KeyPolicy {
 		return openCodeKeyPolicy
 	case "omlx":
 		return omlxKeyPolicy
+	case "ollama-cloud":
+		return ollamaCloudKeyPolicy
 	default:
 		return KeyPolicy{Mode: KeyNone}
 	}
