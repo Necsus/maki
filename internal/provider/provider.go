@@ -29,6 +29,8 @@ func New(name, account, key string, client *http.Client, trace func(string, ...a
 		api.baseURL = "http://127.0.0.1:8000"
 		api.key = key
 		return omlx{api}, nil
+	case "llama-cpp":
+		return newLlamaCpp(key, client, trace)
 	case "ollama-cloud":
 		return newOllamaCloud(key, client, trace)
 	case "openai":
@@ -38,6 +40,6 @@ func New(name, account, key string, client *http.Client, trace func(string, ...a
 	case "opencode", "opencode-go":
 		return newOpenCode(name == "opencode-go", key, client, trace)
 	default:
-		return nil, fmt.Errorf("unknown provider %q; use -provider with ollama, omlx, ollama-cloud, openai, copilot, opencode, or opencode-go", name)
+		return nil, fmt.Errorf("unknown provider %q; use -provider with ollama, omlx, ollama-cloud, openai, copilot, opencode, opencode-go, or llama-cpp", name)
 	}
 }

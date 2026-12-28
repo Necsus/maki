@@ -40,6 +40,8 @@ func (s SessionInfo) providerLabel() string {
 		return "Ollama Cloud"
 	case "omlx":
 		return "oMLX"
+	case "llama-cpp":
+		return "llama.cpp"
 	default:
 		return statusText(s.Provider)
 	}
@@ -47,7 +49,7 @@ func (s SessionInfo) providerLabel() string {
 
 func (s SessionInfo) modelLabel() string {
 	name := s.Provider
-	if name == "copilot" || name == "opencode" || name == "opencode-go" || name == "ollama-cloud" {
+	if name == "copilot" || name == "opencode" || name == "opencode-go" || name == "ollama-cloud" || name == "llama-cpp" {
 		name = s.providerLabel()
 	}
 	return statusText(name + " · " + s.Model)
@@ -98,7 +100,7 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 		}
 		keyResolved = true
 	}
-	if session.Model == "" && !fullscreen {
+	if session.Model == "" && (!fullscreen || session.Provider == "llama-cpp") {
 		return ErrModelRequired
 	}
 	if fullscreen && (session.Model == "" || session.Provider == "copilot") {

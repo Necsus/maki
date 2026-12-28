@@ -14,6 +14,7 @@ Les exemples utilisent les sources depuis la racine du dépôt. Avec une version
 | Ouvrir le catalogue d’un fournisseur en plein écran | `go run ./cmd/maki -provider omlx`, `-provider ollama-cloud` ou `-provider opencode-go` |
 | Ouvrir directement un modèle Ollama | `go run ./cmd/maki -model qwen3:4b` |
 | Utiliser Ollama Cloud sans serveur local | `go run ./cmd/maki -provider ollama-cloud -model IDENTIFIANT` |
+| Converser avec un `llama-server` local | `go run ./cmd/maki -provider llama-cpp -model IDENTIFIANT` |
 | Spécifier le fournisseur et le modèle | `go run ./cmd/maki -provider omlx -model NOM_DU_MODELE` |
 | Afficher la syntaxe des arguments | `go run ./cmd/maki -help` |
 
@@ -21,7 +22,7 @@ Sans argument, Maki vérifie ton dernier choix avant d’ouvrir l’éditeur. Ap
 
 - Sans choix mémorisé ou si le fournisseur est inaccessible, Maki affiche le menu des fournisseurs.
 - Si le catalogue contient encore des modèles mais que celui mémorisé a disparu, Maki propose le catalogue de la même offre sans choisir de remplaçant. Pour Copilot, Ollama Cloud et les deux offres OpenCode, un accès refusé ou un délai dépassé pendant la vérification ramène au menu des fournisseurs. Un catalogue OpenCode sans modèle utilisable ramène aussi à ce menu.
-- Avec `-provider` seul, Maki ouvre le catalogue demandé en plein écran. Il surligne le modèle mémorisé si le fournisseur et l’identifiant exact correspondent. `-model` est obligatoire hors plein écran.
+- Avec `-provider` seul, Maki ouvre le catalogue demandé en plein écran, sauf pour `llama-cpp` qui exige toujours `-model` et n’apparaît pas dans les menus. Il surligne le modèle mémorisé si le fournisseur et l’identifiant exact correspondent. `-model` est obligatoire hors plein écran.
 - Avec `-model`, Maki utilise le fournisseur indiqué ou Ollama par défaut. Si le modèle demandé est indisponible, Maki quitte avec une erreur. Un lancement avec `-model` seul reste sur Ollama local, même si une clé Ollama Cloud est enregistrée.
 
 Le chargement du catalogue et la vérification du modèle ont chacun un délai de cinq secondes, hors connexion OAuth. La reprise et le lancement avec `-model` vérifient le modèle au démarrage. Après une validation dans un menu, la vérification est reportée au premier envoi. Maki ne démarre pas de serveur d’inférence et ne télécharge pas de modèle.
@@ -36,7 +37,7 @@ Annuler une sélection, lancer Maki avec `-model`, utiliser un script, taper `/c
 
 ## Fournisseurs
 
-Pour Ollama et oMLX, démarre le serveur local avant Maki. Il doit prendre en charge `POST /v1/responses` en flux SSE (*Server-Sent Events*), y compris l’événement `response.completed`. En cas d’échec, Maki ne renvoie pas ta question sur une autre route. Ollama Cloud n’a besoin d’aucun serveur local.
+Pour Ollama et oMLX, démarre le serveur local avant Maki. Il doit prendre en charge `POST /v1/responses` en flux SSE (*Server-Sent Events*), y compris l’événement `response.completed`. Pour [llama.cpp](#llamacpp), Maki appelle `POST /v1/chat/completions` sur `http://127.0.0.1:8080`. En cas d’échec, Maki ne renvoie pas ta question sur une autre route ni un autre protocole. Ollama Cloud n’a besoin d’aucun serveur local.
 
 ### Ollama
 
@@ -72,6 +73,28 @@ Ollama applique ses [règles de consommation](https://ollama.com/pricing) et uti
 Sur Mac Apple Silicon, lance `go run ./cmd/maki -provider omlx`. Pour passer un modèle avec `-model`, utilise l’identifiant exact (`data[].id`) annoncé par `http://127.0.0.1:8000/v1/models`.
 
 Maki demande à oMLX de ne pas stocker la réponse (`store: false`). Si le serveur exige une clé, Maki la demande lors de la sélection explicite d’oMLX après un refus d’accès (401 ou 403) et l’enregistre dans `~/.maki/settings.json` sous l’entrée `omlx`. Il l’envoie uniquement à oMLX dans l’en-tête `Authorization: Bearer`. Sans clé enregistrée, Maki n’envoie pas d’en-tête et ne demande rien à la reprise ni à la vérification d’accès de `/provider`. Supprimer l’entrée en éditant `~/.maki/settings.json` arrête l’envoi de la clé sans la révoquer sur le serveur. Maki ne lit aucune variable d’environnement pour cette clé.
+
+<a id="llamacpp"></a>
+
+### llama.cpp (llama-server)
+
+Maki contacte un `llama-server` **déjà en cours d’exécution** sur `http://127.0.0.1:8080`. Il ne lance pas `llama-server`, ne télécharge aucun fichier GGUF et ne pilote ni le chargement ni le déchargement des modèles. Selon sa version, `llama-server` peut démarrer sur un autre port par défaut (par exemple `9931`) : précise `--port 8080` à son lancement. Maki ne cherche jamais un autre port et ne contacte ni Ollama ni oMLX.
+
+Le modèle servi doit avoir un **gabarit de conversation compatible** avec Chat Completions (gabarit intégré du GGUF, ou `--chat-template` et `--jinja` configurés sur `llama-server`). La présence du modèle dans `/v1/models` ne prouve pas ce gabarit : si `llama-server` refuse le formatage, Maki le signale sans renvoyer la question sur une autre route.
+
+```sh
+# Terminal séparé, lancé par toi (exemple avec un alias court) :
+# llama-server -m /chemin/vers/modele.gguf --port 8080 --alias mon-alias
+
+go run ./cmd/maki -provider llama-cpp -model '?'
+go run ./cmd/maki -provider llama-cpp -model mon-alias
+```
+
+- **Identifiants exacts et alias** : `-model '?'` appelle uniquement `GET /v1/models` et affiche chaque `data[].id` tel quel, sans lancer de génération. Avec `-model IDENTIFIANT`, Maki relit une fois `/v1/models` au lancement et exige une correspondance exacte (`-model` est obligatoire, y compris en plein écran, et `llama-cpp` n’apparaît pas encore dans les menus). Quand `--alias` définit `id`, l’alias est utilisé directement ; sans alias, `id` peut être le chemin du GGUF annoncé par le serveur, repris à l’identique sans lecture du disque. Un identifiant inconnu ou un catalogue vide arrête le lancement avec une erreur : Maki ne choisit pas le premier modèle, ne bascule pas sur un autre service et ne télécharge rien. `meta` peut être absent (`null` pendant le chargement) sans empêcher la vérification de l’identifiant.
+- **Clé facultative dédiée** : par défaut, Maki omet `Authorization`. Pour un serveur lancé avec `--api-key`, édite `~/.maki/settings.json` pour ajouter `"llama-cpp": "ta-clé"` (en conservant les autres entrées). Maki envoie cette seule clé en `Authorization: Bearer` uniquement vers `http://127.0.0.1:8080`. Il refuse toute redirection (et ne suit donc pas une `Location` vers un autre hôte), n’utilise aucun cookie et n’emprunte jamais une clé OpenAI, Ollama Cloud, oMLX, vLLM ou autre. Maki ne lit **aucune variable d’environnement**, y compris `LLAMA_CPP_API_KEY`. Si le serveur répond 401 ou 403, Maki s’arrête en nommant `settings.json` à corriger (le panneau masqué est réservé aux menus, ajoutés par un lot ultérieur). Supprime l’entrée `"llama-cpp"` puis relance pour revenir à un appel sans clé. Avec `-debug`, la trace montre la destination, le JSON des messages et les étapes du flux sans en-têtes, sans corps d’erreur brut et avec la clé masquée si elle apparaît dans un texte.
+- **Flux et contexte** : chaque tour envoie `POST /v1/chat/completions` avec `model`, `stream: true`, `stream_options.include_usage: true` et `messages`. L’instruction de Maki (consignes `AGENTS.md` comprises) forme un unique message `system` placé en tête, puis les rôles et l’ordre du contexte actif sont conservés. Comme ailleurs, inspecte `/context` et tape `/clear` avant un envoi si tu ne veux pas transmettre l’historique ; en entrée redirigée, chaque ligne part seule sans historique. Maki n’affiche que le texte visible : la réflexion n’est pas recopiée, les appels d’outil inattendus et les réponses tronquées (`finish_reason: length`) échouent, et seuls `finish_reason: "stop"` suivi de `data: [DONE]` valident un tour texte. Une interruption (`Échap`), une coupure ou une erreur d’écriture laisse le dernier contexte réussi intact. Les compteurs `usage` sont facultatifs : leur absence ne rend pas une réponse complète invalide, et les valeurs déclarées ne sont pas additionnées entre événements. Une génération locale longue n’est pas coupée par un délai total côté Maki : `Échap` ou `Ctrl+C` l’annule. Maki ne propose pas ses outils natifs sur cette route ; d’anciens résultats d’outils déjà présents dans le contexte sont transmis en texte ordinaire, sans être rejoués.
+- **Effort de raisonnement** : lors de la vérification du modèle, Maki lit `GET /props?model=…&autoload=false` et exploite `chat_template_caps.reasoning_effort_levels` lorsque `supports_reasoning_effort` est vrai. Les niveaux reconnus sont proposés avec `Maj+Tab` par effort croissant, avec `none` en plus pour désactiver la réflexion côté serveur (`reasoning_effort: "none"`). `default` laisse la requête inchangée et le niveau choisi part dans le champ `reasoning_effort` de chaque requête du tour. Si les métadonnées sont absentes, si le gabarit ne déclare pas le raisonnement, ou si un modèle routé n’est pas déjà chargé, le réglage reste indisponible sans déclencher de chargement. Un refus du gabarit est signalé sans nouvel essai automatique. En attendant le menu de sélection, le niveau choisi vaut pour la session et n’est pas mémorisé dans `state.json`.
+- **Fenêtre et erreurs** : la fenêtre de contexte reste inconnue. `meta.n_ctx_train` est la limite d’entraînement du modèle, pas la fenêtre allouée par `--ctx-size` et la mémoire disponible ; Maki n’en déduit aucune fenêtre et n’appelle ni `/props` ni `/slots` après un tour pour la fenêtre. Sans mesure, `/context` affiche l’occupation connue sans taux de remplissage, et une réponse complète sans statistiques reste valide. Les erreurs distinguent sans reprendre le corps brut : serveur inaccessible sur `127.0.0.1:8080`, modèle en cours de chargement (HTTP 503 annonçant `Loading model`), clé absente ou refusée (401/403), modèle absent, gabarit de chat incompatible (erreur de template ou Jinja identifiée par le serveur), effort de raisonnement refusé par le gabarit et contexte dépassé lorsque `llama-server` l’indique (`exceed_context_size_error` ou équivalent).
 
 ### OpenAI avec ChatGPT
 
@@ -308,6 +331,7 @@ Appuie sur `Échap` pour interrompre la chaîne. En cas d’interruption, de ref
 - **OpenCode / OpenCode Go** : modèles déclarés `capabilities.tools.supported: true` dans `/v1/models`.
 - **GitHub Copilot** : modèles déclarés `capabilities.supports.tool_calls: true` dans `/models`, sur les trois protocoles (Responses, Chat Completions et Messages).
 - **oMLX** et **OpenAI (forfait ChatGPT)** : proposés par défaut sur leur route Responses faute de champ de capacité dans le catalogue ; utilise `-tools=` ou `/tools disable read` si un modèle les refuse.
+- **llama.cpp** : outils natifs non proposés sur sa route Chat Completions texte (`/tools` les marque indisponibles).
 
 Le modèle choisit s’il appelle l’outil. Pour garder l’inférence sur ta machine avec Ollama, [désactive le cloud dans Ollama](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud-features).
 
@@ -430,7 +454,7 @@ Maki ne cumule ni les inférences ni les tours pour l’occupation et ne soustra
 
 `◈ 0` signifie que le fournisseur déclare zéro token réutilisé. `—` indique une mesure absente ou un taux impossible à calculer. Sans fenêtre connue, Maki affiche l’occupation disponible sans taux de remplissage ni reste chiffré.
 
-Après chaque réponse interactive réussie, Maki lit la fenêtre du modèle chargé dans [`GET /api/ps`](https://docs.ollama.com/api/ps) pour Ollama (`context_length`) ou [`GET /v1/models`](https://github.com/jundot/omlx/blob/main/omlx/server.py) pour oMLX (`max_model_len`). Cette lecture ne relance pas le modèle. Si elle échoue ou dépasse 500 ms, la réponse reste acquise. Pour [OpenAI avec ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), Maki laisse la fenêtre inconnue sans appel supplémentaire. Pour Ollama Cloud, la fenêtre reste inconnue sans appel à `/api/ps` ni autre requête. Pour OpenCode, Maki utilise `limit.context` du modèle vérifié et les compteurs standard de Responses, sans utiliser les compteurs de facturation OpenCode.
+Après chaque réponse interactive réussie, Maki lit la fenêtre du modèle chargé dans [`GET /api/ps`](https://docs.ollama.com/api/ps) pour Ollama (`context_length`) ou [`GET /v1/models`](https://github.com/jundot/omlx/blob/main/omlx/server.py) pour oMLX (`max_model_len`). Cette lecture ne relance pas le modèle. Si elle échoue ou dépasse 500 ms, la réponse reste acquise. Pour [OpenAI avec ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), Maki laisse la fenêtre inconnue sans appel supplémentaire. Pour Ollama Cloud, la fenêtre reste inconnue sans appel à `/api/ps` ni autre requête. Pour OpenCode, Maki utilise `limit.context` du modèle vérifié et les compteurs standard de Responses, sans utiliser les compteurs de facturation OpenCode. Pour llama.cpp, la fenêtre reste également inconnue : Maki ne la déduit pas de `meta.n_ctx_train` et n’interroge pas `/props` après un tour pour la fenêtre.
 
 Maki ne sauvegarde pas la conversation sur disque. Le compactage doit pouvoir envoyer le contexte entier au modèle : si la requête est déjà trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
 
