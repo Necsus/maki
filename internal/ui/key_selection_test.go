@@ -300,8 +300,10 @@ func TestMalformedSettingsFileCitedAndOtherProvidersUsable(t *testing.T) {
 		t.Fatalf("panneau ou requête malgré un fichier invalide : %s", m.View())
 	}
 	view := m.View()
-	if !strings.Contains(m.selection.problem, settings.File()) || !strings.Contains(view, "settings.json") ||
-		strings.Contains(view, "secret-invalid") || strings.Contains(view, "OPENCODE_API_KEY") || len(h.contacts) != 0 {
+	// Le chemin peut être coupé par le retour à la ligne du panneau.
+	visible := strings.Join(strings.Fields(view), "")
+	if !strings.Contains(m.selection.problem, settings.File()) || !strings.Contains(visible, "settings.json") ||
+		strings.Contains(visible, "secret-invalid") || strings.Contains(visible, "OPENCODE_API_KEY") || len(h.contacts) != 0 {
 		t.Fatalf("erreur de fichier incorrecte : %q / %s", m.selection.problem, view)
 	}
 	if data, err := os.ReadFile(settings.File()); err != nil || string(data) != invalid {
