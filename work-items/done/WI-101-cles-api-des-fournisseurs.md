@@ -13,7 +13,7 @@ Proposition à approuver avant de modifier l’authentification. Le répertoire 
 - Les installateurs ([`install.sh`](../../scripts/install.sh) et [`install.ps1`](../../scripts/install.ps1)) créent `~/.maki/settings.json` avec `{}` s’il n’existe pas, sans jamais écraser un fichier existant, à côté de la création actuelle de `~/.maki` et de `AGENTS.md`. Une installation manuelle du binaire sans script laisse Maki créer le fichier à la première clé enregistrée.
 - `~/.maki/settings.json` est la seule source des clés API. Maki cesse de lire `OPENCODE_API_KEY` et `OMLX_API_KEY` dans l’environnement, y compris quand la variable est définie. Le nom de la variable n’apparaît plus dans les erreurs. Chaque fournisseur déclare la clé dont il a besoin, sans liste centralisée.
 - `opencode` et `opencode-go` restent deux entrées distinctes : saisir une clé pour l’une ne configure pas l’autre route (WI-029). oMLX garde sa clé facultative : Maki ne la demande que si le serveur refuse l’accès sans clé lors d’une sélection explicite.
-- Le mécanisme est mutualisé par capacité (« clé requise avant contact » ou « clé facultative après refus d’accès ») pour que les fournisseurs des WI-031, WI-036, WI-039, WI-051, WI-052, WI-054 et WI-055 le réutilisent. Leur implémentation reste hors périmètre, ainsi que le changement d’offre ou de facturation.
+- Le mécanisme est mutualisé par capacité (« clé requise avant contact » ou « clé facultative après refus d’accès ») pour que les fournisseurs des WI-036, WI-039, WI-051, WI-052, WI-054 et WI-055 le réutilisent. Leur implémentation reste hors périmètre, ainsi que le changement d’offre ou de facturation.
 
 ## Contraintes
 
