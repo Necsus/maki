@@ -5,12 +5,15 @@ import (
 	"io"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/necsus/maki/internal/provider"
 )
 
 type ProviderActions struct {
-	Connect        func(context.Context, string) (Catalog, error)
+	Connect        func(context.Context, string, string) (Catalog, error)
 	ConnectCopilot func(context.Context, io.Writer) (Catalog, error)
-	WithoutLogin   func(context.Context, string) (Catalog, error)
+	WithoutLogin   func(context.Context, string, string) (Catalog, error)
+	KeyPolicy      func(string) provider.KeyPolicy
 	CheckLocal     func(context.Context, string) bool
 	OpenHelp       func(context.Context, string) error
 	LogoutOpenAI   func(context.Context) error

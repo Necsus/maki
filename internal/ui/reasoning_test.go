@@ -188,7 +188,7 @@ func TestReasoningModelMenuCancelAndSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newTUI(t.Context(), a, SessionInfo{Provider: "opencode", Model: "m1"}, false)
-	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+	m.actions.Connect = func(context.Context, string, string) (Catalog, error) { return b.catalog(), nil }
 	m.resize(100, 24)
 
 	key(m, tea.KeyShiftTab) // low
@@ -331,7 +331,7 @@ func TestReasoningOllamaPickerLoadsLevelsOnSwitch(t *testing.T) {
 			return nil, nil
 		}
 	})}
-	p, err := provider.New("ollama", "", client, nil)
+	p, err := provider.New("ollama", "", "", client, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func TestReasoningOllamaPickerLoadsLevelsOnSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "plain"}, false)
-	m.actions.Connect = func(context.Context, string) (Catalog, error) {
+	m.actions.Connect = func(context.Context, string, string) (Catalog, error) {
 		return Catalog{
 			List: p.ListModels,
 			Pick: func(model string) *agent.Agent { return agent.NewFromCatalog(p, model) },
@@ -387,7 +387,7 @@ func TestReasoningCycleSavesChoiceInState(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newTUI(t.Context(), a, SessionInfo{Provider: "ollama", Model: "m1"}, false)
-	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+	m.actions.Connect = func(context.Context, string, string) (Catalog, error) { return b.catalog(), nil }
 	m.useChoiceFile()
 	m.resize(100, 24)
 
@@ -428,7 +428,7 @@ func TestReasoningRestoredOnLaunchOnlyIfStillOffered(t *testing.T) {
 				efforts: map[string][]agent.ReasoningEffort{"m1": {agent.ReasoningLow, agent.ReasoningHigh}},
 			}
 			m := newTUI(t.Context(), nil, SessionInfo{Profile: "default"}, false)
-			m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+			m.actions.Connect = func(context.Context, string, string) (Catalog, error) { return b.catalog(), nil }
 			m.actions.WithoutLogin = m.actions.Connect
 			m.useChoiceFile()
 			m.resize(100, 24)

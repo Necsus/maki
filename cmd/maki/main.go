@@ -14,6 +14,7 @@ import (
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider"
 	"github.com/necsus/maki/internal/provider/openai"
+	"github.com/necsus/maki/internal/settings"
 	"github.com/necsus/maki/internal/ui"
 )
 
@@ -169,13 +170,18 @@ func run(opt options) error {
 }
 
 func listOpenCodeModels(ctx context.Context, actions ui.ProviderActions, name string, out io.Writer) error {
-	catalog, err := actions.WithoutLogin(ctx, name)
+	policy := provider.KeyPolicyFor(name)
+	key, err := ui.ResolveKey(name, policy)
 	if err != nil {
 		return err
 	}
+	catalog, err := actions.WithoutLogin(ctx, name, key)
+	if err != nil {
+		return keyCatalogError(err, key, policy)
+	}
 	models, err := catalog.List(ctx)
 	if err != nil {
-		return err
+		return keyCatalogError(err, key, policy)
 	}
 	for _, model := range models {
 		if _, err := fmt.Fprintln(out, model); err != nil {
@@ -183,6 +189,18 @@ func listOpenCodeModels(ctx context.Context, actions ui.ProviderActions, name st
 		}
 	}
 	return nil
+}
+
+func keyCatalogError(err error, key string, policy provider.KeyPolicy) error {
+	err = ui.RedactError(err, key)
+	if err == nil || policy.Mode == provider.KeyNone || !errors.Is(err, provider.ErrKeyRejected) {
+		return err
+	}
+	path := settings.File()
+	if path == "" {
+		return err
+	}
+	return fmt.Errorf("%w; update the API key in %s", err, path)
 }
 
 const catalogTimeout = 5 * time.Second

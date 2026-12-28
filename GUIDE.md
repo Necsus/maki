@@ -52,7 +52,7 @@ Si tu veux installer le modèle des exemples, utilise `ollama pull qwen3:4b`.
 
 Sur Mac Apple Silicon, lance `go run ./cmd/maki -provider omlx`. Pour passer un modèle avec `-model`, utilise l’identifiant exact (`data[].id`) annoncé par `http://127.0.0.1:8000/v1/models`.
 
-Maki demande à oMLX de ne pas stocker la réponse (`store: false`). Si le serveur exige une clé, Maki lit `OMLX_API_KEY` dans l’environnement du processus et l’envoie uniquement à oMLX. Sans cette variable, Maki n’envoie pas d’en-tête d’autorisation. Retirer la variable et relancer Maki arrête l’envoi de la clé sans la révoquer sur le serveur.
+Maki demande à oMLX de ne pas stocker la réponse (`store: false`). Si le serveur exige une clé, Maki la demande lors de la sélection explicite d’oMLX après un refus d’accès (401 ou 403) et l’enregistre dans `~/.maki/settings.json` sous l’entrée `omlx`. Il l’envoie uniquement à oMLX dans l’en-tête `Authorization: Bearer`. Sans clé enregistrée, Maki n’envoie pas d’en-tête et ne demande rien à la reprise ni à la vérification d’accès de `/provider`. Supprimer l’entrée en éditant `~/.maki/settings.json` arrête l’envoi de la clé sans la révoquer sur le serveur. Maki ne lit aucune variable d’environnement pour cette clé.
 
 ### OpenAI avec ChatGPT
 
@@ -96,7 +96,9 @@ Maki choisit automatiquement le protocole annoncé par le catalogue du compte : 
 
 ### OpenCode (à l’usage)
 
-Définis `OPENCODE_API_KEY` dans l’environnement de Maki avec une [clé de la Console](https://opencode.ai/docs/console/api/#personal-api-keys). Pour lister et appeler des modèles, le droit **Models only** suffit ; avec une clé personnalisée, **Models › Read** permet le catalogue et **Models › Request** permet aussi la génération. L’espace doit donner accès au modèle et disposer de crédits. Maki n’ouvre pas le navigateur et n’utilise ni l’installation locale d’OpenCode ni ses fichiers d’authentification.
+Utilise une [clé de la Console](https://opencode.ai/docs/console/api/#personal-api-keys). En plein écran, quand aucune clé n’est enregistrée pour `opencode`, Maki la demande dans un panneau masqué et l’enregistre dans `~/.maki/settings.json`. Pour lister et appeler des modèles, le droit **Models only** suffit ; avec une clé personnalisée, **Models › Read** permet le catalogue et **Models › Request** permet aussi la génération. L’espace doit donner accès au modèle et disposer de crédits. Maki n’ouvre pas le navigateur et n’utilise ni l’installation locale d’OpenCode ni ses fichiers d’authentification.
+
+`~/.maki/settings.json` est la seule source des clés API : Maki ne lit aucune variable d’environnement pour ces clés. Le fichier est un objet JSON `{"fournisseur":"clé"}`, lisible uniquement par ton compte (`0600` dans un répertoire `0700`). Les installateurs le créent avec `{}` s’il n’existe pas, sans jamais écraser un fichier existant ; après une installation manuelle du binaire, Maki le crée à la première clé enregistrée. Pour supprimer ou remplacer manuellement une clé, édite `~/.maki/settings.json` en conservant les autres entrées, puis relance Maki. Si un fournisseur refuse une clé enregistrée (401 ou 403) à l’ouverture du catalogue, Maki redemande la clé pour ce fournisseur et ne remplace l’ancienne qu’après validation de la nouvelle. `opencode` et `opencode-go` restent deux entrées distinctes.
 
 ```sh
 go run ./cmd/maki -provider opencode
@@ -112,7 +114,7 @@ Chaque génération, y compris un compactage autorisé, peut débiter les crédi
 
 ### OpenCode Go (forfait)
 
-Choisis `opencode-go` pour la route du [forfait OpenCode Go](https://opencode.ai/docs/console/go/) ou `opencode` pour [payer à l’usage](#opencode-à-lusage), même si un modèle figure dans les deux catalogues. Pour Go, `OPENCODE_API_KEY` doit donner accès à un espace abonné. La présence d’une clé ou le succès du catalogue ne confirme pas l’abonnement.
+Choisis `opencode-go` pour la route du [forfait OpenCode Go](https://opencode.ai/docs/console/go/) ou `opencode` pour [payer à l’usage](#opencode-à-lusage), même si un modèle figure dans les deux catalogues. Pour Go, la clé enregistrée sous `opencode-go` doit donner accès à un espace abonné ; configurer `opencode` ne configure pas cette route, et inversement. La présence d’une clé ou le succès du catalogue ne confirme pas l’abonnement.
 
 ```sh
 go run ./cmd/maki -provider opencode-go
@@ -188,6 +190,7 @@ Dans le menu `/provider` :
 - Sur OpenAI, `Entrée` utilise directement le profil choisi avec `-account` ou `default`. Une autorisation dans le navigateur peut être nécessaire.
 - Sur GitHub Copilot, `Entrée` vérifie l’accès et charge le catalogue. Si aucune session n’est mémorisée, Maki peut afficher le [code d’appareil](#github-copilot-expérimental). Ouvrir le menu ou déplacer le curseur ne contacte pas Copilot.
 - Sur **OpenCode (pay as you go)** ou **OpenCode Go**, `Entrée` charge uniquement le catalogue de l’offre choisie. Ouvrir le menu ou déplacer le curseur ne contacte pas OpenCode. Maki ne lance pas de connexion par navigateur et n’affiche pas de coche pour ces lignes. Le libellé près du modèle indique la route, pas la provenance du paiement.
+- Si aucune clé n’est enregistrée pour le fournisseur choisi, ou si le serveur refuse la clé enregistrée (401 ou 403), un panneau de saisie masquée indique le fournisseur et le chemin de `~/.maki/settings.json`. `Entrée` valide la saisie puis charge le catalogue sans envoyer d’échange au modèle. `Échap` revient au menu sans créer ni modifier le fichier et sans changer la session active ni le choix mémorisé. Une saisie vide, espacée ou de format invalide reste dans le panneau avec une erreur. oMLX n’est demandé qu’après un refus d’accès sans clé. Hors plein écran ou dans `-model '?'`, aucun panneau n’apparaît : l’erreur nomme le fichier à renseigner avant tout appel réseau. La reprise du choix mémorisé et la vérification d’accès de `/provider` n’affichent jamais ce panneau.
 - Sur OpenAI ou GitHub Copilot, `Ctrl+D` demande confirmation avant la déconnexion locale. Le contexte et le choix mémorisé restent en place. Si tu déconnectes le fournisseur actif, valide un modèle avec `/provider` pour te reconnecter, ou choisis un autre fournisseur avant tout envoi.
 
 ## Raccourcis

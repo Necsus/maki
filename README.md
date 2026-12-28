@@ -15,7 +15,7 @@
 
 ## À propos
 
-**Maki est un harnais d’agent de programmation écrit en Go, directement dans ton terminal.** Il travaille avec un modèle local (**Ollama**, **oMLX**) ou distant (**OpenAI** via un forfait ChatGPT éligible, [OpenCode (pay as you go)](GUIDE.md#opencode-à-lusage) et [OpenCode Go](GUIDE.md#opencode-go-forfait) via `OPENCODE_API_KEY`, [GitHub Copilot expérimental](GUIDE.md#github-copilot-expérimental) avec une application GitHub propre à Maki), exécute des outils natifs sous ton contrôle et rend chaque étape observable : ce que le modèle reçoit, ce qu’il demande et ce que le harnais décide.
+**Maki est un harnais d’agent de programmation écrit en Go, directement dans ton terminal.** Il travaille avec un modèle local (**Ollama**, **oMLX**) ou distant (**OpenAI** via un forfait ChatGPT éligible, [OpenCode (pay as you go)](GUIDE.md#opencode-à-lusage) et [OpenCode Go](GUIDE.md#opencode-go-forfait) avec une clé API enregistrée dans `~/.maki/settings.json`, [GitHub Copilot expérimental](GUIDE.md#github-copilot-expérimental) avec une application GitHub propre à Maki), exécute des outils natifs sous ton contrôle et rend chaque étape observable : ce que le modèle reçoit, ce qu’il demande et ce que le harnais décide.
 
 - **Outils natifs et permissions explicites.** Par défaut, `read`, `edit` et `write` opèrent dans le dossier de lancement, borné par [`.agentignore`](GUIDE.md#exclusions-avec-agentignore) (sans lire `.gitignore`). Chaque exception de fichier, ainsi que la création ou modification de `.agentignore`, demande un accord ponctuel. Chaque lancement du shell natif ([`bash`](GUIDE.md#exécuter-une-commande-shell) ou `powershell`) attend aussi ton accord, hors `pwd` et `Get-Location`. Les outils facultatifs `ls`, `find` et `grep` s’ajoutent à la demande, et jusqu’à huit appels de lecture d’une même inférence sont vérifiés avant tout accès puis exécutés dans l’ordre. Le [mode `YOLO`](GUIDE.md#mode-dautorisation-normal-et-yolo) temporaire (`/yolo`) lève les confirmations du shell et des chemins extérieurs pour une session isolée.
 - **Contexte sous contrôle.** Maki transmet les [consignes `AGENTS.md`](GUIDE.md#consignes-agentsmd), montre le prochain envoi avec [`/context`](GUIDE.md#contexte-et-cache), résume l’historique avec `/compact` ou le [compactage automatique](GUIDE.md#activer-le-compactage-automatique), choisit les outils proposés avec `/tools` et repart à zéro avec `/clear`.
@@ -29,7 +29,7 @@ Maki est aussi un [projet d’apprentissage](CADRAGE.md) : chaque mécanisme du 
 
 ### Installer une version publiée
 
-Maki est disponible pour **macOS, Linux et Windows** sur x64 et ARM64. La [page de téléchargement](https://maki.necsus.dev/telecharger.html) décrit l’installation, avec ou sans script. Les [versions publiées](https://github.com/necsus/maki/releases) et leurs installateurs sont aussi disponibles sur GitHub. Le script d’installation crée aussi `~/.maki` et un `AGENTS.md` vide s’il n’existe pas (`%USERPROFILE%\.maki\AGENTS.md` sous Windows).
+Maki est disponible pour **macOS, Linux et Windows** sur x64 et ARM64. La [page de téléchargement](https://maki.necsus.dev/telecharger.html) décrit l’installation, avec ou sans script. Les [versions publiées](https://github.com/necsus/maki/releases) et leurs installateurs sont aussi disponibles sur GitHub. Le script d’installation crée aussi `~/.maki`, un `AGENTS.md` vide et un `settings.json` contenant `{}` s’ils n’existent pas (`%USERPROFILE%\.maki\` sous Windows), sans jamais écraser un fichier existant.
 
 Le binaire publié vérifie les mises à jour sur GitHub au démarrage en plein écran, même avec un modèle local. Pour éviter cette requête, définis `MAKI_NO_UPDATE_CHECK=1`. [Gérer les mises à jour](GUIDE.md#mises-à-jour).
 
@@ -49,7 +49,7 @@ Avec **Go 1.24 ou plus récent**, à la racine du dépôt :
 go run ./cmd/maki
 ```
 
-Au premier lancement, choisis [un fournisseur](GUIDE.md#fournisseurs), puis un modèle. Pour Ollama ou oMLX, démarre d’abord le serveur avec un modèle disponible. Les lancements suivants reprennent le [dernier choix](GUIDE.md#choix-mémorisé) enregistré dans `~/.maki/state.json` s’il est disponible, mais la conversation repart de zéro. En plein écran, `-provider opencode` et `-provider opencode-go` ouvrent directement le catalogue de l’offre demandée. Hors plein écran, précise également `-model IDENTIFIANT`.
+Au premier lancement, choisis [un fournisseur](GUIDE.md#fournisseurs), puis un modèle. Pour Ollama ou oMLX, démarre d’abord le serveur avec un modèle disponible. Si le fournisseur choisi exige une clé API, Maki la demande dans un panneau masqué et l’enregistre par fournisseur dans `~/.maki/settings.json` ; aucune variable d’environnement n’est lue pour ces clés. Les lancements suivants reprennent le [dernier choix](GUIDE.md#choix-mémorisé) enregistré dans `~/.maki/state.json` s’il est disponible, mais la conversation repart de zéro. En plein écran, `-provider opencode` et `-provider opencode-go` ouvrent directement le catalogue de l’offre demandée. Hors plein écran, précise également `-model IDENTIFIANT`.
 
 ## Conversation
 

@@ -126,7 +126,7 @@ func TestCopilotRestoreUsesExistingAccess(t *testing.T) {
 			m.saveChoice = func(modelChoice) error { t.Fatal("réécriture sans validation"); return nil }
 			b := &modelBackend{models: tc.models, listErr: tc.listErr, checkErr: tc.checkErr}
 			withoutLogin := 0
-			m.actions.Connect = func(context.Context, string) (Catalog, error) {
+			m.actions.Connect = func(context.Context, string, string) (Catalog, error) {
 				t.Fatal("connexion interactive implicite")
 				return Catalog{}, nil
 			}
@@ -134,7 +134,7 @@ func TestCopilotRestoreUsesExistingAccess(t *testing.T) {
 				t.Fatal("code implicite")
 				return Catalog{}, nil
 			}
-			m.actions.WithoutLogin = func(_ context.Context, name string) (Catalog, error) {
+			m.actions.WithoutLogin = func(_ context.Context, name, _ string) (Catalog, error) {
 				withoutLogin++
 				if name != "copilot" {
 					t.Fatal(name)
@@ -180,7 +180,7 @@ func TestCopilotDiscardsLateCatalog(t *testing.T) {
 	m.useChoiceFile()
 	active, before := m.agent, m.conversation
 	remote := &modelBackend{models: []string{"other"}}
-	m.actions.WithoutLogin = func(context.Context, string) (Catalog, error) { return remote.catalog(), nil }
+	m.actions.WithoutLogin = func(context.Context, string, string) (Catalog, error) { return remote.catalog(), nil }
 	submitModelTest(m, "/provider")
 	selectCopilot(t, m)
 	late := key(m, tea.KeyEnter)()
@@ -205,7 +205,7 @@ func TestExplicitCopilotStartup(t *testing.T) {
 			if model == "unavailable" {
 				b.checkErr = agent.ErrModelUnavailable
 			}
-			m.actions.Connect = func(context.Context, string) (Catalog, error) {
+			m.actions.Connect = func(context.Context, string, string) (Catalog, error) {
 				t.Fatal("Copilot a son action de connexion dédiée")
 				return Catalog{}, nil
 			}
@@ -214,7 +214,7 @@ func TestExplicitCopilotStartup(t *testing.T) {
 				connections++
 				return b.catalog(), nil
 			}
-			m.actions.WithoutLogin = func(context.Context, string) (Catalog, error) {
+			m.actions.WithoutLogin = func(context.Context, string, string) (Catalog, error) {
 				t.Fatal("/model doit réutiliser le catalogue du destinataire actif")
 				return Catalog{}, nil
 			}

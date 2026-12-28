@@ -27,7 +27,7 @@ func TestOMLXDoesNotRedirectReadData(t *testing.T) {
 }
 
 func TestOMLXCheckModel(t *testing.T) {
-	t.Setenv("OMLX_API_KEY", "test-only")
+	t.Setenv("OMLX_API_KEY", "ignored-environment-key")
 	for _, tc := range []struct {
 		status int
 		body   string
@@ -37,7 +37,7 @@ func TestOMLXCheckModel(t *testing.T) {
 		{200, `{"data":[{"id":"local-2"}]}`, "not found"},
 		{200, `{}`, "invalid"},
 		{200, strings.Repeat("x", 1<<20+1), "too large"},
-		{401, ``, "OMLX_API_KEY"},
+		{401, ``, "access denied"},
 		{500, ``, "HTTP 500"},
 	} {
 		client := &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
@@ -46,7 +46,7 @@ func TestOMLXCheckModel(t *testing.T) {
 			}
 			return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 		})}
-		provider, err := New("omlx", "", client, nil)
+		provider, err := New("omlx", "", "test-only", client, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

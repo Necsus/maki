@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
 )
@@ -52,6 +53,8 @@ func (m *tui) selectionView() string {
 		return m.renderProviderMessage("Documentation\n" + url)
 	case providerActionError:
 		return m.renderProviderMessage(m.logoutLabel() + " sign-out")
+	case enterKey:
+		return m.keyEntryView()
 	case directModel:
 		return m.renderSelection([]string{"Checking GitHub Copilot · " + statusText(s.chosen)}, nil, "Esc Cancel   Ctrl+C Quit")
 	}
@@ -102,6 +105,27 @@ func (m *tui) selectionView() string {
 		hint = "↑↓ Enter Esc"
 	}
 	return m.renderSelection(header, choices, hint)
+}
+
+func (m *tui) keyEntryView() string {
+	s := m.selection
+	header := []string{"API key · " + (SessionInfo{Provider: s.provider}).providerLabel()}
+	header = append(header, "File: "+statusText(settingsDisplayPath()))
+	masked := strings.Repeat("•", min(utf8.RuneCountInString(s.keyInput), 32))
+	header = append(header, "API key: "+masked)
+	hint := "Enter Validate   Esc Cancel"
+	if s.task != nil {
+		header = append(header, "Checking key…")
+		hint = "Esc Cancel   Ctrl+C Quit"
+	}
+	if s.problem != "" {
+		rows := m.selectionHeight() - 1
+		header = m.selectionErrorHeader(header, rows)
+	}
+	if m.width < lipgloss.Width(hint) {
+		hint = "Enter Esc"
+	}
+	return m.renderSelection(header, nil, hint)
 }
 
 func (m *tui) selectionErrorHeader(header []string, rows int) []string {

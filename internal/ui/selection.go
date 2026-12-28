@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider"
 )
 
 type Catalog struct {
@@ -31,17 +32,23 @@ const (
 	selectModel
 	restoreModel
 	directModel
+	enterKey
 	providerHelp
 	confirmLogout
 	providerActionError
 )
+
+const maxKeyInput = 4096
 
 var providerChoices = []string{"openai", "ollama", "omlx", "copilot", "opencode", "opencode-go"}
 
 type selection struct {
 	step          selectionStep
 	provider      string
-	explicit      bool // Le fournisseur a été demandé, pas seulement son catalogue.
+	explicit      bool   // Le fournisseur a été demandé, pas seulement son catalogue.
+	apiKey        string // Clé résolue pour cette ouverture de catalogue, jamais affichée.
+	keyInput      string // Saisie masquée en cours.
+	keyResolved   bool
 	deviceNotice  string
 	catalog       *modelCatalog
 	matches       []string
@@ -80,13 +87,85 @@ func (m *tui) chooseProvider() tea.Cmd {
 	return m.probeLocalProviders()
 }
 
-func (m *tui) chooseModel(provider string, explicit bool) tea.Cmd {
-	m.selection = &selection{step: selectModel, provider: provider, explicit: explicit}
+func (m *tui) chooseModel(name string, explicit bool) tea.Cmd {
+	m.selection = &selection{step: selectModel, provider: name, explicit: explicit}
 	if !explicit && m.catalog != nil && len(m.catalog.models) != 0 {
 		m.showModels(m.catalog)
 		return nil
 	}
+	if explicit {
+		policy := m.keyPolicy(name)
+		if policy.Mode != provider.KeyNone {
+			key, err := ReadStoredKey(name)
+			if err != nil {
+				m.selection.problem = statusText(err.Error())
+				return nil
+			}
+			switch {
+			case key == "":
+				if policy.Mode == provider.KeyRequired {
+					m.promptForProviderKey("")
+					return nil
+				}
+				m.selection.keyResolved = true
+			case !policy.Validate(key):
+				if policy.Mode == provider.KeyRequired {
+					m.promptForProviderKey("Stored API key format is invalid.")
+					return nil
+				}
+				m.selection.keyResolved = true
+			default:
+				m.selection.apiKey = key
+				m.selection.keyResolved = true
+			}
+		}
+	}
 	return m.loadCatalog()
+}
+
+func (m *tui) promptForProviderKey(problem string) {
+	s := m.selection
+	s.step = enterKey
+	s.problem = problem
+	s.keyInput = ""
+	s.apiKey = ""
+	s.keyResolved = false
+	s.catalog = nil
+}
+
+func (m *tui) ensureCatalogKey(s *selection) error {
+	if s.keyResolved {
+		return nil
+	}
+	policy := m.keyPolicy(s.provider)
+	if policy.Mode == provider.KeyNone {
+		s.keyResolved = true
+		s.apiKey = ""
+		return nil
+	}
+	key, err := ReadStoredKey(s.provider)
+	if err != nil {
+		return err
+	}
+	if key == "" {
+		if policy.Mode == provider.KeyRequired {
+			return MissingKeyError(s.provider)
+		}
+		s.apiKey = ""
+		s.keyResolved = true
+		return nil
+	}
+	if !policy.Validate(key) {
+		if policy.Mode == provider.KeyRequired {
+			return InvalidStoredKeyError(s.provider)
+		}
+		s.apiKey = ""
+		s.keyResolved = true
+		return nil
+	}
+	s.apiKey = key
+	s.keyResolved = true
+	return nil
 }
 
 func (m *tui) chooseProviderEntry(provider string) tea.Cmd {
@@ -95,12 +174,16 @@ func (m *tui) chooseProviderEntry(provider string) tea.Cmd {
 }
 
 func (m *tui) loadCatalog() tea.Cmd {
-	if s := m.selection; s.step == selectModel && !s.explicit && m.catalog != nil {
+	s := m.selection
+	if s.step == selectModel && !s.explicit && m.catalog != nil {
 		// Après un lancement direct, charger la liste avec le destinataire déjà actif.
 		catalog := m.catalog.Catalog
 		return m.startSelectionTask(func(ctx context.Context) selectionResult {
 			return listModels(ctx, catalog)
 		})
+	}
+	if err := m.ensureCatalogKey(s); err != nil {
+		return m.selectionFailed(err)
 	}
 	return m.withCatalog(listModels)
 }
@@ -113,6 +196,9 @@ func listModels(ctx context.Context, catalog Catalog) selectionResult {
 func (m *tui) openDirectModel() tea.Cmd {
 	model := m.session.Model
 	m.selection = &selection{step: directModel, provider: m.session.Provider, chosen: model, explicit: true}
+	if err := m.ensureCatalogKey(m.selection); err != nil {
+		return m.selectionFailed(err)
+	}
 	return m.withCatalog(func(ctx context.Context, catalog Catalog) selectionResult {
 		a, err := catalog.Open(ctx, model)
 		return selectionResult{agent: a, catalog: &modelCatalog{Catalog: catalog}, err: err}
@@ -121,7 +207,7 @@ func (m *tui) openDirectModel() tea.Cmd {
 
 func (m *tui) withCatalog(work func(context.Context, Catalog) selectionResult) tea.Cmd {
 	s := m.selection
-	name, connect := s.provider, m.actions.Connect
+	name, key, connect := s.provider, s.apiKey, m.actions.Connect
 	if name == "copilot" && s.explicit && m.actions.ConnectCopilot != nil {
 		connect := m.actions.ConnectCopilot
 		return m.startDeviceTask(func(ctx context.Context, display io.Writer) selectionResult {
@@ -136,7 +222,7 @@ func (m *tui) withCatalog(work func(context.Context, Catalog) selectionResult) t
 		connect = m.actions.WithoutLogin
 	}
 	return m.startSelectionTask(func(ctx context.Context) selectionResult {
-		catalog, err := connect(ctx, name)
+		catalog, err := connect(ctx, name, key)
 		if err != nil {
 			return selectionResult{err: err}
 		}
@@ -180,6 +266,24 @@ func (m *tui) receiveSelection(result selectionResult) tea.Cmd {
 	s.task.cancel()
 	s.task = nil
 	s.deviceNotice = ""
+	if s.step == enterKey {
+		candidate := s.keyInput
+		if result.err != nil {
+			s.problem = statusText(withoutKey(result.err.Error(), candidate))
+			return nil
+		}
+		if err := saveStoredKey(s.provider, candidate); err != nil {
+			s.problem = statusText(withoutKey(err.Error(), candidate))
+			return nil
+		}
+		s.keyInput = ""
+		s.apiKey = candidate
+		s.keyResolved = true
+		s.step = selectModel
+		s.problem = ""
+		m.showModels(result.catalog)
+		return nil
+	}
 	if m.finishProviderAction(result.err) {
 		return nil
 	}
@@ -199,6 +303,10 @@ func (m *tui) receiveSelection(result selectionResult) tea.Cmd {
 		}
 	}
 	if result.err != nil {
+		if errors.Is(result.err, provider.ErrKeyRejected) && s.step == selectModel && s.explicit && m.keyPolicy(s.provider).Mode != provider.KeyNone {
+			m.promptForProviderKey(statusText(withoutKey(result.err.Error(), s.apiKey)))
+			return nil
+		}
 		return m.selectionFailed(result.err)
 	}
 	if result.agent != nil {
@@ -226,10 +334,10 @@ func (m *tui) selectionFailed(err error) tea.Cmd {
 		m.startupErr, m.quitting = err, true
 		return tea.Quit
 	}
-	problem := statusText(err.Error())
+	problem := statusText(withoutKey(err.Error(), s.apiKey))
 	if s.step == restoreModel {
 		missing := errors.Is(err, agent.ErrModelUnavailable)
-		accessFailed := !missing && (s.provider == "copilot" || s.provider == "opencode" || s.provider == "opencode-go")
+		accessFailed := !missing && (s.provider == "copilot" || m.keyPolicy(s.provider).Mode != provider.KeyNone)
 		if s.catalog == nil || accessFailed {
 			cmd := m.chooseProvider()
 			if s.provider == "openai" {
@@ -338,6 +446,8 @@ func (m *tui) selectionKey(key tea.KeyMsg) tea.Cmd {
 		return tea.Quit
 	case tea.KeyEsc:
 		switch s.step {
+		case enterKey:
+			return m.cancelKeyEntry()
 		case confirmLogout:
 			if s.task != nil {
 				return nil // sign-out was confirmed and cannot be undone
@@ -356,6 +466,8 @@ func (m *tui) selectionKey(key tea.KeyMsg) tea.Cmd {
 	switch s.step {
 	case selectProvider, providerHelp, providerActionError:
 		return m.providerMenuKey(key.Type)
+	case enterKey:
+		return m.keyEntryKey(key)
 	case confirmLogout:
 		switch key.Type {
 		case tea.KeyDown, tea.KeyRight:
@@ -373,6 +485,82 @@ func (m *tui) selectionKey(key tea.KeyMsg) tea.Cmd {
 		return m.modelKey(key)
 	}
 	return nil
+}
+
+func (m *tui) cancelKeyEntry() tea.Cmd {
+	s := m.selection
+	if s.task != nil {
+		s.task.cancel()
+		s.task = nil
+	}
+	s.keyInput, s.apiKey, s.keyResolved = "", "", false
+	s.step, s.problem, s.catalog = selectProvider, "", nil
+	s.cursor = max(0, slices.Index(providerChoices, s.provider))
+	return nil
+}
+
+func (m *tui) keyEntryKey(key tea.KeyMsg) tea.Cmd {
+	s := m.selection
+	changed := false
+	switch key.Type {
+	case tea.KeyEnter:
+		return m.submitKey()
+	case tea.KeyRunes:
+		for _, r := range key.Runes {
+			if r < 0x20 || r == 0x7f || len(s.keyInput)+utf8.RuneLen(r) > maxKeyInput {
+				continue
+			}
+			s.keyInput += string(r)
+			changed = true
+		}
+	case tea.KeySpace:
+		if len(s.keyInput) < maxKeyInput {
+			s.keyInput += " "
+			changed = true
+		}
+	case tea.KeyBackspace:
+		if s.keyInput != "" {
+			_, size := utf8.DecodeLastRuneInString(s.keyInput)
+			s.keyInput = s.keyInput[:len(s.keyInput)-size]
+			changed = true
+		}
+	case tea.KeyCtrlU:
+		if s.keyInput != "" {
+			s.keyInput = ""
+			changed = true
+		}
+	}
+	if changed {
+		s.problem = ""
+	}
+	return nil
+}
+
+func (m *tui) submitKey() tea.Cmd {
+	s := m.selection
+	raw := s.keyInput
+	if strings.TrimSpace(raw) == "" {
+		s.problem = "API key is empty."
+		return nil
+	}
+	policy := m.keyPolicy(s.provider)
+	if !policy.Validate(raw) {
+		s.problem = KeyLabel(s.provider) + ": invalid API key format."
+		return nil
+	}
+	connect := m.actions.Connect
+	if connect == nil {
+		s.problem = "provider connection unavailable"
+		return nil
+	}
+	name, key := s.provider, raw
+	return m.startSelectionTask(func(ctx context.Context) selectionResult {
+		catalog, err := connect(ctx, name, key)
+		if err != nil {
+			return selectionResult{err: err}
+		}
+		return listModels(ctx, catalog)
+	})
 }
 
 func (m *tui) modelKey(key tea.KeyMsg) tea.Cmd {

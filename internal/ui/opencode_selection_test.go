@@ -17,12 +17,12 @@ import (
 
 func openCodeSelectionActions(t *testing.T, client *http.Client, contacts *[]string) ProviderActions {
 	t.Helper()
-	load := func(_ context.Context, name string) (Catalog, error) {
+	load := func(_ context.Context, name, key string) (Catalog, error) {
 		*contacts = append(*contacts, name)
 		if name != "opencode" && name != "opencode-go" {
 			t.Fatalf("fournisseur inattendu : %s", name)
 		}
-		p, err := provider.New(name, "", client, nil)
+		p, err := provider.New(name, "", key, client, nil)
 		if err != nil {
 			return Catalog{}, err
 		}
@@ -35,6 +35,7 @@ func openCodeSelectionActions(t *testing.T, client *http.Client, contacts *[]str
 	return ProviderActions{
 		Connect:      load,
 		WithoutLogin: load,
+		KeyPolicy:    provider.KeyPolicyFor,
 		ConnectCopilot: func(context.Context, io.Writer) (Catalog, error) {
 			t.Fatal("connexion Copilot inattendue")
 			return Catalog{}, nil
@@ -59,7 +60,8 @@ func TestOpenCodeOffersRemainDistinct(t *testing.T) {
 	} {
 		t.Run(tc.first, func(t *testing.T) {
 			path := temporaryChoicePath(t)
-			t.Setenv("OPENCODE_API_KEY", openCodeConversationKey)
+			storeTestKey(t, "opencode", openCodeConversationKey)
+			storeTestKey(t, "opencode-go", openCodeConversationKey)
 			usage, goPlan := &openCodeTransport{}, &openCodeTransport{goPlan: true}
 			client := &http.Client{Transport: openCodeSelectionTransport(func(req *http.Request) (*http.Response, error) {
 				if strings.HasPrefix(req.URL.Path, "/inference/go/") {
@@ -179,7 +181,7 @@ func assertOpenCodeRestored(t *testing.T, actions ProviderActions, offer string)
 	t.Helper()
 	m := newTUI(t.Context(), nil, SessionInfo{}, false)
 	m.actions = actions
-	m.actions.Connect = func(context.Context, string) (Catalog, error) {
+	m.actions.Connect = func(context.Context, string, string) (Catalog, error) {
 		t.Fatal("connexion interactive lors de la reprise")
 		return Catalog{}, nil
 	}
@@ -194,7 +196,8 @@ func assertOpenCodeRestored(t *testing.T, actions ProviderActions, offer string)
 
 func TestOpenCodeExplicitPicker(t *testing.T) {
 	path := temporaryChoicePath(t)
-	t.Setenv("OPENCODE_API_KEY", openCodeConversationKey)
+	storeTestKey(t, "opencode", openCodeConversationKey)
+	storeTestKey(t, "opencode-go", openCodeConversationKey)
 	if err := (modelChoice{Provider: "opencode", Model: "exact"}).save(path); err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +226,7 @@ func TestOpenCodeRestoreFailures(t *testing.T) {
 		calls                        int
 		step                         selectionStep
 	}{
-		{"sans clé", "", "", "OPENCODE_API_KEY", 0, selectProvider},
+		{"sans clé", "", "", "settings.json", 0, selectProvider},
 		{"accès Go refusé", "403", "", "HTTP 403", 1, selectProvider},
 		{"accès perdu après la liste", available, "403", "HTTP 403", 2, selectProvider},
 		{"catalogue vide", `{"data":[]}`, "", "no verifiable", 1, selectProvider},
@@ -238,11 +241,9 @@ func TestOpenCodeRestoreFailures(t *testing.T) {
 			if err := choice.save(path); err != nil {
 				t.Fatal(err)
 			}
-			keyValue := openCodeConversationKey
-			if tc.calls == 0 {
-				keyValue = ""
+			if tc.calls != 0 {
+				storeTestKey(t, choice.Provider, openCodeConversationKey)
 			}
-			t.Setenv("OPENCODE_API_KEY", keyValue)
 			calls := 0
 			client := &http.Client{Transport: openCodeSelectionTransport(func(req *http.Request) (*http.Response, error) {
 				calls++
@@ -262,16 +263,19 @@ func TestOpenCodeRestoreFailures(t *testing.T) {
 			m := newTUI(t.Context(), nil, SessionInfo{}, false)
 			var contacts []string
 			m.actions = openCodeSelectionActions(t, client, &contacts)
-			m.actions.Connect = func(context.Context, string) (Catalog, error) {
+			m.actions.Connect = func(context.Context, string, string) (Catalog, error) {
 				t.Fatal("connexion interactive lors de la reprise")
 				return Catalog{}, nil
 			}
 			m.useChoiceFile()
-			finish := finishSelection(t, m, m.initSelection())
-			if finish != nil {
-				finishSelection(t, m, finish)
+			for cmd := m.initSelection(); cmd != nil; {
+				cmd = finishSelection(t, m, cmd)
 			}
-			if calls != tc.calls || !slices.Equal(contacts, []string{choice.Provider}) || m.agent != nil || m.session.Provider != "" ||
+			wantContacts := []string{choice.Provider}
+			if tc.calls == 0 {
+				wantContacts = nil
+			}
+			if calls != tc.calls || !slices.Equal(contacts, wantContacts) || m.agent != nil || m.session.Provider != "" ||
 				m.selection.step != tc.step || !strings.Contains(m.selection.problem, tc.problem) {
 				t.Fatalf("appels : %d, contacts : %v, écran : %s", calls, contacts, m.View())
 			}

@@ -304,7 +304,7 @@ func TestCopilotSwitchKeepsReadAndDerivedSummary(t *testing.T) {
 			before, sends := m.conversation, len(local.requests)
 			messages, usage := slices.Clone(before.Messages), before.Usage
 			remote := &modelBackend{models: []string{"remote"}}
-			m.actions.WithoutLogin = func(context.Context, string) (Catalog, error) { return remote.catalog(), nil }
+			m.actions.WithoutLogin = func(context.Context, string, string) (Catalog, error) { return remote.catalog(), nil }
 			submitModelTest(m, "/provider")
 			selectCopilot(t, m)
 			finishSelection(t, m, key(m, tea.KeyEnter))
@@ -351,7 +351,7 @@ func TestToolsKeepReadHistoryAndSelection(t *testing.T) {
 	}
 	submitModelTest(m, "/clear")
 	remote := &modelBackend{models: []string{"remote"}}
-	m.actions.WithoutLogin = func(context.Context, string) (Catalog, error) { return remote.catalog(), nil }
+	m.actions.WithoutLogin = func(context.Context, string, string) (Catalog, error) { return remote.catalog(), nil }
 	submitModelTest(m, "/provider")
 	selectCopilot(t, m)
 	finishSelection(t, m, key(m, tea.KeyEnter))
@@ -487,7 +487,7 @@ func TestSameProviderModelSwitchKeepsReadForExplicitCompact(t *testing.T) {
 	finishModelTurn(t, m, "Lis la ligne 2.")
 	before := m.conversation
 	b := &modelBackend{models: []string{"test", "autre"}}
-	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+	m.actions.Connect = func(context.Context, string, string) (Catalog, error) { return b.catalog(), nil }
 	finishSelection(t, m, submitModelTest(m, "/model"))
 	key(m, tea.KeyDown)
 	pickModel(t, m)

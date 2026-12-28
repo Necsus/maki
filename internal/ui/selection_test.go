@@ -121,7 +121,7 @@ func TestStartupSelectors(t *testing.T) {
 			b := &modelBackend{models: []string{"test"}}
 			var chosen []string
 			m := newTUI(t.Context(), nil, SessionInfo{Provider: name, Profile: "default"}, false)
-			m.actions.Connect = func(_ context.Context, provider string) (Catalog, error) {
+			m.actions.Connect = func(_ context.Context, provider, _ string) (Catalog, error) {
 				chosen = append(chosen, provider)
 				return b.catalog(), nil
 			}
@@ -148,7 +148,7 @@ func TestStartupEscapeAndInterrupt(t *testing.T) {
 	for _, name := range []string{"", "openai"} {
 		for _, quit := range []tea.KeyType{tea.KeyEsc, tea.KeyCtrlC} {
 			m := newTUI(t.Context(), nil, SessionInfo{Provider: name}, false)
-			m.actions.Connect = func(context.Context, string) (Catalog, error) {
+			m.actions.Connect = func(context.Context, string, string) (Catalog, error) {
 				t.Fatal("cancelled commands must not begin work")
 				return Catalog{}, nil
 			}
@@ -226,7 +226,7 @@ func selectionTestTUI(t *testing.T, name string, b *modelBackend) *tui {
 		t.Fatal(err)
 	}
 	m := newTUI(t.Context(), a, SessionInfo{Provider: name, Model: "first", Profile: "default"}, false)
-	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+	m.actions.Connect = func(context.Context, string, string) (Catalog, error) { return b.catalog(), nil }
 	m.actions.WithoutLogin = m.actions.Connect
 	return m
 }
@@ -354,7 +354,7 @@ func TestProviderChangeIsTransactional(t *testing.T) {
 			}
 			m := selectionTestTUI(t, "ollama", current)
 			m.useChoiceFile()
-			m.actions.Connect = func(_ context.Context, name string) (Catalog, error) {
+			m.actions.Connect = func(_ context.Context, name, _ string) (Catalog, error) {
 				if name != "openai" {
 					t.Fatalf("unexpected provider: %q", name)
 				}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/settings"
 	"github.com/necsus/maki/internal/ui"
 )
 
@@ -122,6 +123,10 @@ func TestListOpenCodeModels(t *testing.T) {
 			"usage", "commun\nforfait\n"},
 	} {
 		t.Run(tc.offer, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("HOME", dir)
+			t.Setenv("USERPROFILE", dir)
+			t.Setenv("OPENCODE_API_KEY", "env-ignore-"+key)
 			calls := 0
 			client := &http.Client{Transport: openCodeCatalogTransport(func(req *http.Request) (*http.Response, error) {
 				calls++
@@ -132,15 +137,17 @@ func TestListOpenCodeModels(t *testing.T) {
 			})}
 			actions := providerActions(client, "", nil)
 			var out strings.Builder
-			t.Setenv("OPENCODE_API_KEY", "")
-			if err := listOpenCodeModels(t.Context(), actions, tc.offer, &out); err == nil || !strings.Contains(err.Error(), "OPENCODE_API_KEY") || out.Len() != 0 || calls != 0 {
+			if err := listOpenCodeModels(t.Context(), actions, tc.offer, &out); err == nil || !strings.Contains(err.Error(), settings.File()) ||
+				strings.Contains(err.Error(), "OPENCODE_API_KEY") || out.Len() != 0 || calls != 0 {
 				t.Fatalf("sans clé : sortie %q, appels %d, erreur %v", out.String(), calls, err)
 			}
-			t.Setenv("OPENCODE_API_KEY", key)
+			if err := settings.SaveKey(settings.File(), tc.offer, key); err != nil {
+				t.Fatal(err)
+			}
 			if err := listOpenCodeModels(t.Context(), actions, tc.offer, &out); err != nil || out.String() != tc.want || calls != 1 {
 				t.Fatalf("avec clé : sortie %q, appels %d, erreur %v", out.String(), calls, err)
 			}
-			chosen, err := actions.Connect(t.Context(), tc.offer)
+			chosen, err := actions.Connect(t.Context(), tc.offer, key)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -173,6 +180,47 @@ func (p deadlineCatalog) CheckModel(ctx context.Context, _ string) (agent.ModelC
 
 func (deadlineCatalog) Chat(context.Context, string, agent.Prompt, io.Writer) (agent.Usage, error) {
 	panic("unexpected generation")
+}
+
+func TestNonInteractiveKeysNameSettingsFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("TERM", "dumb")
+	t.Setenv("OPENCODE_API_KEY", "env-ignore-opencode")
+	t.Setenv("OMLX_API_KEY", "env-ignore-omlx")
+	calls := 0
+	client := &http.Client{Transport: probeTransport(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if req.URL.Host == "127.0.0.1:8000" {
+			if req.Header.Get("Authorization") != "" {
+				t.Fatalf("clé d’environnement utilisée pour oMLX : %q", req.Header.Get("Authorization"))
+			}
+			return &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}, nil
+		}
+		t.Fatalf("appel réseau inattendu : %s %s", req.Method, req.URL)
+		return nil, nil
+	})}
+	actions := providerActions(client, "", nil)
+	for _, offer := range []string{"opencode", "opencode-go"} {
+		err := ui.Run(t.Context(), ui.SessionInfo{Provider: offer}, false, actions)
+		if err == nil || !strings.Contains(err.Error(), settings.File()) || strings.Contains(err.Error(), "OPENCODE_API_KEY") ||
+			strings.Contains(err.Error(), "env-ignore") || calls != 0 {
+			t.Fatalf("%s sans clé : %v, appels %d", offer, err, calls)
+		}
+		if err := settings.SaveKey(settings.File(), offer, "stored-key"); err != nil {
+			t.Fatal(err)
+		}
+		err = ui.Run(t.Context(), ui.SessionInfo{Provider: offer}, false, actions)
+		if !errors.Is(err, ui.ErrModelRequired) || calls != 0 {
+			t.Fatalf("%s avec clé et sans modèle : %v, appels %d", offer, err, calls)
+		}
+	}
+	err := ui.Run(t.Context(), ui.SessionInfo{Provider: "omlx", Model: "local"}, false, actions)
+	if err == nil || !strings.Contains(err.Error(), settings.File()) || !strings.Contains(err.Error(), "access denied") ||
+		strings.Contains(err.Error(), "OMLX_API_KEY") || calls != 1 {
+		t.Fatalf("oMLX refusé : %v, appels %d", err, calls)
+	}
 }
 
 func TestCatalogOperationsHaveSeparateDeadlines(t *testing.T) {

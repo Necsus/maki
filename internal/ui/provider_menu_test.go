@@ -63,7 +63,7 @@ func TestOpenAIAvailabilityRequiresExplicitAccess(t *testing.T) {
 	m := selectionTestTUI(t, "ollama", &modelBackend{})
 	remote := &modelBackend{models: []string{"remote model"}}
 	var connections int
-	m.actions.Connect = func(_ context.Context, name string) (Catalog, error) {
+	m.actions.Connect = func(_ context.Context, name, _ string) (Catalog, error) {
 		if name != "openai" {
 			t.Fatalf("unexpected provider: %s", name)
 		}

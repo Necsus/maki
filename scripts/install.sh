@@ -54,11 +54,18 @@ esac
 # Link by basename in the parent directory, without overwriting or descending into a new target.
 ln "$tmp/maki" "$bin/"
 printf 'Installed %s\n' "$target"
+# Maki config files
 config="$HOME/.maki"
 mkdir -p "$config"
 if [ ! -e "$config/AGENTS.md" ]; then
   : > "$config/AGENTS.md"
 fi
+settings="$config/settings.json"
+if [ ! -e "$settings" ] && [ ! -L "$settings" ]; then
+  printf '{}\n' > "$settings"
+  chmod 600 "$settings"
+fi
+# /Maki config files
 case ":$PATH:" in
   *":$bin:"*|*":$bin/:"*) ;;
   *)

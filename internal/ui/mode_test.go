@@ -21,7 +21,7 @@ func TestYoloToggleIndicatorPersistenceAndSafeguards(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newTUI(t.Context(), agent.NewFromCatalog(b, "first"), SessionInfo{Provider: "ollama", Model: "first", Tools: selection}, false)
-	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+	m.actions.Connect = func(context.Context, string, string) (Catalog, error) { return b.catalog(), nil }
 	m.actions.WithoutLogin = m.actions.Connect
 	m.useChoiceFile()
 

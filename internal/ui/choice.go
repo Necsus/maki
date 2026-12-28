@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/settings"
 )
 
 // Le profil et le reste de la session ne font jamais partie du fichier.
@@ -22,11 +23,7 @@ type modelChoice struct {
 }
 
 func makiDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil || !filepath.IsAbs(home) {
-		return ""
-	}
-	return filepath.Join(home, ".maki")
+	return settings.Dir()
 }
 
 func (m *tui) useChoiceFile() {

@@ -12,13 +12,15 @@ import (
 	"github.com/necsus/maki/internal/provider"
 	"github.com/necsus/maki/internal/provider/copilot"
 	"github.com/necsus/maki/internal/provider/openai"
+	"github.com/necsus/maki/internal/settings"
 	"github.com/necsus/maki/internal/ui"
 )
 
 func providerActions(client *http.Client, account string, trace func(string, ...any)) ui.ProviderActions {
 	return ui.ProviderActions{
-		Connect: func(ctx context.Context, name string) (ui.Catalog, error) {
-			p, err := provider.New(name, account, client, trace)
+		KeyPolicy: provider.KeyPolicyFor,
+		Connect: func(ctx context.Context, name, key string) (ui.Catalog, error) {
+			p, err := provider.New(name, account, key, client, trace)
 			if err != nil {
 				return ui.Catalog{}, err
 			}
@@ -39,9 +41,9 @@ func providerActions(client *http.Client, account string, trace func(string, ...
 			}
 			return catalog(remote), nil
 		},
-		WithoutLogin: func(_ context.Context, name string) (ui.Catalog, error) {
+		WithoutLogin: func(_ context.Context, name, key string) (ui.Catalog, error) {
 			// Aucun navigateur ni code d’appareil sans connexion explicite.
-			p, err := provider.New(name, account, client, trace)
+			p, err := provider.New(name, account, key, client, trace)
 			if err != nil {
 				return ui.Catalog{}, err
 			}
@@ -79,7 +81,17 @@ func localAvailable(ctx context.Context, client *http.Client, name string) bool 
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	p, err := provider.New(name, "", client, nil)
+	key := ""
+	if policy := provider.KeyPolicyFor(name); policy.Mode != provider.KeyNone {
+		stored, err := settings.ReadKey(settings.File(), name)
+		if err != nil {
+			return false
+		}
+		if stored != "" && policy.Validate(stored) {
+			key = stored
+		}
+	}
+	p, err := provider.New(name, "", key, client, nil)
 	if err != nil {
 		return false
 	}
