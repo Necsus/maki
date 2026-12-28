@@ -237,7 +237,7 @@ func TestToolApprovalHistoryAcrossCompactClearAndProviderSwitch(t *testing.T) {
 	key(m, tea.KeyCtrlY)
 	finishToolTurnWithoutPrompt(t, m)
 	remote := &localTransport{streams: []string{answeredRead, numberedToolCall(2, "find", args)}}
-	m.actions.Connect = func(context.Context, string) (Catalog, error) {
+	m.actions.Connect = func(context.Context, string, string) (Catalog, error) {
 		return Catalog{
 			List: func(context.Context) ([]string, error) { return []string{"distant"}, nil },
 			Pick: func(model string) *agent.Agent {

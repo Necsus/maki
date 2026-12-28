@@ -46,7 +46,7 @@ func TestOllamaReasoningCapabilitiesAndEncoding(t *testing.T) {
 				}
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 			})}
-			p, err := New("ollama", "", client, nil)
+			p, err := New("ollama", "", "", client, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -84,7 +84,7 @@ func TestOllamaReasoningCapabilitiesAndEncoding(t *testing.T) {
 				}
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(first + last))}, nil
 			})}
-			p, err := New("ollama", "", client, nil)
+			p, err := New("ollama", "", "", client, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -181,7 +181,7 @@ func TestOMLXReasoningUnavailableAndUnchanged(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(first + last))}, nil
 	})}
-	p, err := New("omlx", "", client, nil)
+	p, err := New("omlx", "", "", client, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

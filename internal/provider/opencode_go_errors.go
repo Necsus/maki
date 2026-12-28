@@ -16,11 +16,17 @@ func (p *openCode) goHTTPError(response *http.Response, session string) error {
 	fallback := "request rejected"
 	switch status {
 	case http.StatusUnauthorized:
-		return fmt.Errorf("OpenCode Go: OPENCODE_API_KEY rejected (HTTP %d)", status)
+		return rejectKey(fmt.Sprintf("OpenCode Go: API key rejected (HTTP %d)", status))
 	case http.StatusForbidden:
 		fallback = "forbidden"
 	case http.StatusTooManyRequests:
 		fallback = "rate limit reached"
+	}
+	finish := func(err error) error {
+		if status == http.StatusForbidden {
+			return rejectKey(err.Error())
+		}
+		return err
 	}
 	if status >= 300 && status < 400 {
 		return fmt.Errorf("OpenCode Go: redirect refused (HTTP %d)", status)
@@ -30,12 +36,12 @@ func (p *openCode) goHTTPError(response *http.Response, session string) error {
 	}
 	problem := goHTTPFailure(response.Body)
 	if err := problem.Unwrap(); err != nil {
-		return fmt.Errorf("OpenCode Go: %w (HTTP %d)", err, status)
+		return finish(fmt.Errorf("OpenCode Go: %w (HTTP %d)", err, status))
 	}
 	if reason := p.goReason(problem.Message, session); reason != "" {
 		fallback = reason
 	}
-	return fmt.Errorf("OpenCode Go: %s (HTTP %d)", fallback, status)
+	return finish(fmt.Errorf("OpenCode Go: %s (HTTP %d)", fallback, status))
 }
 
 func goHTTPFailure(body io.Reader) responses.Failure {

@@ -74,7 +74,7 @@ func TestInvalidContextWindow(t *testing.T) {
 }
 
 func TestUnknownProvider(t *testing.T) {
-	if _, err := New("autre", "", nil, nil); err == nil || !strings.Contains(err.Error(), "autre") {
+	if _, err := New("autre", "", "", nil, nil); err == nil || !strings.Contains(err.Error(), "autre") {
 		t.Fatalf("fournisseur inconnu non signalé : %v", err)
 	}
 }
@@ -107,7 +107,7 @@ func TestOllamaCheckModel(t *testing.T) {
 			}
 			return &http.Response{StatusCode: tc.status, Body: http.NoBody}, nil
 		})}
-		provider, err := New("ollama", "", client, nil)
+		provider, err := New("ollama", "", "", client, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

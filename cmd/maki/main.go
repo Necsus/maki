@@ -14,6 +14,7 @@ import (
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider"
 	"github.com/necsus/maki/internal/provider/openai"
+	"github.com/necsus/maki/internal/settings"
 	"github.com/necsus/maki/internal/ui"
 )
 
@@ -56,12 +57,15 @@ func parseOptions(args []string) (options, error) {
 	})
 	if explicitProvider {
 		switch s.Provider {
-		case "ollama", "omlx", "openai", "copilot", "opencode", "opencode-go":
+		case "ollama", "omlx", "ollama-cloud", "openai", "copilot", "opencode", "opencode-go", "llama-cpp":
 		default:
-			return opt, fmt.Errorf("unknown provider %q; use -provider with ollama, omlx, openai, copilot, opencode, or opencode-go", s.Provider)
+			return opt, fmt.Errorf("unknown provider %q; use -provider with ollama, omlx, ollama-cloud, openai, copilot, opencode, opencode-go, or llama-cpp", s.Provider)
 		}
 	}
 	s.Model = strings.TrimSpace(s.Model)
+	if s.Provider == "llama-cpp" && s.Model == "" {
+		return opt, fmt.Errorf("-provider llama-cpp: %w", ui.ErrModelRequired)
+	}
 	if s.Provider == "" && s.Model != "" {
 		s.Provider = "ollama"
 	}
@@ -83,11 +87,11 @@ func parseOptions(args []string) (options, error) {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage: maki [-provider ollama|omlx|openai|copilot|opencode|opencode-go] [-model NAME] [-account PROFILE] [-tools NAME,...] [-debug]")
+	fmt.Fprintln(w, "Usage: maki [-provider ollama|omlx|ollama-cloud|openai|copilot|opencode|opencode-go|llama-cpp] [-model NAME] [-account PROFILE] [-tools NAME,...] [-debug]")
 	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFILE]")
 	fmt.Fprintln(w, "        maki -provider copilot -logout")
-	fmt.Fprintln(w, "        In full-screen mode, -provider alone opens the catalog, including opencode (pay as you go) and opencode-go (subscription).")
-	fmt.Fprintln(w, "        -model is required outside full-screen mode.")
+	fmt.Fprintln(w, "        In full-screen mode, -provider alone opens the catalog, including ollama-cloud, opencode (pay as you go) and opencode-go (subscription).")
+	fmt.Fprintln(w, "        -model is required outside full-screen mode, and for llama-cpp (http://127.0.0.1:8080).")
 	fmt.Fprintln(w, "        Interactive sessions automatically send active ~/.maki/AGENTS.md and ./AGENTS.md instructions to each model. Check /context before sending.")
 	fmt.Fprintln(w, "        Default selection: read, bash (powershell on Windows), edit, write. Optional: ls, find, grep.")
 	fmt.Fprintln(w, "        Only available tools are offered in full-screen mode. File tools can send names or excerpts and modify files within their scope. File exceptions require approval.")
@@ -95,7 +99,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "        Maki answers pwd (and Get-Location on PowerShell) directly without launching a shell or asking for approval.")
 	fmt.Fprintln(w, "        Use /yolo in full-screen mode to toggle YOLO (auto-approves shell and external paths; use only in an isolated environment without secrets). Normal is the default.")
 	fmt.Fprintln(w, "        -tools replaces the selection; -tools= starts with none. Use /tools to check availability or change the selection.")
-	fmt.Fprintln(w, "        With either OpenCode plan or Copilot, -model '?' lists models without running inference.")
+	fmt.Fprintln(w, "        With Ollama Cloud, OpenCode, OpenCode Go, Copilot, or llama.cpp, -model '?' lists models without running inference.")
 	fmt.Fprintln(w, "        maki --version")
 	fmt.Fprintln(w, "        maki update [--check|--rollback]")
 }
@@ -162,27 +166,44 @@ func run(opt options) error {
 		return nil
 	}
 	actions := providerActions(client, opt.session.Profile, trace)
-	if (opt.session.Provider == "opencode" || opt.session.Provider == "opencode-go") && opt.session.Model == "?" {
-		return listOpenCodeModels(ctx, actions, opt.session.Provider, os.Stdout)
+	if opt.session.Model == "?" && (opt.session.Provider == "ollama-cloud" || opt.session.Provider == "opencode" || opt.session.Provider == "opencode-go" || opt.session.Provider == "llama-cpp") {
+		return listProviderModels(ctx, actions, opt.session.Provider, os.Stdout)
 	}
 	return ui.Run(ctx, opt.session, opt.debug, actions)
 }
 
-func listOpenCodeModels(ctx context.Context, actions ui.ProviderActions, name string, out io.Writer) error {
-	catalog, err := actions.WithoutLogin(ctx, name)
+func listProviderModels(ctx context.Context, actions ui.ProviderActions, name string, out io.Writer) error {
+	policy := provider.KeyPolicyFor(name)
+	key, err := ui.ResolveKey(name, policy)
 	if err != nil {
 		return err
+	}
+	catalog, err := actions.WithoutLogin(ctx, name, key)
+	if err != nil {
+		return keyCatalogError(err, key, policy)
 	}
 	models, err := catalog.List(ctx)
 	if err != nil {
-		return err
+		return keyCatalogError(err, key, policy)
 	}
 	for _, model := range models {
 		if _, err := fmt.Fprintln(out, model); err != nil {
-			return fmt.Errorf("display OpenCode catalog: %w", err)
+			return fmt.Errorf("display %s catalog: %w", name, err)
 		}
 	}
 	return nil
+}
+
+func keyCatalogError(err error, key string, policy provider.KeyPolicy) error {
+	err = ui.RedactError(err, key)
+	if err == nil || policy.Mode == provider.KeyNone || !errors.Is(err, provider.ErrKeyRejected) {
+		return err
+	}
+	path := settings.File()
+	if path == "" {
+		return err
+	}
+	return fmt.Errorf("%w; update the API key in %s", err, path)
 }
 
 const catalogTimeout = 5 * time.Second

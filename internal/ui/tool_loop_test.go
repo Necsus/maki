@@ -83,7 +83,7 @@ func checkSequentialHistoryAfterSwitch(t *testing.T, m *tui) {
 		t.Fatal(err)
 	}
 	remote := &modelBackend{models: []string{"remote"}}
-	m.actions.WithoutLogin = func(context.Context, string) (Catalog, error) { return remote.catalog(), nil }
+	m.actions.WithoutLogin = func(context.Context, string, string) (Catalog, error) { return remote.catalog(), nil }
 	submitModelTest(m, "/provider")
 	selectCopilot(t, m)
 	finishSelection(t, m, key(m, tea.KeyEnter))

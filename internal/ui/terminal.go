@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider"
+	"github.com/necsus/maki/internal/settings"
 	"github.com/necsus/maki/internal/version"
 )
 
@@ -34,8 +36,12 @@ func (s SessionInfo) providerLabel() string {
 		return "OpenCode Go"
 	case "ollama":
 		return "Ollama"
+	case "ollama-cloud":
+		return "Ollama Cloud"
 	case "omlx":
 		return "oMLX"
+	case "llama-cpp":
+		return "llama.cpp"
 	default:
 		return statusText(s.Provider)
 	}
@@ -43,7 +49,7 @@ func (s SessionInfo) providerLabel() string {
 
 func (s SessionInfo) modelLabel() string {
 	name := s.Provider
-	if name == "copilot" || name == "opencode" || name == "opencode-go" {
+	if name == "copilot" || name == "opencode" || name == "opencode-go" || name == "ollama-cloud" || name == "llama-cpp" {
 		name = s.providerLabel()
 	}
 	return statusText(name + " · " + s.Model)
@@ -72,7 +78,7 @@ func (s SessionInfo) WriteProfile(w io.Writer) error {
 	return nil
 }
 
-var ErrModelRequired = errors.New("-model is required outside full-screen mode")
+var ErrModelRequired = errors.New("-model is required")
 
 func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderActions) error {
 	output := newTerminalText(os.Stdout, "\x1b[32m")
@@ -84,7 +90,17 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 		// Ne jamais produire de code d’appareil si l’entrée ou stderr est redirigé.
 		actions.ConnectCopilot = nil
 	}
-	if session.Model == "" && !fullscreen {
+	keyPolicy := actionKeyPolicy(actions, session.Provider)
+	key, keyResolved := "", false
+	if !fullscreen && keyPolicy.Mode == provider.KeyRequired {
+		var err error
+		key, err = ResolveKey(session.Provider, keyPolicy)
+		if err != nil {
+			return err
+		}
+		keyResolved = true
+	}
+	if session.Model == "" && (!fullscreen || session.Provider == "llama-cpp") {
 		return ErrModelRequired
 	}
 	if fullscreen && (session.Model == "" || session.Provider == "copilot") {
@@ -94,6 +110,13 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 			}
 		}
 		return runTUI(ctx, nil, session, output.color != "", actions)
+	}
+	if !keyResolved && keyPolicy.Mode != provider.KeyNone {
+		var err error
+		key, err = ResolveKey(session.Provider, keyPolicy)
+		if err != nil {
+			return err
+		}
 	}
 	if debug || !fullscreen {
 		if err := session.WriteProfile(os.Stderr); err != nil {
@@ -105,16 +128,16 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 	if session.Provider == "copilot" && actions.ConnectCopilot != nil {
 		catalog, err = actions.ConnectCopilot(ctx, os.Stderr)
 	} else if session.Provider == "copilot" {
-		catalog, err = actions.WithoutLogin(ctx, session.Provider)
+		catalog, err = actions.WithoutLogin(ctx, session.Provider, key)
 	} else {
-		catalog, err = actions.Connect(ctx, session.Provider)
+		catalog, err = actions.Connect(ctx, session.Provider, key)
 	}
 	if err != nil {
-		return err
+		return keyFileError(err, key, session.Provider, keyPolicy)
 	}
 	a, err := catalog.Open(ctx, session.Model)
 	if err != nil {
-		return err
+		return keyFileError(err, key, session.Provider, keyPolicy)
 	}
 	if debug {
 		if err := session.writeDebugInfo(os.Stderr, buffered && output.color != ""); err != nil {
@@ -233,6 +256,18 @@ func (output *terminalText) runText(ctx context.Context, a *agent.Agent, r io.Re
 			}
 		}
 	}
+}
+
+func keyFileError(err error, key, name string, policy provider.KeyPolicy) error {
+	err = RedactError(err, key)
+	if err == nil || policy.Mode == provider.KeyNone || !errors.Is(err, provider.ErrKeyRejected) {
+		return err
+	}
+	path := settings.File()
+	if path == "" {
+		return err
+	}
+	return fmt.Errorf("%w; update the API key in %s", err, path)
 }
 
 func sameTerminal(stdout, stderr *os.File) bool {

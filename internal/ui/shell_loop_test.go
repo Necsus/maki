@@ -101,7 +101,7 @@ func TestBashProviderSwitchKeepsCompletedResultAndExcludesInterruptedAttempt(t *
 		answeredRead,
 	}}
 	m := newTUI(t.Context(), agent.NewFromCatalog(simulatedResponsesProvider{local}, "local"), SessionInfo{Provider: "ollama", Model: "local", Tools: selection}, false)
-	m.actions.Connect = func(context.Context, string) (Catalog, error) {
+	m.actions.Connect = func(context.Context, string, string) (Catalog, error) {
 		return Catalog{
 			List: func(context.Context) ([]string, error) { return []string{"distant"}, nil },
 			Pick: func(model string) *agent.Agent {

@@ -74,9 +74,8 @@ func (tr *openCodeTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 }
 
 func TestOpenCodeConversationRouting(t *testing.T) {
-	t.Setenv("OPENCODE_API_KEY", openCodeConversationKey)
 	tr := &openCodeTransport{}
-	p, err := provider.New("opencode", "", &http.Client{Transport: tr}, nil)
+	p, err := provider.New("opencode", "", openCodeConversationKey, &http.Client{Transport: tr}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,10 +118,9 @@ func TestOpenCodeConversationRouting(t *testing.T) {
 
 func TestOpenCodeGoConversationRouting(t *testing.T) {
 	path := temporaryChoicePath(t)
-	t.Setenv("OPENCODE_API_KEY", openCodeConversationKey)
 	tr := &openCodeTransport{goPlan: true}
 	var trace strings.Builder
-	p, err := provider.New("opencode-go", "", &http.Client{Transport: tr}, func(format string, args ...any) {
+	p, err := provider.New("opencode-go", "", openCodeConversationKey, &http.Client{Transport: tr}, func(format string, args ...any) {
 		fmt.Fprintf(&trace, format, args...)
 	})
 	if err != nil {
@@ -134,7 +132,7 @@ func TestOpenCodeGoConversationRouting(t *testing.T) {
 	}
 	m := newTUI(t.Context(), a, SessionInfo{Provider: "opencode-go", Model: "exact"}, false)
 	m.useChoiceFile()
-	m.actions.Connect = func(_ context.Context, name string) (Catalog, error) {
+	m.actions.Connect = func(_ context.Context, name, _ string) (Catalog, error) {
 		if name != "opencode-go" {
 			t.Fatalf("catalogue inattendu : %s", name)
 		}

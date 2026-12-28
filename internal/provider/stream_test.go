@@ -43,7 +43,7 @@ func (b *streamBody) Close() error {
 }
 
 func TestLocalChat(t *testing.T) {
-	t.Setenv("OMLX_API_KEY", "test-only")
+	t.Setenv("OMLX_API_KEY", "ignored-environment-key")
 	messages := []agent.Message{{Role: "user", Content: "Q"}}
 	for _, tc := range []struct{ name, host, auth string }{
 		{"ollama", "127.0.0.1:11434", ""},
@@ -85,7 +85,11 @@ func TestLocalChat(t *testing.T) {
 				}
 				return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
 			})}
-			p, err := New(tc.name, "", client, func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) })
+			key := ""
+			if tc.name == "omlx" {
+				key = "test-only"
+			}
+			p, err := New(tc.name, "", key, client, func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,7 +106,7 @@ func TestLocalChat(t *testing.T) {
 }
 
 func TestLocalChatErrors(t *testing.T) {
-	t.Setenv("OMLX_API_KEY", "")
+	t.Setenv("OMLX_API_KEY", "ignored-environment-key")
 	for _, name := range []string{"ollama", "omlx"} {
 		for _, tc := range []struct {
 			status             int
@@ -124,7 +128,7 @@ func TestLocalChatErrors(t *testing.T) {
 				}
 				return &http.Response{StatusCode: tc.status, Body: body}, nil
 			})}
-			p, err := New(name, "", client, nil)
+			p, err := New(name, "", "", client, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -138,7 +142,7 @@ func TestLocalChatErrors(t *testing.T) {
 }
 
 func TestCancelLocalChat(t *testing.T) {
-	t.Setenv("OMLX_API_KEY", "")
+	t.Setenv("OMLX_API_KEY", "ignored-environment-key")
 	for _, name := range []string{"ollama", "omlx"} {
 		ctx, cancel := context.WithCancel(t.Context())
 		body := &streamBody{Reader: strings.NewReader(first), next: func() io.Reader {
@@ -149,7 +153,7 @@ func TestCancelLocalChat(t *testing.T) {
 			defer req.Body.Close()
 			return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
 		})}
-		p, err := New(name, "", client, nil)
+		p, err := New(name, "", "", client, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -92,7 +92,7 @@ func (tr *localTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 
 func TestLocalContextFooter(t *testing.T) {
 	tr := &localTransport{}
-	p, err := provider.New("ollama", "", &http.Client{Transport: tr}, nil)
+	p, err := provider.New("ollama", "", "", &http.Client{Transport: tr}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,12 +120,11 @@ func TestLocalContextFooter(t *testing.T) {
 }
 
 func TestLocalContextRequests(t *testing.T) {
-	t.Setenv("OMLX_API_KEY", "")
 	names := []string{"ollama", "omlx"}
 	for i, name := range names {
 		t.Run(name, func(t *testing.T) {
 			tr := &localTransport{}
-			p, err := provider.New(name, "", &http.Client{Transport: tr}, nil)
+			p, err := provider.New(name, "", "", &http.Client{Transport: tr}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -186,7 +185,7 @@ func TestLocalContextRequests(t *testing.T) {
 func checkLocalProviderChange(t *testing.T, name string, current *agent.Conversation, reply responses.InputItem) {
 	t.Helper()
 	tr := &localTransport{}
-	p, err := provider.New(name, "", &http.Client{Transport: tr}, nil)
+	p, err := provider.New(name, "", "", &http.Client{Transport: tr}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

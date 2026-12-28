@@ -27,12 +27,11 @@ func openCodeForTest(t *testing.T, roundTrip transportFunc, trace io.Writer) Cat
 
 func openCodeOfferForTest(t *testing.T, name string, roundTrip transportFunc, trace io.Writer) Catalog {
 	t.Helper()
-	t.Setenv("OPENCODE_API_KEY", fakeOpenCodeKey)
 	var log func(string, ...any)
 	if trace != nil {
 		log = func(format string, args ...any) { fmt.Fprintf(trace, format, args...) }
 	}
-	p, err := New(name, "", &http.Client{Transport: roundTrip}, log)
+	p, err := New(name, "", fakeOpenCodeKey, &http.Client{Transport: roundTrip}, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,10 +58,13 @@ func TestOpenCodeMissingOrInvalidKey(t *testing.T) {
 		t.Fatal("appel réseau sans clé valide")
 		return nil, nil
 	})}
-	for _, key := range []string{"", "\t ", "invalide\nconfidentiel"} {
-		t.Setenv("OPENCODE_API_KEY", key)
-		p, err := New("opencode", "", client, nil)
-		if p != nil || err == nil || !strings.Contains(err.Error(), "OPENCODE_API_KEY") || strings.Contains(err.Error(), "confidentiel") {
+	for _, tc := range []struct{ key, want string }{
+		{"", "missing"}, {"\t ", "missing"}, {"invalide\nconfidentiel", "invalid"},
+	} {
+		t.Setenv("OPENCODE_API_KEY", fakeOpenCodeKey)
+		p, err := New("opencode", "", tc.key, client, nil)
+		if p != nil || err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "confidentiel") ||
+			strings.Contains(err.Error(), "OPENCODE_API_KEY") {
 			t.Fatalf("fournisseur créé ou erreur incorrecte : %T, %v", p, err)
 		}
 	}
@@ -130,7 +132,7 @@ func TestOpenCodeHTTPFailures(t *testing.T) {
 		status int
 		want   string
 	}{
-		{0, "could not reach"}, {401, "OPENCODE_API_KEY rejected"}, {402, "insufficient credits"},
+		{0, "could not reach"}, {401, "API key rejected"}, {402, "insufficient credits"},
 		{403, "forbidden"}, {429, "rate limit reached"}, {307, "redirect refused"},
 	} {
 		for _, post := range []bool{false, true} {

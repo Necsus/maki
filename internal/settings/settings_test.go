@@ -1,0 +1,122 @@
+package settings
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestMissingSettingsFileHasNoKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "absent", "settings.json")
+	key, err := ReadKey(path, "opencode")
+	if err != nil || key != "" {
+		t.Fatalf("clé %q, erreur %v", key, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("la lecture ne doit pas créer le fichier : %v", err)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatalf("la lecture ne doit pas créer le répertoire : %v", err)
+	}
+}
+
+func TestSaveKeyCreatesRestrictedFileAndPreservesEntries(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".maki", "settings.json")
+	if err := SaveKey(path, "omlx", "ancienne-valeur"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveKey(path, "opencode", "nouvelle-valeur"); err != nil {
+		t.Fatal(err)
+	}
+	for provider, want := range map[string]string{"omlx": "ancienne-valeur", "opencode": "nouvelle-valeur"} {
+		got, err := ReadKey(path, provider)
+		if err != nil || got != want {
+			t.Fatalf("%s : %q, %v", provider, got, err)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		file, err := os.Stat(path)
+		if err != nil || file.Mode().Perm() != 0600 {
+			t.Fatalf("droits du fichier : %v, %v", file, err)
+		}
+		dir, err := os.Stat(filepath.Dir(path))
+		if err != nil || dir.Mode().Perm() != 0700 {
+			t.Fatalf("droits du répertoire : %v, %v", dir, err)
+		}
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(entries) != 1 || entries[0].Name() != "settings.json" {
+		t.Fatalf("fichiers temporaires restants : %v, %v", entries, err)
+	}
+	var raw map[string]string
+	data, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(data, &raw) != nil || len(raw) != 2 {
+		t.Fatalf("contenu JSON invalide : %s, %v", data, err)
+	}
+}
+
+func TestMalformedSettingsFileIsNotOverwritten(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".maki", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const invalid = `{"opencode":"valeur-sensible"`
+	if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if key, err := ReadKey(path, "opencode"); err == nil || key != "" || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), "valeur-sensible") {
+		t.Fatalf("lecture mal formée : %q, %v", key, err)
+	}
+	if err := SaveKey(path, "omlx", "nouvelle"); err == nil || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), "valeur-sensible") {
+		t.Fatalf("écriture mal formée : %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != invalid {
+		t.Fatalf("fichier modifié : %q, %v", data, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(entries) != 1 || entries[0].Name() != "settings.json" {
+		t.Fatalf("fichiers temporaires restants : %v, %v", entries, err)
+	}
+}
+
+func TestInvalidSettingsShapeRejected(t *testing.T) {
+	for _, invalid := range []string{
+		``, `null`, `[]`, `{} {}`, `{"opencode":null}`, `{"opencode":42}`, `{"opencode":{}}`,
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadKey(path, "opencode"); err == nil || !strings.Contains(err.Error(), path) {
+			t.Fatalf("%q accepté ou erreur sans chemin : %v", invalid, err)
+		}
+		if err := SaveKey(path, "opencode", "clé"); err == nil {
+			t.Fatalf("%q écrasé", invalid)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || string(data) != invalid {
+			t.Fatalf("%q modifié : %q, %v", invalid, data, err)
+		}
+	}
+}
+
+func TestSettingsPathMustBeRegularFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadKey(path, "opencode"); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("répertoire accepté : %v", err)
+	}
+	if err := SaveKey(path, "opencode", "clé"); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("répertoire écrasé : %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		t.Fatalf("répertoire remplacé : %v, %v", info, err)
+	}
+}

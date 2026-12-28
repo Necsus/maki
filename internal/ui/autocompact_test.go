@@ -138,7 +138,6 @@ func TestAutoCompactFailed(t *testing.T) {
 }
 
 func TestAutoCompactNotTransferred(t *testing.T) {
-	t.Setenv("OMLX_API_KEY", "")
 	tr := &localTransport{window: 8192, streams: []string{measuredAnswer(6144), compactStream}}
 	m := newTUI(t.Context(), readAgent(t, "ollama", &localTransport{}), SessionInfo{Provider: "ollama", Model: "test"}, false)
 	enableAutoCompact(t, m)

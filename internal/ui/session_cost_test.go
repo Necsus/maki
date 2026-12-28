@@ -152,7 +152,6 @@ func (r waitCostStream) Read([]byte) (int, error) {
 }
 
 func TestSessionCostOpenCode(t *testing.T) {
-	t.Setenv("OPENCODE_API_KEY", openCodeConversationKey)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	waiting := make(chan struct{})
@@ -184,7 +183,7 @@ func TestSessionCostOpenCode(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(stream)}, nil
 	})
-	p, err := provider.New("opencode", "", &http.Client{Transport: tr}, nil)
+	p, err := provider.New("opencode", "", openCodeConversationKey, &http.Client{Transport: tr}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

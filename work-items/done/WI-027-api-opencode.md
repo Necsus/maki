@@ -6,7 +6,7 @@ Utiliser les crédits d’un espace OpenCode depuis Maki avec `maki -provider op
 
 ## Périmètre
 
-Proposition à confirmer avant implémentation : lire la clé de la Console dans `OPENCODE_API_KEY`. Obtenir l’accord de l’auteur pour cette authentification. Aucun réglage de facturation à modifier.
+Lire la clé de la Console dans `~/.maki/settings.json` sous l’entrée `opencode`, saisie dans un panneau masqué à la première sélection explicite ([WI-101](WI-101-cles-api-des-fournisseurs.md)). Aucun réglage de facturation à modifier.
 
 - Raccorder `opencode` à [`provider.New`](../../internal/provider/provider.go), aux arguments et à l’aide. Afficher « OpenCode (à l’usage) ». Exiger temporairement `-model` jusqu’au WI-029. Le forfait Go relève du WI-028.
 - Lire le [catalogue](https://opencode.ai/docs/console/api/models/) authentifié avec `GET https://opencode.ai/inference/v1/models`. Retenir les modèles de conversation texte payants utilisables par un client tiers. Vérifier l’identifiant exact sans génération. `-model '?'` permet de découvrir les identifiants retenus.
@@ -15,7 +15,7 @@ Proposition à confirmer avant implémentation : lire la clé de la Console dans
 
 ## Contraintes
 
-- Envoyer la clé uniquement dans `Authorization: Bearer` à l’origine HTTPS prévue. Refuser les redirections. Ne jamais utiliser une URL fournie par le catalogue. Ni clé ni en-têtes dans les arguments, l’état mémorisé, les traces ou les erreurs. Ne pas lire les fichiers d’authentification d’OpenCode.
+- Envoyer la clé uniquement dans `Authorization: Bearer` à l’origine HTTPS prévue. Refuser les redirections. Ne jamais utiliser une URL fournie par le catalogue. Ni clé ni en-têtes dans les arguments, `state.json`, les traces ou les erreurs. Ne conserver la clé que dans `~/.maki/settings.json`. Ne pas lire les fichiers d’authentification d’OpenCode.
 - Les modèles de chat gratuits sont réservés au client OpenCode. Ne pas déduire l’éligibilité du seul nom du modèle. En cas de métadonnées insuffisantes, écarter les entrées ambiguës et signaler un catalogue inexploitable si nécessaire.
 - Identifier Maki avec son `User-Agent`. Envoyer un `x-opencode-session` opaque et stable pour chaque conversation, sans information locale. Une nouvelle conversation après `/clear`, un nouveau lancement et chaque ligne redirigée ont des identifiants distincts. Ne pas conserver cet identifiant sur disque.
 - Respecter les [règles du contexte](../../GUIDE.md#contexte-et-cache). Attendre `response.completed`. Préserver la distinction entre mesure absente et zéro ; utiliser `limit.context` du modèle vérifié si disponible. Ne pas confondre tokens facturés et occupation du contexte.
@@ -31,7 +31,7 @@ Exécuter `go test ./...` selon le [README](../../README.md#tests), avec transpo
 
 ## Acceptation fonctionnelle — Auteur de Maki
 
-- Sans clé configurée, lancer `maki -provider opencode -model '?'` : Maki nomme la variable attendue sans ouvrir de navigateur.
+- Sans clé enregistrée dans `~/.maki/settings.json`, lancer `maki -provider opencode -model '?'` : Maki nomme le fichier à renseigner sans ouvrir de navigateur.
 - Avec un accès autorisé, relancer la commande : les identifiants de conversation payants sont proposés sans génération. Un modèle inconnu ne déclenche aucune substitution.
 - Si tu acceptes le coût, choisir un de ces identifiants et poser une question de programmation non sensible en plein écran : « OpenCode (à l’usage) » et le modèle sont visibles, le texte arrive progressivement et `/context` montre le tour terminé.
 - Consulter l’historique d’utilisation de la Console : rapprocher la requête du modèle et du débit observés. L’affichage de Maki seul ne prouve pas le montant facturé.

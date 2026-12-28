@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -35,13 +34,15 @@ type openCode struct {
 
 var openCodeBearerToken = regexp.MustCompile(`^[A-Za-z0-9._~+/-]+=*$`)
 
-func newOpenCode(goPlan bool, client *http.Client, trace func(string, ...any)) (Catalog, error) {
-	p := &openCode{key: strings.TrimSpace(os.Getenv("OPENCODE_API_KEY")), trace: trace, goPlan: goPlan}
+var openCodeKeyPolicy = KeyPolicy{Mode: KeyRequired, Valid: openCodeBearerToken.MatchString}
+
+func newOpenCode(goPlan bool, key string, client *http.Client, trace func(string, ...any)) (Catalog, error) {
+	p := &openCode{key: strings.TrimSpace(key), trace: trace, goPlan: goPlan}
 	if p.key == "" {
-		return nil, fmt.Errorf("%s: set OPENCODE_API_KEY to a Console key", p.label())
+		return nil, fmt.Errorf("%s: API key missing", p.label())
 	}
 	if !openCodeBearerToken.MatchString(p.key) {
-		return nil, fmt.Errorf("%s: invalid OPENCODE_API_KEY format", p.label())
+		return nil, fmt.Errorf("%s: invalid API key format", p.label())
 	}
 	if client == nil {
 		client = http.DefaultClient
@@ -124,11 +125,11 @@ func (p *openCode) request(ctx context.Context, method, path string, body []byte
 func openCodeHTTPError(status int) error {
 	switch status {
 	case http.StatusUnauthorized:
-		return errors.New("OpenCode: OPENCODE_API_KEY rejected (HTTP 401)")
+		return rejectKey("OpenCode: API key rejected (HTTP 401)")
 	case http.StatusPaymentRequired:
 		return errors.New("OpenCode: insufficient credits (HTTP 402)")
 	case http.StatusForbidden:
-		return errors.New("OpenCode: forbidden (HTTP 403); check key permissions and model access")
+		return rejectKey("OpenCode: forbidden (HTTP 403); check key permissions and model access")
 	case http.StatusTooManyRequests:
 		return errors.New("OpenCode: rate limit reached (HTTP 429)")
 	default:

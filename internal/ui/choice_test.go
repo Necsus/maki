@@ -58,7 +58,7 @@ func TestRememberInteractiveChoices(t *testing.T) {
 	b := &modelBackend{models: []string{"first", "second", "third"}}
 	start := func() *tui {
 		m := newTUI(t.Context(), nil, SessionInfo{Profile: "default"}, false)
-		m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+		m.actions.Connect = func(context.Context, string, string) (Catalog, error) { return b.catalog(), nil }
 		m.actions.WithoutLogin = m.actions.Connect
 		m.useChoiceFile()
 		return m
@@ -110,7 +110,7 @@ func TestRememberInteractiveChoices(t *testing.T) {
 	pickModel(t, m)
 	m = restart("ollama", "third")
 	submitModelTest(m, "/provider")
-	key(m, tea.KeyDown)
+	focusProvider(t, m, "omlx")
 	finishSelection(t, m, key(m, tea.KeyEnter))
 	key(m, tea.KeyDown)
 	pickModel(t, m)
@@ -132,11 +132,11 @@ func TestRestoreWithoutLogin(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newTUI(t.Context(), nil, SessionInfo{Profile: "default"}, false)
 			m.lastChoice = modelChoice{Provider: "openai", Model: "second"}
-			m.actions.Connect = func(context.Context, string) (Catalog, error) {
+			m.actions.Connect = func(context.Context, string, string) (Catalog, error) {
 				t.Fatal("connexion interactive sans choix explicite")
 				return Catalog{}, nil
 			}
-			m.actions.WithoutLogin = func(_ context.Context, name string) (Catalog, error) {
+			m.actions.WithoutLogin = func(_ context.Context, name, _ string) (Catalog, error) {
 				if name != "openai" {
 					t.Fatalf("fournisseur inattendu : %s", name)
 				}
@@ -163,7 +163,7 @@ func TestCancelRestoreIgnoresLateVerification(t *testing.T) {
 	b := &modelBackend{models: []string{"first", "second"}}
 	m := newTUI(t.Context(), nil, SessionInfo{}, false)
 	m.lastChoice = modelChoice{Provider: "omlx", Model: "second"}
-	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+	m.actions.Connect = func(context.Context, string, string) (Catalog, error) { return b.catalog(), nil }
 	m.actions.WithoutLogin = m.actions.Connect
 	verify := finishSelection(t, m, m.Init())
 	late := verify()
@@ -192,7 +192,7 @@ func TestChoiceWithArguments(t *testing.T) {
 	} {
 		b := &modelBackend{models: []string{"first", tc.model}}
 		m := newTUI(t.Context(), nil, SessionInfo{Provider: tc.provider}, false)
-		m.actions.Connect = func(_ context.Context, name string) (Catalog, error) {
+		m.actions.Connect = func(_ context.Context, name, _ string) (Catalog, error) {
 			if name != tc.provider {
 				t.Fatalf("-provider ignoré : %s", name)
 			}
@@ -233,7 +233,7 @@ func TestInvalidChoiceIgnoredUntilSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 		m := newTUI(t.Context(), nil, SessionInfo{}, false)
-		m.actions.Connect = func(context.Context, string) (Catalog, error) {
+		m.actions.Connect = func(context.Context, string, string) (Catalog, error) {
 			t.Fatal("connexion à partir d’un fichier invalide")
 			return Catalog{}, nil
 		}
@@ -288,7 +288,7 @@ func TestChoiceFileUnavailable(t *testing.T) {
 	}
 	b := &modelBackend{models: []string{"first"}}
 	m := newTUI(t.Context(), nil, SessionInfo{Provider: "omlx"}, false)
-	m.actions.Connect = func(context.Context, string) (Catalog, error) { return b.catalog(), nil }
+	m.actions.Connect = func(context.Context, string, string) (Catalog, error) { return b.catalog(), nil }
 	m.useChoiceFile()
 	finishSelection(t, m, m.Init())
 	pickModel(t, m)
@@ -326,7 +326,7 @@ func TestRedirectedInputIgnoresChoice(t *testing.T) {
 	os.Stdin = input
 	defer func() { os.Stdin = previous }()
 	b := &modelBackend{}
-	actions := ProviderActions{Connect: func(context.Context, string) (Catalog, error) { return b.catalog(), nil }}
+	actions := ProviderActions{Connect: func(context.Context, string, string) (Catalog, error) { return b.catalog(), nil }}
 	if err := Run(t.Context(), SessionInfo{}, false, actions); !errors.Is(err, ErrModelRequired) {
 		t.Fatalf("-model doit rester obligatoire : %v", err)
 	}

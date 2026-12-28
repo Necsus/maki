@@ -124,7 +124,6 @@ func TestToolCatalogInspectionAndDispatch(t *testing.T) {
 
 func checkToolCatalogTurn(t *testing.T, name string) {
 	t.Helper()
-	t.Setenv("OMLX_API_KEY", "")
 	called := 0
 	fake := syntheticTool(func(_ context.Context, args map[string]any) (string, error) {
 		called++
@@ -137,7 +136,7 @@ func checkToolCatalogTurn(t *testing.T, name string) {
 	window, lookups := 65536, []int(nil)
 	if name == "ollama" || name == "omlx" {
 		var err error
-		p, err = provider.New(name, "", &http.Client{Transport: tr}, nil)
+		p, err = provider.New(name, "", "", &http.Client{Transport: tr}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

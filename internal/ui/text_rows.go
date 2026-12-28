@@ -54,6 +54,9 @@ func (rows *textRows) wrapped(source, rendered string, inset int, mode wrapMode)
 	padded := mode == questionWrap || mode == answerWrap
 	start, end := len(*rows), len(*rows)+strings.Count(rendered, "\n")
 	for line := range strings.SplitSeq(rendered, "\n") {
+		// Le rendu Markdown fournit des lignes stylées : les séquences ANSI ne
+		// comptent ni dans le texte visible ni dans sa correspondance.
+		line = ansi.Strip(line)
 		if mode == questionWrap {
 			// La bulle de question a une ligne de marge en haut et en bas.
 			if len(*rows) == start || len(*rows) == end || len(line) < 2*inset {

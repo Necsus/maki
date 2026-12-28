@@ -29,7 +29,7 @@ const (
 
 func readAgent(t *testing.T, name string, tr *localTransport) *agent.Agent {
 	t.Helper()
-	p, err := provider.New(name, "", &http.Client{Transport: tr}, nil)
+	p, err := provider.New(name, "", "", &http.Client{Transport: tr}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,6 @@ func checkReadSchema(t *testing.T, request responses.Request) {
 }
 
 func TestReadToolNotAdvertised(t *testing.T) {
-	t.Setenv("OMLX_API_KEY", "")
 	const unknown = "tool support unknown"
 	const unsupported = "provider or model does not support tools"
 	for _, tc := range []struct{ provider, show, reason string }{

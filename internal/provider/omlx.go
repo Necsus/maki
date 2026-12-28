@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider/responses"
 )
+
+var omlxKeyPolicy = KeyPolicy{Mode: KeyOptional, Valid: regexp.MustCompile(`^[\x21-\x7e]+$`).MatchString}
 
 type omlx struct{ api localAPI }
 
@@ -124,7 +127,7 @@ func (o omlx) request(ctx context.Context, method, path string, payload any) (*h
 	}
 	switch response.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return nil, fmt.Errorf("oMLX: access denied (HTTP %d), check OMLX_API_KEY", response.StatusCode)
+		return nil, rejectKey(fmt.Sprintf("oMLX: access denied (HTTP %d)", response.StatusCode))
 	default:
 		return nil, fmt.Errorf("oMLX: HTTP %d on %s", response.StatusCode, path)
 	}
