@@ -67,11 +67,12 @@ func runSelection(t *testing.T, m *tui, cmd tea.Cmd) {
 
 func TestKeyPromptForRequiredAndOptionalProviders(t *testing.T) {
 	const typedKey = "oc_sk_test-valid-1"
-	for _, name := range []string{"opencode", "opencode-go", "omlx"} {
+	for _, name := range []string{"opencode", "opencode-go", "omlx", "ollama-cloud"} {
 		t.Run(name, func(t *testing.T) {
 			path := temporaryChoicePath(t)
 			t.Setenv("OPENCODE_API_KEY", "env-must-be-ignored")
 			t.Setenv("OMLX_API_KEY", "env-must-be-ignored")
+			t.Setenv("OLLAMA_API_KEY", "env-must-be-ignored")
 			h := &keyedHarness{require: map[string]bool{"omlx": true}}
 			m := newTUI(t.Context(), nil, SessionInfo{}, false)
 			m.actions = h.actions()
@@ -93,7 +94,7 @@ func TestKeyPromptForRequiredAndOptionalProviders(t *testing.T) {
 			view := m.View()
 			if !strings.Contains(view, KeyLabel(name)) || !strings.Contains(view, settingsDisplayPath()) ||
 				strings.Contains(view, "OPENCODE_API_KEY") || strings.Contains(view, "OMLX_API_KEY") ||
-				strings.Contains(view, "env-must-be-ignored") {
+				strings.Contains(view, "OLLAMA_API_KEY") || strings.Contains(view, "env-must-be-ignored") {
 				t.Fatalf("panneau incomplet ou sensible : %s", view)
 			}
 			if _, err := os.Stat(settings.File()); !os.IsNotExist(err) {

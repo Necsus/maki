@@ -130,8 +130,7 @@ func TestStartupSelectors(t *testing.T) {
 				if cmd != nil || len(chosen) != 0 || !strings.Contains(m.View(), "Select a provider") {
 					t.Fatal("contacts before provider selection")
 				}
-				key(m, tea.KeyDown)
-				key(m, tea.KeyDown)
+				focusProvider(t, m, "omlx")
 				cmd = key(m, tea.KeyEnter)
 			}
 			finishSelection(t, m, cmd)
@@ -247,7 +246,7 @@ func TestCatalogErrorWrapsOnResize(t *testing.T) {
 	m := selectionTestTUI(t, "ollama", &modelBackend{listErr: errors.New(problem)})
 	finishModelTurn(t, m, "Q1")
 	submitModelTest(m, "/provider")
-	key(m, tea.KeyDown)
+	focusProvider(t, m, "omlx")
 	finishSelection(t, m, key(m, tea.KeyEnter))
 
 	for _, width := range []int{48, 120} {

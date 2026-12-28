@@ -44,8 +44,11 @@ func checkOllamaCloudRequest(t *testing.T, req *http.Request, method, url string
 		t.Fatalf("destination, méthode ou autorisation incorrectes : %s %s", req.Method, req.URL)
 	}
 	if method == http.MethodPost {
-		if req.GetBody != nil || req.Header.Get("Content-Type") != "application/json" || req.Header.Get("Accept") != "text/event-stream" {
-			t.Fatal("requête Responses incorrecte ou rejouable")
+		if req.GetBody != nil || req.Header.Get("Content-Type") != "application/json" {
+			t.Fatal("requête POST incorrecte ou rejouable")
+		}
+		if req.URL.Path == "/v1/responses" && req.Header.Get("Accept") != "text/event-stream" {
+			t.Fatal("requête Responses sans Accept text/event-stream")
 		}
 	} else if req.Body != nil && req.Body != http.NoBody {
 		t.Fatal("le catalogue ne reçoit pas de corps")
@@ -97,39 +100,118 @@ func TestLocalOllamaIgnoresCloudKey(t *testing.T) {
 }
 
 func TestOllamaCloudCatalog(t *testing.T) {
-	const body = `{"models":[
-		{"name":"alpha","capabilities":["completion","tools","thinking"]},
-		{"name":"beta","capabilities":["completion"]},
+	const tagsBody = `{"models":[
+		{"name":"alpha"},
+		{"name":"beta"},
 		{"name":"gamma"}
 	]}`
-	calls := 0
+	showBodies := map[string]struct {
+		status int
+		body   string
+	}{
+		"alpha":   {http.StatusOK, `{"capabilities":["completion","tools","thinking"],"thinking":{"values":["low","medium","high"],"default":"medium"}}`},
+		"beta":    {http.StatusOK, `{"capabilities":["completion","thinking"],"thinking":{"values":[false,true],"default":false}}`},
+		"gamma":   {http.StatusOK, `{"capabilities":["completion"]}`},
+		"delta":   {http.StatusOK, `{}`},
+		"invalid": {http.StatusOK, `<html>` + fakeOllamaCloudKey},
+		"Zeta":    {http.StatusNotFound, `{"error":"model 'Zeta' not found. Try glm-5.3-flash:cloud. ` + fakeOllamaCloudKey + `"}`},
+	}
+	tagsCalls, showCalls := 0, 0
 	var trace strings.Builder
 	p := ollamaCloudForTest(t, func(req *http.Request) (*http.Response, error) {
-		calls++
-		checkOllamaCloudRequest(t, req, http.MethodGet, "https://ollama.com/api/tags")
-		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+		switch req.URL.Path {
+		case "/api/tags":
+			tagsCalls++
+			checkOllamaCloudRequest(t, req, http.MethodGet, "https://ollama.com/api/tags")
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(tagsBody))}, nil
+		case "/api/show":
+			showCalls++
+			defer req.Body.Close()
+			checkOllamaCloudRequest(t, req, http.MethodPost, "https://ollama.com/api/show")
+			var payload map[string]string
+			if err := json.NewDecoder(req.Body).Decode(&payload); err != nil || payload["model"] == "" {
+				t.Fatalf("corps /api/show invalide : %v (%v)", payload, err)
+			}
+			entry := showBodies[payload["model"]]
+			return &http.Response{StatusCode: entry.status, Body: io.NopCloser(strings.NewReader(entry.body))}, nil
+		default:
+			t.Fatalf("requête inattendue : %s %s", req.Method, req.URL)
+			return nil, nil
+		}
 	}, &trace)
+	checker, ok := p.(agent.ModelPickerChecker)
+	if !ok || !checker.CheckModelOnPick() {
+		t.Fatal("Ollama Cloud doit vérifier le modèle à la sélection pour lire thinking.values")
+	}
 	ids, err := p.ListModels(t.Context())
 	if err != nil || !slices.Equal(ids, []string{"alpha", "beta", "gamma"}) {
 		t.Fatalf("catalogue = %v, erreur %v", ids, err)
 	}
-	if caps, err := p.CheckModel(t.Context(), "alpha"); err != nil || caps.Tools != agent.ToolsSupported || caps.Local || caps.StaticWindow != 0 {
+	wantAlpha := []agent.ReasoningEffort{agent.ReasoningLow, agent.ReasoningMedium, agent.ReasoningHigh}
+	if caps, err := p.CheckModel(t.Context(), "alpha"); err != nil || caps.Tools != agent.ToolsSupported || caps.Local || caps.StaticWindow != 0 ||
+		!slices.Equal(caps.ReasoningEfforts, wantAlpha) {
 		t.Fatalf("capacités alpha : %+v, %v", caps, err)
 	}
-	if caps, err := p.CheckModel(t.Context(), "beta"); err != nil || caps.Tools != agent.ToolsUnsupported || caps.Local {
+	wantBeta := []agent.ReasoningEffort{agent.ReasoningOff, agent.ReasoningOn}
+	if caps, err := p.CheckModel(t.Context(), "beta"); err != nil || caps.Tools != agent.ToolsUnsupported || caps.Local ||
+		!slices.Equal(caps.ReasoningEfforts, wantBeta) {
 		t.Fatalf("capacités beta : %+v, %v", caps, err)
 	}
-	if caps, err := p.CheckModel(t.Context(), "gamma"); err != nil || caps.Tools != agent.ToolsUnknown || caps.Local {
+	if caps, err := p.CheckModel(t.Context(), "gamma"); err != nil || caps.Tools != agent.ToolsUnsupported || caps.Local || len(caps.ReasoningEfforts) != 0 {
 		t.Fatalf("capacités gamma : %+v, %v", caps, err)
 	}
+	if caps, err := p.CheckModel(t.Context(), "delta"); err != nil || caps.Tools != agent.ToolsUnknown || caps.Local || len(caps.ReasoningEfforts) != 0 {
+		t.Fatalf("capacités delta : %+v, %v", caps, err)
+	}
+	if _, err := p.CheckModel(t.Context(), "invalid"); err == nil || strings.Contains(err.Error(), fakeOllamaCloudKey) {
+		t.Fatalf("/api/show invalide accepté ou fuyant : %v", err)
+	}
 	if _, err := p.CheckModel(t.Context(), "Zeta"); !errors.Is(err, agent.ErrModelUnavailable) ||
-		!strings.Contains(err.Error(), "-model '?'") {
+		!strings.Contains(err.Error(), "-model '?'") || strings.Contains(err.Error(), ":cloud") || strings.Contains(err.Error(), fakeOllamaCloudKey) {
 		t.Fatalf("modèle absent : %v", err)
 	}
-	if calls != 5 || !strings.Contains(trace.String(), ">>> GET https://ollama.com/api/tags") {
-		t.Fatalf("appels %d, trace %q", calls, trace.String())
+	if tagsCalls != 1 || showCalls != 6 || !strings.Contains(trace.String(), ">>> GET https://ollama.com/api/tags") ||
+		!strings.Contains(trace.String(), ">>> POST https://ollama.com/api/show") {
+		t.Fatalf("appels tags=%d show=%d, trace %q", tagsCalls, showCalls, trace.String())
 	}
 	assertOllamaCloudSafe(t, trace.String())
+}
+
+func TestOllamaCloudShowHTTPFailures(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		want   string
+	}{
+		{0, "could not reach"}, {401, "API key rejected"}, {402, "insufficient credits"},
+		{403, "access forbidden"}, {404, "not found"}, {429, "rate limit reached"}, {307, "redirect refused"},
+	} {
+		t.Run(fmt.Sprintf("HTTP_%d", tc.status), func(t *testing.T) {
+			var trace strings.Builder
+			calls := 0
+			body := &streamBody{Reader: strings.NewReader("Erreur brute :cloud avec " + fakeOllamaCloudKey)}
+			p := ollamaCloudForTest(t, func(req *http.Request) (*http.Response, error) {
+				calls++
+				defer req.Body.Close()
+				checkOllamaCloudRequest(t, req, http.MethodPost, "https://ollama.com/api/show")
+				if tc.status == 0 {
+					return nil, errors.New("Authorization: Bearer " + fakeOllamaCloudKey)
+				}
+				return &http.Response{
+					StatusCode: tc.status,
+					Body:       body,
+					Header:     http.Header{"Location": {"https://ailleurs.example/" + fakeOllamaCloudKey}},
+				}, nil
+			}, &trace)
+			_, err := p.CheckModel(t.Context(), "exact")
+			if calls != 1 || err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), ":cloud") || (tc.status != 0 && !body.closed) {
+				t.Fatalf("appels %d, erreur %v, corps fermé %t", calls, err, body.closed)
+			}
+			if tc.status == 401 && !errors.Is(err, ErrKeyRejected) {
+				t.Fatalf("401 sans ErrKeyRejected : %v", err)
+			}
+			assertOllamaCloudSafe(t, trace.String()+err.Error())
+		})
+	}
 }
 
 func TestOllamaCloudCatalogEmptyOrInvalid(t *testing.T) {
@@ -256,6 +338,39 @@ func TestOllamaCloudChat(t *testing.T) {
 				t.Fatal("trace de complétion manquante")
 			}
 			assertOllamaCloudSafe(t, trace.String())
+		})
+	}
+}
+
+func TestOllamaCloudChatReasoning(t *testing.T) {
+	for _, tc := range []struct {
+		effort agent.ReasoningEffort
+		want   string
+		hasKey bool
+	}{
+		{agent.ReasoningDefault, "", false},
+		{agent.ReasoningLow, `"low"`, true},
+		{agent.ReasoningOn, "true", true},
+		{agent.ReasoningOff, "false", true},
+	} {
+		t.Run(string(tc.effort), func(t *testing.T) {
+			p := ollamaCloudForTest(t, func(req *http.Request) (*http.Response, error) {
+				defer req.Body.Close()
+				checkOllamaCloudRequest(t, req, http.MethodPost, "https://ollama.com/v1/responses")
+				var raw map[string]json.RawMessage
+				if err := json.NewDecoder(req.Body).Decode(&raw); err != nil {
+					t.Fatal(err)
+				}
+				got, exists := raw["think"]
+				if exists != tc.hasKey || (tc.hasKey && string(got) != tc.want) {
+					t.Fatalf("think=%s (present=%t), attendu %s (present=%t)", got, exists, tc.want, tc.hasKey)
+				}
+				body := first + `data: {"type":"response.completed","response":{"status":"completed"}}` + "\n\n"
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}, nil)
+			if _, err := p.Chat(t.Context(), "exact", agent.Prompt{Reasoning: tc.effort}, io.Discard); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

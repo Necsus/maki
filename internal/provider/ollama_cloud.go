@@ -19,6 +19,7 @@ import (
 const (
 	ollamaCloudOrigin    = "https://ollama.com"
 	ollamaCloudCatalog   = "/api/tags"
+	ollamaCloudShow      = "/api/show"
 	ollamaCloudResponses = "/v1/responses"
 )
 
@@ -107,20 +108,10 @@ func (c *ollamaCloud) request(ctx context.Context, method, path string, body []b
 }
 
 type ollamaCloudModel struct {
-	Name         string   `json:"name"`
-	Capabilities []string `json:"capabilities"`
+	Name string `json:"name"`
 }
 
-func (m ollamaCloudModel) capabilities() agent.ModelCapabilities {
-	caps := agent.ModelCapabilities{}
-	if m.Capabilities != nil {
-		caps.Tools = agent.ToolsUnsupported
-		if slices.Contains(m.Capabilities, "tools") {
-			caps.Tools = agent.ToolsSupported
-		}
-	}
-	return caps
-}
+func (*ollamaCloud) CheckModelOnPick() bool { return true }
 
 func (c *ollamaCloud) models(ctx context.Context) ([]ollamaCloudModel, error) {
 	response, err := c.request(ctx, http.MethodGet, ollamaCloudCatalog, nil)
@@ -168,16 +159,45 @@ func (c *ollamaCloud) CheckModel(ctx context.Context, model string) (agent.Model
 	if c.containsKey(model) {
 		return agent.ModelCapabilities{}, errors.New("Ollama Cloud: do not pass the API key in -model")
 	}
-	entries, err := c.models(ctx)
+	body, err := json.Marshal(map[string]string{"model": model})
+	if err != nil {
+		return agent.ModelCapabilities{}, errors.New("Ollama Cloud: could not encode the request")
+	}
+	response, err := c.request(ctx, http.MethodPost, ollamaCloudShow, body)
 	if err != nil {
 		return agent.ModelCapabilities{}, err
 	}
-	for _, entry := range entries {
-		if entry.Name == model {
-			return entry.capabilities(), ctx.Err()
-		}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return agent.ModelCapabilities{}, ollamaCloudStatusError(response.StatusCode, model)
 	}
-	return agent.ModelCapabilities{}, fmt.Errorf("Ollama Cloud: %w: %q; use -provider ollama-cloud -model '?'", agent.ErrModelUnavailable, model)
+	data, err := readBody(response)
+	if err != nil {
+		if ctx.Err() != nil {
+			return agent.ModelCapabilities{}, ctx.Err()
+		}
+		return agent.ModelCapabilities{}, fmt.Errorf("Ollama Cloud: %w", err)
+	}
+	var details struct {
+		Capabilities []string `json:"capabilities"`
+		Thinking     *struct {
+			Values []json.RawMessage `json:"values"`
+		} `json:"thinking"`
+	}
+	if json.Unmarshal(data, &details) != nil {
+		return agent.ModelCapabilities{}, errors.New("Ollama Cloud: invalid model details")
+	}
+	var caps agent.ModelCapabilities
+	switch {
+	case slices.Contains(details.Capabilities, "tools"):
+		caps.Tools = agent.ToolsSupported
+	case details.Capabilities != nil:
+		caps.Tools = agent.ToolsUnsupported
+	}
+	if slices.Contains(details.Capabilities, "thinking") && details.Thinking != nil {
+		caps.ReasoningEfforts = parseOllamaThinking(details.Thinking.Values)
+	}
+	return caps, ctx.Err()
 }
 
 func (c *ollamaCloud) Chat(ctx context.Context, model string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {

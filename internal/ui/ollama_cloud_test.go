@@ -34,9 +34,9 @@ func (tr *ollamaCloudTransport) RoundTrip(r *http.Request) (*http.Response, erro
 	}
 	var body string
 	switch r.Method + " " + r.URL.String() {
-	case "GET https://ollama.com/api/tags":
+	case "POST https://ollama.com/api/show":
 		tr.checks++
-		body = `{"models":[{"name":"exact","capabilities":["completion"]}]}`
+		body = `{"capabilities":["completion"]}`
 	case "POST https://ollama.com/v1/responses":
 		var req responses.Request
 		decoder := json.NewDecoder(r.Body)
@@ -201,7 +201,7 @@ func checkOllamaCloudConversations(t *testing.T, tr *ollamaCloudTransport, trace
 		}
 	}
 	if strings.Count(trace, ">>> POST https://ollama.com/v1/responses") != len(inputs) ||
-		strings.Count(trace, ">>> GET https://ollama.com/api/tags") != tr.checks {
+		strings.Count(trace, ">>> POST https://ollama.com/api/show") != tr.checks {
 		t.Fatal("les routes Ollama Cloud doivent apparaître dans les traces")
 	}
 }

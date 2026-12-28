@@ -98,7 +98,7 @@ func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderA
 		}
 		keyResolved = true
 	}
-	if session.Model == "" && (!fullscreen || session.Provider == "ollama-cloud") {
+	if session.Model == "" && !fullscreen {
 		return ErrModelRequired
 	}
 	if fullscreen && (session.Model == "" || session.Provider == "copilot") {

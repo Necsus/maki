@@ -110,7 +110,7 @@ func TestRememberInteractiveChoices(t *testing.T) {
 	pickModel(t, m)
 	m = restart("ollama", "third")
 	submitModelTest(m, "/provider")
-	key(m, tea.KeyDown)
+	focusProvider(t, m, "omlx")
 	finishSelection(t, m, key(m, tea.KeyEnter))
 	key(m, tea.KeyDown)
 	pickModel(t, m)

@@ -40,7 +40,7 @@ const (
 
 const maxKeyInput = 4096
 
-var providerChoices = []string{"openai", "ollama", "omlx", "copilot", "opencode", "opencode-go"}
+var providerChoices = []string{"openai", "ollama", "ollama-cloud", "omlx", "copilot", "opencode", "opencode-go"}
 
 type selection struct {
 	step          selectionStep

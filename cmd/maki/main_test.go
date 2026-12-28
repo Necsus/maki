@@ -199,6 +199,9 @@ func TestListOllamaCloudModels(t *testing.T) {
 	if err := listProviderModels(t.Context(), actions, "ollama-cloud", &out); err != nil || out.String() != "z\na\n" || calls != 1 {
 		t.Fatalf("avec clé : sortie %q, appels %d, erreur %v", out.String(), calls, err)
 	}
+	if err := ui.Run(t.Context(), ui.SessionInfo{Provider: "ollama-cloud", Profile: "default"}, false, actions); !errors.Is(err, ui.ErrModelRequired) || calls != 1 {
+		t.Fatalf("-provider ollama-cloud sans modèle hors plein écran : appels %d, erreur %v", calls, err)
+	}
 	if err := ui.Run(t.Context(), ui.SessionInfo{Provider: "ollama", Model: "local", Profile: "default"}, false, actions); err == nil ||
 		!strings.Contains(err.Error(), "is Ollama running") || !strings.Contains(err.Error(), "local") || calls != 2 {
 		t.Fatalf("-model seul doit rester local : appels %d, erreur %v", calls, err)
