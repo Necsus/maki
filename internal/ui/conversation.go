@@ -162,12 +162,33 @@ func (m *tui) renderResponse(x *exchange, rows *textRows) string {
 			block.WriteString(line)
 		}
 	}
+	writeMarkdown := func(text string) {
+		for _, line := range m.styles.renderMarkdown(text) {
+			indent := inset + line.margin
+			linePrefix := "\n" + strings.Repeat(" ", indent)
+			block.WriteString(linePrefix)
+			if line.plain == "" && line.styled == "" {
+				rows.add(indent, "", "\n")
+				continue
+			}
+			inner := max(1, width-line.margin)
+			// Seules les lignes à replier ont besoin du remplissage de Lip Gloss.
+			if strings.ContainsRune(line.plain, '\t') || lipgloss.Width(line.styled) > inner {
+				wrapped := lipgloss.NewStyle().Width(inner).Render(line.styled)
+				rows.wrapped(line.plain, wrapped, indent, answerWrap)
+				block.WriteString(strings.ReplaceAll(wrapped, "\n", linePrefix))
+			} else {
+				rows.add(indent, line.plain, "\n")
+				block.WriteString(line.styled)
+			}
+		}
+	}
 	for i, tool := range x.tools {
 		if tool.before != "" {
 			if i > 0 {
 				blank()
 			}
-			writeText(tool.before)
+			writeMarkdown(tool.before)
 			blank()
 		}
 		for _, line := range tool.lines {
@@ -181,7 +202,7 @@ func (m *tui) renderResponse(x *exchange, rows *textRows) string {
 		if len(x.tools) > 0 || len(x.liveTool) > 0 {
 			blank()
 		}
-		writeText(x.answer.String())
+		writeMarkdown(x.answer.String())
 	}
 	if x.notice != "" {
 		writeText(x.notice)
