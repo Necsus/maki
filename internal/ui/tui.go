@@ -81,8 +81,10 @@ type tui struct {
 	reasoning         agent.ReasoningEffort
 	conversation      *agent.Conversation
 	cost              sessionCost
+	stats             sessionStats
 	inspection        string
 	inspectedContext  []contextBlock
+	inspectedStats    *sessionStats
 	exchanges         []*exchange
 	history           string // rendu jusqu’à la dernière question incluse
 	historyRows       int
@@ -503,9 +505,15 @@ func (m *tui) submit() tea.Cmd {
 		m.editor.Reset()
 		m.layout(false)
 		contextCommand(m.conversation, question, nil)
+		m.stats.clear()
 		m.exchanges = nil
 		m.history, m.inspection = "", ""
 		m.reflow()
+		return nil
+	case "/stats":
+		m.editor.Reset()
+		m.layout(false)
+		m.inspectStats(m.stats)
 		return nil
 	case "/cost":
 		m.editor.Reset()
@@ -554,8 +562,17 @@ func (m *tui) submit() tea.Cmd {
 	return m.startExchange(question, false)
 }
 
+func (m *tui) inspectStats(stats sessionStats) {
+	m.inspectedContext = nil
+	m.inspectedStats = &stats
+	m.inspection = stats.detail()
+	m.reflow()
+	m.viewport.GotoTop()
+}
+
 func (m *tui) inspect(text string, blocks ...contextBlock) {
 	m.inspectedContext = nil
+	m.inspectedStats = nil
 	m.inspection = text
 	if len(blocks) > 0 {
 		m.inspectedContext = append([]contextBlock{{body: text}}, blocks...)
@@ -567,6 +584,9 @@ func (m *tui) inspect(text string, blocks ...contextBlock) {
 
 func (m *tui) startExchange(question string, compact bool) tea.Cmd {
 	wasInspecting := m.inspection != ""
+	if !compact {
+		m.stats.attempt = nil
+	}
 	m.inspection = ""
 	m.clearStatusNotice()
 	m.editor.Blur()

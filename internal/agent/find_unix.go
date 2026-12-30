@@ -36,6 +36,9 @@ func findFiles(ctx context.Context, root readRoot, start, pattern string) (strin
 		return "", err
 	}
 	result.incomplete = incomplete
+	if result.incomplete {
+		markToolResultTruncated(ctx)
+	}
 	return result.output(), nil
 }
 

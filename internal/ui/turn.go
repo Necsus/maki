@@ -22,6 +22,7 @@ type turn struct {
 	// Ces champs ne sont lus qu’après fermeture du canal.
 	result       *agent.Conversation
 	err          error
+	report       *agent.TurnReport
 	tool         *agent.ToolExecution // Dernier statut local, même si sa livraison a été annulée.
 	toolUnposted bool
 	unposted     []agent.Inference
@@ -32,6 +33,7 @@ func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation,
 	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan fragmentMsg), compact: compact}
 	go func() {
 		ctx := agent.ObserveInferences(ctx, t.observeInference)
+		ctx = agent.ObserveTurn(ctx, t.observeTurn)
 		if compact {
 			t.result, t.err = a.Compact(ctx, current, tools)
 		} else {
@@ -68,6 +70,11 @@ func (t *turn) observeInference(inference agent.Inference) {
 		}
 	}
 	t.unposted = append(t.unposted, inference)
+}
+
+func (t *turn) observeTurn(report agent.TurnReport) {
+	copy := report
+	t.report = &copy
 }
 
 func (t *turn) observeProgress(progress agent.ToolProgress) {
@@ -125,6 +132,9 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 	for _, inference := range t.unposted {
 		m.addInference(t, inference)
+	}
+	if !t.compact && t.report != nil {
+		m.stats.record(t.report, t.err == nil && t.ctx.Err() == nil)
 	}
 	m.toolConsent = nil
 	x.liveTool = nil

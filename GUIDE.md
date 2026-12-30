@@ -181,6 +181,7 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
 | `/model` | Changer de modèle dans le catalogue du fournisseur actif. |
 | `/context` | Inspecter l’instruction de Maki, les [consignes `AGENTS.md`](#consignes-agentsmd), les outils proposés, les échanges du prochain envoi et les mesures du dernier tour réussi. |
+| `/stats` | Inspecter le [bilan du dernier essai et du dernier tour réussi](#lire-les-mesures-des-tours) sans contacter le fournisseur. Disponible en plein écran. |
 | `/cost` | [Consulter le coût estimé de la session](#lire-le-coût-estimé), sans envoi. Disponible en plein écran. |
 | `/tools` | Afficher ou [modifier la sélection d’outils](#choisir-les-outils-proposés) sans contacter le fournisseur. |
 | `/permissions` | Consulter les règles d’accord des [outils de fichiers](#autoriser-un-accès-hors-périmètre) et du [shell](#exécuter-une-commande-shell) en plein écran, sans contacter le fournisseur. |
@@ -200,7 +201,7 @@ En plein écran, `/harness` choisit l’agent qui conduit la conversation entre 
 
 **Vérifications et limites du forfait.** Avant tout envoi, Maki retire les variables d’environnement susceptibles de basculer vers une clé API ou un projet Google Cloud (`GEMINI_API_KEY`, `AGY_ADC_AUTH`, `GOOGLE_CLOUD_*`), vérifie `~/.gemini/antigravity-cli/settings.json` (blocage si `modelProvider`, `gcp.project`, `useG1Credits: true`, `toolPermission: "always-proceed"`, `allowNonWorkspaceAccess: true` ou des règles `permissions.allow` sont présents), puis contrôle dans ACP le forfait `g1-pro-tier` (`Google AI Pro`) et le mode de revue `default`. Si l’une de ces conditions manque, l’activation est bloquée sans rediriger le message vers Maki. Comme `agy acp` n’expose pas le réglage serveur des crédits IA, vérifie dans Antigravity que le dépassement payant par crédits reste désactivé sur ton compte et compare ton relevé si besoin.
 
-**Commandes disponibles et isolation.** Sous Antigravity, son nom, son forfait et son modèle actif apparaissent près de l’éditeur, et les compteurs de Maki sont masqués. Les messages ordinaires vont à la même session Antigravity, avec réponses au fil de l’eau, actions et demandes de permission ACP que Maki n’approuve jamais automatiquement (`Échap` interrompt le tour en cours). Antigravity conserve sa propre boucle, ses outils, ses appels au modèle, ses hooks et ses serveurs MCP, et ne suit pas `.agentignore` pour les lectures dans le dossier de travail. `/model` permet de changer de modèle Antigravity dans la session en cours (`session/set_model`) sans modifier le modèle Maki ni le mode de revue `default`. `/harness` et `/quit` restent locales ; les commandes propres à Maki (`/provider`, `/context`, `/tools`, `/permissions`, `/yolo`, `/clear`, `/compact`, `/cost`, `/autocompact`, `/update`) expliquent comment revenir sur Maki sans modifier sa session ni rien envoyer au CLI.
+**Commandes disponibles et isolation.** Sous Antigravity, son nom, son forfait et son modèle actif apparaissent près de l’éditeur, et les compteurs de Maki sont masqués. Les messages ordinaires vont à la même session Antigravity, avec réponses au fil de l’eau, actions et demandes de permission ACP que Maki n’approuve jamais automatiquement (`Échap` interrompt le tour en cours). Antigravity conserve sa propre boucle, ses outils, ses appels au modèle, ses hooks et ses serveurs MCP, et ne suit pas `.agentignore` pour les lectures dans le dossier de travail. `/model` permet de changer de modèle Antigravity dans la session en cours (`session/set_model`) sans modifier le modèle Maki ni le mode de revue `default`. `/harness` et `/quit` restent locales ; les commandes propres à Maki (`/provider`, `/context`, `/stats`, `/tools`, `/permissions`, `/yolo`, `/clear`, `/compact`, `/cost`, `/autocompact`, `/update`) expliquent comment revenir sur Maki sans modifier sa session ni rien envoyer au CLI.
 
 **Retour sur Maki.** Les conversations et le rappel de saisie restent isolés dans les deux sens, mais le dossier de travail est partagé : changer de harnais n’annule aucune modification de fichier. Revenir sur Maki via `/harness` demande confirmation, ferme le processus Antigravity et restaure la conversation, le fournisseur et le modèle de Maki. Une nouvelle activation d’Antigravity ouvre toujours une session vierge.
 
@@ -457,6 +458,32 @@ Maki ne cumule ni les inférences ni les tours pour l’occupation et ne soustra
 Après chaque réponse interactive réussie, Maki lit la fenêtre du modèle chargé dans [`GET /api/ps`](https://docs.ollama.com/api/ps) pour Ollama (`context_length`) ou [`GET /v1/models`](https://github.com/jundot/omlx/blob/main/omlx/server.py) pour oMLX (`max_model_len`). Cette lecture ne relance pas le modèle. Si elle échoue ou dépasse 500 ms, la réponse reste acquise. Pour [OpenAI avec ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), Maki laisse la fenêtre inconnue sans appel supplémentaire. Pour Ollama Cloud, la fenêtre reste inconnue sans appel à `/api/ps` ni autre requête. Pour OpenCode, Maki utilise `limit.context` du modèle vérifié et les compteurs standard de Responses, sans utiliser les compteurs de facturation OpenCode. Pour llama.cpp, la fenêtre reste également inconnue : Maki ne la déduit pas de `meta.n_ctx_train` et n’interroge pas `/props` après un tour pour la fenêtre.
 
 Maki ne sauvegarde pas la conversation sur disque. Le compactage doit pouvoir envoyer le contexte entier au modèle : si la requête est déjà trop longue, inspecte le contexte puis utilise `/clear`. La [réutilisation d’un préfixe par OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) n’est pas garantie et ne libère pas de place dans la fenêtre de contexte.
+
+### Lire les mesures des tours
+
+En plein écran, `/stats` ouvre une vue locale qui ne déclenche aucune requête. Elle montre le dernier essai et le dernier tour réussi séparément. Le dernier essai conserve aussi une tentative refusée, interrompue ou en erreur ; le dernier tour réussi reste celui qui a rejoint le contexte. Les compactages manuels ou automatiques ne remplacent pas ces deux bilans. `/clear` efface les deux bilans, sans effacer les traces déjà affichées ni le cumul de session de `/cost`.
+
+Pour chaque tour, les étapes apparaissent dans l’ordre :
+
+- Chaque inférence indique sa durée de l’envoi à la fin confirmée, le délai avant le premier texte non blanc, le débit moyen observé en tokens/s, puis les compteurs d’entrée, de sortie, de cache et hors cache du WI-015. `—` signale une mesure absente ; une inférence incomplète affiche `incomplete`, une durée ou un débit `—`. Un compteur de sortie déclaré à zéro sur une inférence confirmée de durée positive affiche `0.0 tokens/s`. Le débit moyen inclut le réseau et l’attente initiale : il ne mesure pas la vitesse de décodage du modèle seul.
+- Un outil demandé indique la règle appliquée (`automatic`, `approved once`, `YOLO`, `refused` ou `not evaluated`), l’attente d’accord éventuelle (`— (not applicable)` sans demande d’accord), la durée d’exécution locale (`failed locally` en cas d’erreur locale, `none` sans exécution) et la transmission du résultat.
+- Un résultat transmis est indiqué en octets UTF-8 hors enveloppe du protocole avec `confirmed`. Un résultat vide confirmé affiche `0 bytes, empty`, une livraison incertaine affiche `delivery unconfirmed`, et une absence d’envoi `not sent`. La mention `truncated` signale une sortie bornée par un outil.
+- `Stop` indique le motif d’arrêt : `final answer`, `approval refused`, `local error`, `provider error`, `provider error after execution` ou `interrupted`. Une modification déjà exécutée reste indiquée comme telle.
+
+Le cumul `Turn total` additionne les tokens connus du tour ; le cache est affiché comme un sous-ensemble de l’entrée et n’est jamais ajouté une seconde fois. Les compteurs manquants sont signalés séparément. `Context after last inference` donne l’occupation fondée sur la dernière inférence du bilan, pas le cumul du tour. Les titres des deux bilans sont colorés et séparés par un filet, et les champs d’un outil sont alignés sous une barre `│` comme dans `/context` ; sans couleur, cette barre et les libellés conservent la structure. Aucun chemin, argument, commande ni contenu d’outil n’est recopié dans `/stats`. Le mode texte ne propose pas `/stats` ; `/context` garde son affichage actuel.
+
+#### Comparer une réponse directe et un tour avec outils
+
+Les deux tests suivants utilisent une horloge simulée et un fournisseur en mémoire, sans serveur ni clé. Le premier ne contient qu’une inférence ; le second enchaîne `find`, `read` et une réponse finale sur des données synthétiques.
+
+```sh
+go test ./internal/ui -run '^TestStatsTimingDirectAnswerWithControlledClock$' -v
+go test ./internal/ui -run '^TestStatsToolTurnFindThenRead$' -v
+```
+
+Dans le premier, `/stats` affiche `Inference 1`, `duration 2000 ms`, `first text 300 ms`, `throughput 40.0 tokens/s`, `Input: 1200`, `Output: 80`, `Turn total · Inferences: 1 · Input: 1200 (cache 600) · Output: 80` et `Context after last inference: 1280 tokens`.
+
+Dans le second, il affiche trois inférences, `find` puis `read` avec `Rule: automatic` et `Approval wait: — (not applicable)`, des résultats confirmés de 18 et 24 octets, puis `Turn total · Inferences: 3 · Input: 1000 (cache 300) · Output: 87` et `Context after last inference: 680 tokens`. Les arguments, chemins et contenus synthétiques restent absents de `/stats` et apparaissent seulement dans le fil ou `/context`.
 
 ### Lire le coût estimé
 

@@ -61,6 +61,7 @@ func readExcerpt(ctx context.Context, r io.Reader, size int64, request ReadReque
 		return "", errors.New("read denied: non-text excerpt or invalid UTF-8")
 	}
 	if truncated {
+		markToolResultTruncated(ctx)
 		return readHeader + text + readTruncated, nil
 	}
 	return readHeader + text, nil

@@ -210,8 +210,14 @@ func (a *Agent) Ask(ctx context.Context, current *Conversation, question string,
 
 // AskWithTools sépare les interactions locales du texte produit par le modèle.
 // Une écriture traitée peut rendre un contexte à conserver en plus d’une erreur de relance.
-func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, question string, out io.Writer, selection *ToolSelection, hooks ToolHooks) (*Conversation, error) {
+func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, question string, out io.Writer, selection *ToolSelection, hooks ToolHooks) (next *Conversation, err error) {
+	report := &TurnReport{}
+	defer func() {
+		finalizeTurnReport(ctx, report, err)
+		notifyTurn(ctx, *report)
+	}()
 	if err := a.prepare(ctx); err != nil {
+		report.setFailure(failureProvider)
 		return nil, err
 	}
 	var prompt Prompt
@@ -230,7 +236,7 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 			prompt.Reasoning = hooks.Reasoning
 		}
 	}
-	usage, beforeTools, err := a.generateTurn(ctx, &prompt, offered, selection.all(), hooks, out, &answer)
+	usage, beforeTools, err := a.generateTurn(ctx, &prompt, offered, selection.all(), hooks, out, &answer, report)
 	if err != nil {
 		return current.afterUnansweredMutation(prompt, beforeTools), err
 	}

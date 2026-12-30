@@ -53,7 +53,9 @@ func (m *tui) inset() int {
 func (m *tui) reflow() {
 	m.rows = nil
 	if m.inspection != "" {
-		if m.inspectedContext != nil {
+		if m.inspectedStats != nil {
+			m.viewport.SetContent(m.styles.statsView(m.inspectedStats.detail(), m.width))
+		} else if m.inspectedContext != nil {
 			content, rows := m.styles.contextView(m.inspectedContext, m.width)
 			m.rows = rows
 			m.viewport.SetContent(content)
@@ -64,6 +66,7 @@ func (m *tui) reflow() {
 		return
 	}
 	m.inspectedContext = nil
+	m.inspectedStats = nil
 	welcome := m.welcome()
 	if len(m.exchanges) == 0 {
 		m.viewport.SetContent(welcome)

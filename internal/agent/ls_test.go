@@ -14,8 +14,8 @@ func TestListOutputQuotesAndSortsNames(t *testing.T) {
 		{name: ".cache", kind: "directory"},
 	}
 	want := "directory\t\".cache\"\n" + `file	"a\n\x1b[2J\u202e\xff.txt"` + "\nfile\t\"z.txt\"\n"
-	if got := listOutput(entries, false); got != want {
-		t.Fatalf("liste : %q, attendu : %q", got, want)
+	if got, truncated := listOutput(entries, false); got != want || truncated {
+		t.Fatalf("liste : %q, tronquée=%v, attendu : %q", got, truncated, want)
 	}
 }
 
@@ -24,9 +24,9 @@ func TestListOutputByteLimit(t *testing.T) {
 	for range maxListEntries {
 		entries = append(entries, listEntry{name: strings.Repeat("\x1b", 255), kind: "file"})
 	}
-	got := listOutput(entries, false)
-	if len(got) > maxListBytes || strings.ContainsRune(got, '\x1b') || !strings.HasSuffix(got, "\n"+listTruncated) {
-		t.Fatalf("borne ou fin incorrecte : %d octets", len(got))
+	got, truncated := listOutput(entries, false)
+	if !truncated || len(got) > maxListBytes || strings.ContainsRune(got, '\x1b') || !strings.HasSuffix(got, "\n"+listTruncated) {
+		t.Fatalf("borne ou fin incorrecte : %d octets, tronquée=%v", len(got), truncated)
 	}
 	for line := range strings.SplitSeq(strings.TrimSuffix(got, "\n"+listTruncated), "\n") {
 		if line != "file\t\""+strings.Repeat(`\x1b`, 255)+"\"" {

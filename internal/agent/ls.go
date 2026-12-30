@@ -72,9 +72,9 @@ func validListPath(path string) bool {
 	return true
 }
 
-func listOutput(entries []listEntry, truncated bool) string {
+func listOutput(entries []listEntry, truncated bool) (string, bool) {
 	if len(entries) == 0 && !truncated {
-		return listEmpty
+		return listEmpty, false
 	}
 	slices.SortFunc(entries, func(a, b listEntry) int { return strings.Compare(a.name, b.name) })
 	var output strings.Builder
@@ -94,7 +94,7 @@ func listOutput(entries []listEntry, truncated bool) string {
 		}
 	}
 	if truncated {
-		return output.String()[:prefix] + listTruncated
+		return output.String()[:prefix] + listTruncated, true
 	}
-	return output.String()
+	return output.String(), false
 }

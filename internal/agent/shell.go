@@ -148,6 +148,7 @@ func executeShell(ctx context.Context, name string, executor ShellExecutor, comm
 	if event, ok := ctx.Value(toolExecutionKey{}).(*ToolExecution); ok {
 		event.Output = formatShellTracePreview(r)
 		event.CommandFailed = r.Outcome != ShellCompleted || r.ExitCode != 0 || r.StopUncertain
+		event.ResultTruncated = r.Truncated
 	}
 	if r.StopUncertain {
 		return "", errShellStopUncertain
