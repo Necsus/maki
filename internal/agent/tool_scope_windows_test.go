@@ -212,4 +212,22 @@ func TestWindowsFileToolsScopedReadSearchAndIgnore(t *testing.T) {
 			t.Fatalf("jonction traversée par find : out=%q err=%v", findOut, err)
 		}
 	})
+
+	t.Run("file symbolic link is refused by read and grep", func(t *testing.T) {
+		link := filepath.Join(dir, "link.txt")
+		if err := os.Symlink(filepath.Join(dir, "sub", "hello.txt"), link); err != nil {
+			t.Skipf("création de lien symbolique indisponible : %v", err)
+		}
+		if _, err := readFile(t.Context(), root, ReadRequest{Path: "link.txt", Start: 1, End: 5}, false); !errors.Is(err, errReadDenied) {
+			t.Fatalf("lien symbolique suivi par read : err=%v", err)
+		}
+		lsOut, err := listDirectory(t.Context(), root, ".")
+		if err != nil || !strings.Contains(lsOut, "symbolic link\t\"link.txt\"") {
+			t.Fatalf("lien symbolique non signalé par ls : out=%q err=%v", lsOut, err)
+		}
+		grepOut, err := grepFiles(t.Context(), root, ".", "alpha", "")
+		if err != nil || strings.Contains(grepOut, `"link.txt"`) {
+			t.Fatalf("lien symbolique suivi par grep : out=%q err=%v", grepOut, err)
+		}
+	})
 }
