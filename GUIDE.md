@@ -180,7 +180,7 @@ En plein écran, tape `/` au début du brouillon pour afficher les commandes. Co
 | --- | --- |
 | `/provider` | Choisir un fournisseur et recharger son catalogue de modèles. |
 | `/model` | Changer de modèle dans le catalogue du fournisseur actif. |
-| `/context` | Inspecter le contenu du prochain envoi : instruction de Maki, [consignes `AGENTS.md`](#consignes-agentsmd), outils proposés et échanges. En mode texte interactif, inclut aussi les mesures du dernier tour réussi. |
+| `/context` | Inspecter le contenu du prochain envoi : instruction de Maki, [consignes `AGENTS.md`](#consignes-agentsmd), outils proposés et échanges. En plein écran, `Ctrl+S` exporte ce contenu en [JSON dans le dossier de téléchargement](#exporter-le-contexte-en-json). En mode texte interactif, inclut aussi les mesures du dernier tour réussi. |
 | `/stats` | Inspecter l’[utilisation du contexte et de la session, les octets du prompt structuré, la grille du préfixe encodé et du cache, puis le bilan du dernier essai et du dernier tour réussi](#lire-les-mesures-des-tours) sans contacter le fournisseur. Disponible en plein écran. |
 | `/cost` | [Consulter le coût estimé de la session](#lire-le-coût-estimé), sans envoi. Disponible en plein écran. |
 | `/tools` | Afficher ou [modifier la sélection d’outils](#choisir-les-outils-proposés) sans contacter le fournisseur. |
@@ -249,6 +249,7 @@ En plein écran, saisis ta question entre les deux traits. Le fournisseur et le 
 | `Maj+Tab` | Faire défiler l’effort de raisonnement du modèle actif (`default`, puis les niveaux pris en charge par effort croissant, puis retour à `default`). |
 | `Entrée` | Envoyer la question. |
 | `Échap` | Interrompre la génération, quitter `/context` ou annuler une sélection. |
+| `Ctrl+S` | Dans la vue plein écran `/context`, [exporter le contenu du prochain envoi en JSON](#exporter-le-contexte-en-json). |
 | Clic-glisser sur macOS | Sélectionner le texte visible dans la conversation ou `/context`. Relâcher pour le copier. |
 | Molette, pavé tactile, `Page précédente` ou `Page suivante` | Faire défiler la conversation. |
 | `Ctrl+C` | Vider le brouillon. Une seconde pression à moins de 500 ms quitte Maki, même si le brouillon était vide ou si une génération est en cours. |
@@ -270,6 +271,14 @@ En plein écran sur macOS et Linux, Maki active le protocole clavier Kitty (mode
 Quand tu saisis une question au clavier, Maki envoie son instruction fixe puis les consignes `AGENTS.md` actives dans `instructions` sur la route Responses. Dans `input`, il envoie le résumé s’il y en a un, les échanges réussis qui ne sont pas résumés, du plus ancien au plus récent, puis la nouvelle question. Si une réponse échoue ou si tu l’interromps, la question et la réponse partielle peuvent rester à l’écran, mais elles ne rejoignent pas le contexte. Une réponse réussie sans statistiques y figure bien.
 
 `/context` et `/clear` agissent localement, sans contacter le fournisseur. En plein écran, `/context` montre uniquement le contenu du prochain envoi et `/stats` porte les mesures de tokens et d’occupation ; fais défiler l’une ou l’autre vue et reviens avec `Échap`. En mode texte interactif, `/context` conserve ses mesures. En plein écran, `/clear` retire aussi les échanges affichés et revient à l’accueil sans changer de fournisseur ni de modèle. En mode texte, il affiche `Context cleared.` sans effacer ce qui a déjà été imprimé. Cette commande réinitialise l’occupation courante, le pic d’occupation et les bilans de tour, mais ne supprime ni le cumul de session de `/stats` et `/cost`, ni les requêtes déjà transmises, ni les traces, ni le cache du fournisseur.
+
+### Exporter le contexte en JSON
+
+En plein écran, lorsque la vue `/context` est ouverte, `Ctrl+S` enregistre le contenu du prochain envoi dans un fichier `maki-context-AAAAMMJJ-HHMMSS.json` du dossier de téléchargement de l’utilisateur : `~/Downloads` sur macOS, le dossier Téléchargements système sur Windows, et `XDG_DOWNLOAD_DIR` s’il est défini ou `~/Downloads` sinon sur Linux. Le nom utilise l’heure locale. Une collision ou un export répété ajoute un suffixe (`-2`, `-3`, etc.) sans jamais écraser un fichier existant. Si le dossier est introuvable ou non inscriptible, Maki signale l’échec sans créer de fichier partiel ni changer de dossier.
+
+Le fichier est un JSON UTF-8 lisible par un outil standard, sans enveloppe propre à un fournisseur et sans mesures de tokens, d’occupation ni de coût. Il contient `format` et `version`, `instructions` (l’instruction de Maki), `agents` (la source globale puis la source du projet avec leur portée, leur état et leur contenu, `null` lorsqu’elles sont inactives ou introuvables), `tools` (les définitions proposées avec leurs paramètres, `null` lorsqu’aucun outil n’est proposé) et `messages` dans l’ordre de `/context`. Un message texte garde son rôle et son contenu intégral ; un lot d’appels d’outils conserve son regroupement et, pour chaque appel, le nom, l’identifiant, les arguments et le résultat, y compris les textes multilignes ou Unicode sans repli ni troncature.
+
+L’export reste local : il ne contacte pas le fournisseur, ne modifie ni le contexte, ni les compteurs, ni le presse-papiers, et peut être répété. Le fichier peut contenir des résultats d’outils sensibles ; sur les plateformes qui le permettent, il est créé avec les permissions `0600`. Maki n’écrit aucun contenu du contexte dans ses traces ou dans l’erreur affichée, et confirme le succès par le nom du fichier. `Ctrl+S` n’agit ni en mode texte interactif, ni dans `/stats`, `/cost`, `/tools`, `/permissions` ou les autres panneaux, ni dans un panneau modal ou sous Antigravity ; `Échap` continue de fermer `/context`.
 
 ### Consignes `AGENTS.md`
 

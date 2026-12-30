@@ -73,6 +73,8 @@ type tui struct {
 	input             inputHistory
 	mark              textSelection
 	copyText          func(context.Context, string) error
+	now               func() time.Time
+	downloadDir       func() (string, error)
 	copying           bool
 	copyFailed        bool
 	copiedUntil       time.Time
@@ -128,6 +130,8 @@ func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	if runtime.GOOS == "darwin" {
 		m.copyText = pbcopy
 	}
+	m.now = time.Now
+	m.downloadDir = systemDownloadDir
 	m.updates.client = update.New()
 	m.startAntigravity = defaultStartAntigravity
 	m.conversation = initialContext(true)
@@ -369,6 +373,11 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.quit()
 			}
 			return m, m.clearOrQuit(time.Now())
+		case tea.KeyCtrlS:
+			if msg.Alt || msg.Paste || !m.canExportContext() {
+				return m, nil
+			}
+			return m, m.exportContext()
 		case tea.KeyEsc:
 			if m.turn != nil {
 				m.turn.cancel()
@@ -693,7 +702,11 @@ func (m *tui) footer() string {
 	}
 	if available < reserved {
 		if !m.copiedUntil.IsZero() || !m.statusNoticeUntil.IsZero() {
-			label = color.paint(left)
+			shown := left
+			if m.copiedUntil.IsZero() {
+				shown = fitNotice(shown, m.width)
+			}
+			label = color.paint(shown)
 		} else if yoloInFooter {
 			label = m.styles.red.paint("YOLO")
 		}
@@ -717,6 +730,8 @@ func (m *tui) footer() string {
 		}
 	} else if !noticeActive && lipgloss.Width(left) > space {
 		left = filepath.Join("…", filepath.Base(left))
+	} else if noticeActive && m.copiedUntil.IsZero() && lipgloss.Width(left) > space {
+		left = fitNotice(left, space)
 	}
 	left = lipgloss.NewStyle().MaxWidth(space).Render(left)
 	padding := strings.Repeat(" ", max(0, space-lipgloss.Width(left)))
@@ -743,7 +758,11 @@ func (m *tui) antigravityFooter() string {
 	}
 	if available < reserved {
 		if noticeActive {
-			label = color.paint(left)
+			shown := left
+			if m.copiedUntil.IsZero() {
+				shown = fitNotice(shown, m.width)
+			}
+			label = color.paint(shown)
 		} else if inFooter {
 			label = m.styles.green.paint("Antigravity")
 		}
@@ -761,6 +780,8 @@ func (m *tui) antigravityFooter() string {
 		}
 	} else if !noticeActive && lipgloss.Width(left) > space {
 		left = filepath.Join("…", filepath.Base(left))
+	} else if noticeActive && m.copiedUntil.IsZero() && lipgloss.Width(left) > space {
+		left = fitNotice(left, space)
 	}
 	left = lipgloss.NewStyle().MaxWidth(space).Render(left)
 	padding := strings.Repeat(" ", max(0, space-lipgloss.Width(left)))
