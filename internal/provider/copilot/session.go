@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -18,6 +17,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/settings"
 )
 
 const (
@@ -29,6 +29,7 @@ const (
 var (
 	clientIDPattern   = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,128}$`)
 	deviceCodePattern = regexp.MustCompile(`^[A-Z0-9]{4}-[A-Z0-9]{4}$`)
+	settingsKey       = "copilot-client-id"
 	errKeyring        = errors.New("GitHub Copilot: system keychain unavailable")
 )
 
@@ -49,9 +50,16 @@ type access struct {
 }
 
 func New(client *http.Client, trace func(string, ...any)) (*Provider, error) {
-	id := os.Getenv("MAKI_COPILOT_CLIENT_ID")
+	path := settings.File()
+	if path == "" {
+		return nil, errors.New("GitHub Copilot: configuration directory unavailable")
+	}
+	id, err := settings.ReadKey(path, settingsKey)
+	if err != nil {
+		return nil, fmt.Errorf("GitHub Copilot: %w", err)
+	}
 	if !clientIDPattern.MatchString(id) {
-		return nil, errors.New("GitHub Copilot: set MAKI_COPILOT_CLIENT_ID to the public client ID of Maki's GitHub app")
+		return nil, fmt.Errorf("GitHub Copilot: add the public client ID of Maki's GitHub app as %q in %s", settingsKey, path)
 	}
 	c := *client
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

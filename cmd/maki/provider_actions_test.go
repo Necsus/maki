@@ -20,7 +20,12 @@ func (fn probeTransport) RoundTrip(req *http.Request) (*http.Response, error) { 
 
 func TestCopilotScriptNeverStartsLogin(t *testing.T) {
 	keyring.MockInit()
-	t.Setenv("MAKI_COPILOT_CLIENT_ID", "maki-test")
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	if err := settings.SaveKey(settings.File(), "copilot-client-id", "maki-test"); err != nil {
+		t.Fatal(err)
+	}
 	input, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
