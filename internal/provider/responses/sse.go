@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"strings"
+
+	"github.com/necsus/maki/internal/agent"
 )
 
 const (
@@ -78,6 +80,12 @@ func (s *SSEStream) WriteText(delta string) error {
 	s.written += n
 	s.hasText = s.hasText || strings.TrimSpace(delta) != ""
 	return nil
+}
+
+// WriteReasoning remet un fragment de réflexion à l’observateur éventuel, sans
+// le compter comme texte visible ni le confondre avec la réponse.
+func (s *SSEStream) WriteReasoning(delta string) error {
+	return agent.WriteReasoning(s.ctx, delta)
 }
 
 func (s *SSEStream) HasText() bool { return s.hasText }

@@ -1,6 +1,7 @@
 package copilot
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 
@@ -16,15 +17,17 @@ type messageEvent struct {
 		Usage json.RawMessage `json:"usage"`
 	} `json:"message"`
 	Block struct {
-		Type  string          `json:"type"`
-		Text  string          `json:"text"`
-		ID    string          `json:"id"`
-		Name  string          `json:"name"`
-		Input json.RawMessage `json:"input"`
+		Type     string          `json:"type"`
+		Text     string          `json:"text"`
+		Thinking string          `json:"thinking"`
+		ID       string          `json:"id"`
+		Name     string          `json:"name"`
+		Input    json.RawMessage `json:"input"`
 	} `json:"content_block"`
 	Delta struct {
 		Type        string `json:"type"`
 		Text        string `json:"text"`
+		Thinking    string `json:"thinking"`
 		PartialJSON string `json:"partial_json"`
 		Stop        string `json:"stop_reason"`
 	} `json:"delta"`
@@ -41,51 +44,67 @@ type messageState struct {
 	initialOutput              *int
 }
 
-// Les blocs de raisonnement ne sont ni affichés ni réinjectés dans l’historique.
-func (s *messageState) blockText(e messageEvent) (string, error) {
+type blockDelta struct {
+	text, reasoning string
+}
+
+// Les blocs de raisonnement restent séparés de la réponse et ne sont jamais
+// réinjectés dans l’historique ; les blocs opaques sont ignorés.
+func (s *messageState) blockText(e messageEvent) (blockDelta, error) {
+	var out blockDelta
 	if !s.started || s.stopped || e.Index != s.index {
-		return "", errInvalidEvent
+		return out, errInvalidEvent
 	}
 	switch e.Type {
 	case "content_block_start":
 		if s.block != "" || e.Block.Type == "" {
-			return "", errInvalidEvent
+			return out, errInvalidEvent
 		}
 		s.block = e.Block.Type
 		switch s.block {
 		case "text":
-			return e.Block.Text, nil
-		case "thinking", "redacted_thinking":
+			out.text = e.Block.Text
+		case "thinking":
+			out.reasoning = cmp.Or(e.Block.Thinking, e.Block.Text)
+		case "redacted_thinking":
 		case "tool_use":
 			s.current = s.calls.startBlock(e.Index, e.Block.ID, e.Block.Name, e.Block.Input)
 		case "server_tool_use":
-			return "", errTool
+			return out, errTool
 		default:
-			return "", errInvalidEvent
+			return out, errInvalidEvent
 		}
 	case "content_block_delta":
 		if s.block == "" {
-			return "", errInvalidEvent
+			return out, errInvalidEvent
 		}
 		switch e.Delta.Type {
 		case "text_delta":
 			if s.block != "text" {
-				return "", errInvalidEvent
+				return out, errInvalidEvent
 			}
-			return e.Delta.Text, nil
+			out.text = e.Delta.Text
+		case "thinking_delta":
+			if s.block == "redacted_thinking" {
+				return out, nil
+			}
+			if s.block != "thinking" {
+				return out, errInvalidEvent
+			}
+			out.reasoning = e.Delta.Thinking
 		case "input_json_delta":
 			if s.block != "tool_use" {
-				return "", errInvalidEvent
+				return out, errInvalidEvent
 			}
 			if s.current != nil {
 				s.current.append(e.Delta.PartialJSON)
 			}
 		case "":
-			return "", errInvalidEvent
+			return out, errInvalidEvent
 		}
 	case "content_block_stop":
 		if s.block == "" {
-			return "", errInvalidEvent
+			return out, errInvalidEvent
 		}
 		if s.block == "tool_use" && s.current != nil {
 			s.current.closed = true
@@ -94,7 +113,7 @@ func (s *messageState) blockText(e messageEvent) (string, error) {
 		s.block = ""
 		s.index++
 	}
-	return "", nil
+	return out, nil
 }
 
 func (p *Provider) readMessages(stream *responses.SSEStream) (agent.Usage, error) {
@@ -129,11 +148,16 @@ func (p *Provider) consumeMessages(stream *responses.SSEStream, state *messageSt
 			state.usage.update(e.Message.Usage)
 			state.initialOutput, state.usage.Output = state.usage.Output, nil
 		case "content_block_start", "content_block_delta", "content_block_stop":
-			text, err := state.blockText(e)
+			delta, err := state.blockText(e)
 			if err != nil {
 				return state.calls.result(err)
 			}
-			if err := p.writeDelta(stream, text); err != nil {
+			if delta.reasoning != "" {
+				if err := stream.WriteReasoning(delta.reasoning); err != nil {
+					return err
+				}
+			}
+			if err := p.writeDelta(stream, delta.text); err != nil {
 				if err == responses.ErrAnswerTooLarge {
 					return state.calls.result(err)
 				}

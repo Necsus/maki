@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -13,12 +14,17 @@ import (
 
 // Le fournisseur ne touche jamais au terminal. Un envoi en attente est
 // débloqué par l’annulation, même si la boucle TUI s’est arrêtée.
+const maxReasoningDisplay = 64 << 10
+
 type turn struct {
 	ctx         context.Context
 	cancel      context.CancelFunc
 	fragments   chan fragmentMsg
 	compact     bool
 	costStarted bool // Lu et modifié uniquement par la boucle TUI.
+	// Ces compteurs ne sont lus que par la goroutine du tour.
+	reasoningBytes int
+	reasoningFull  bool
 	// Ces champs ne sont lus qu’après fermeture du canal.
 	result         *agent.Conversation
 	err            error
@@ -41,6 +47,9 @@ func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation,
 		ctx := agent.ObserveEncodedRequest(ctx, t.observeEncoded)
 		ctx = agent.ObserveInferences(ctx, t.observeInference)
 		ctx = agent.ObserveTurn(ctx, t.observeTurn)
+		if !compact {
+			ctx = agent.ObserveReasoning(ctx, t.writeReasoning)
+		}
 		if compact {
 			t.result, t.err = a.Compact(ctx, current, tools, reasoning)
 		} else {
@@ -65,6 +74,50 @@ func (t *turn) Write(data []byte) (int, error) {
 	case <-t.ctx.Done():
 		return 0, t.ctx.Err()
 	}
+}
+
+// writeReasoning borne l’affichage sans interrompre ni retarder la réponse.
+func (t *turn) writeReasoning(text string) error {
+	if text == "" {
+		return nil
+	}
+	if err := t.ctx.Err(); err != nil {
+		return err
+	}
+	if t.reasoningFull {
+		return nil
+	}
+	msg := fragmentMsg{turn: t}
+	remaining := maxReasoningDisplay - t.reasoningBytes
+	if len(text) > remaining {
+		msg.reasoning = validPrefix(text, remaining)
+		t.reasoningBytes = maxReasoningDisplay
+		t.reasoningFull = true
+		msg.reasoningTruncated = true
+	} else {
+		msg.reasoning = text
+		t.reasoningBytes += len(text)
+	}
+	select {
+	case t.fragments <- msg:
+		return nil
+	case <-t.ctx.Done():
+		return t.ctx.Err()
+	}
+}
+
+func validPrefix(text string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	if len(text) <= limit {
+		return text
+	}
+	cut := text[:limit]
+	for len(cut) > 0 && !utf8.ValidString(cut) {
+		cut = cut[:len(cut)-1]
+	}
+	return cut
 }
 
 func (t *turn) observeEncoded(encoded agent.EncodedRequest) {
@@ -103,14 +156,16 @@ func (t *turn) observeProgress(progress agent.ToolProgress) {
 }
 
 type fragmentMsg struct {
-	turn      *turn
-	text      string
-	tool      *agent.ToolExecution
-	progress  *agent.ToolProgress
-	consent   *toolConsent
-	inference *agent.Inference
-	encoded   *agent.EncodedRequest
-	done      bool
+	turn               *turn
+	text               string
+	reasoning          string
+	reasoningTruncated bool
+	tool               *agent.ToolExecution
+	progress           *agent.ToolProgress
+	consent            *toolConsent
+	inference          *agent.Inference
+	encoded            *agent.EncodedRequest
+	done               bool
 }
 
 func (t *turn) next() tea.Msg {
@@ -131,7 +186,9 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 			x.addTools(m.styles.executionTrace(*msg.tool))
 			m.refresh()
 		} else if t.ctx.Err() == nil {
-			if msg.consent != nil {
+			if msg.reasoning != "" || msg.reasoningTruncated {
+				x.appendReasoning(terminalSafe(msg.reasoning), msg.reasoningTruncated)
+			} else if msg.consent != nil {
 				m.receiveToolConsent(msg.consent)
 			} else if msg.progress != nil {
 				x.liveTool = m.styles.progressTrace(*msg.progress)

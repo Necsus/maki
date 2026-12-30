@@ -101,6 +101,7 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 	stream := NewSSEStream(ctx, r, out)
 	var calls functionCalls
 	var usage agent.Usage
+	var reasoningSummary, reasoningRaw bool
 	for {
 		data, err := stream.Next()
 		if err != nil {
@@ -129,6 +130,20 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 					return usage, calls.result(err)
 				}
 				return usage, err
+			}
+		case "response.reasoning_summary_text.delta":
+			if e.Delta != "" && !reasoningRaw {
+				reasoningSummary = true
+				if err := stream.WriteReasoning(e.Delta); err != nil {
+					return usage, err
+				}
+			}
+		case "response.reasoning_text.delta":
+			if e.Delta != "" && !reasoningSummary {
+				reasoningRaw = true
+				if err := stream.WriteReasoning(e.Delta); err != nil {
+					return usage, err
+				}
 			}
 		case "response.completed":
 			if err := calls.result(nil); err != nil {

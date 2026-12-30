@@ -75,37 +75,68 @@ func (f failure) err() error {
 	return ErrStreamFailure
 }
 
-// Les listes de blocs typés ne retiennent que le texte visible ; la réflexion
-// (reasoning_content ou blocs non textuels) n'est ni écrite ni tracée.
-func textDelta(raw json.RawMessage) (string, error) {
+// DeltaPart est un fragment textuel ou de réflexion, dans l'ordre du flux.
+type DeltaPart struct {
+	Text      string
+	Reasoning bool
+}
+
+// ParseTextField lit un champ texte facultatif ; null ou absent vaut vide.
+func ParseTextField(raw json.RawMessage) (string, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return "", nil
 	}
+	var text string
+	if trimmed[0] != '"' || json.Unmarshal(trimmed, &text) != nil {
+		return "", ErrInvalidEvent
+	}
+	return text, nil
+}
+
+// ParseContent sépare le texte visible des blocs de réflexion typés, sans
+// retenir les blocs opaques ou inconnus. Les fragments restent ordonnés.
+func ParseContent(raw json.RawMessage) ([]DeltaPart, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, nil
+	}
 	switch trimmed[0] {
 	case '"':
-		var s string
-		if json.Unmarshal(trimmed, &s) != nil {
-			return "", ErrInvalidEvent
+		text, err := ParseTextField(trimmed)
+		if err != nil {
+			return nil, err
 		}
-		return s, nil
+		if text == "" {
+			return nil, nil
+		}
+		return []DeltaPart{{Text: text}}, nil
 	case '[':
 		var blocks []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
+			Type     string `json:"type"`
+			Text     string `json:"text"`
+			Thinking string `json:"thinking"`
 		}
 		if json.Unmarshal(trimmed, &blocks) != nil {
-			return "", ErrInvalidEvent
+			return nil, ErrInvalidEvent
 		}
-		var text strings.Builder
+		parts := make([]DeltaPart, 0, len(blocks))
 		for _, block := range blocks {
-			if block.Type == "text" {
-				text.WriteString(block.Text)
+			switch block.Type {
+			case "text":
+				if block.Text != "" {
+					parts = append(parts, DeltaPart{Text: block.Text})
+				}
+			case "thinking":
+				thinking := cmp.Or(block.Thinking, block.Text)
+				if thinking != "" {
+					parts = append(parts, DeltaPart{Text: thinking, Reasoning: true})
+				}
 			}
 		}
-		return text.String(), nil
+		return parts, nil
 	}
-	return "", ErrInvalidEvent
+	return nil, ErrInvalidEvent
 }
 
 func nonNegative(p *int) *int {
@@ -140,9 +171,10 @@ type chunk struct {
 		Index        int    `json:"index"`
 		FinishReason string `json:"finish_reason"`
 		Delta        struct {
-			Content      json.RawMessage   `json:"content"`
-			ToolCalls    []json.RawMessage `json:"tool_calls"`
-			FunctionCall json.RawMessage   `json:"function_call"`
+			Content          json.RawMessage   `json:"content"`
+			ReasoningContent json.RawMessage   `json:"reasoning_content"`
+			ToolCalls        []json.RawMessage `json:"tool_calls"`
+			FunctionCall     json.RawMessage   `json:"function_call"`
 		} `json:"delta"`
 	} `json:"choices"`
 }
@@ -206,15 +238,35 @@ func ReadStream(ctx context.Context, r io.Reader, out io.Writer, trace func(stri
 			}
 			return usage, ErrToolCall
 		}
-		text, err := textDelta(choice.Delta.Content)
+		reasoning, err := ParseTextField(choice.Delta.ReasoningContent)
 		if err != nil {
 			return usage, err
 		}
-		if err := stream.WriteText(text); err != nil {
+		if err := stream.WriteReasoning(reasoning); err != nil {
 			return usage, err
 		}
-		if text != "" && trace != nil {
-			trace("<<< SSE delta=%q\n", text)
+		parts, err := ParseContent(choice.Delta.Content)
+		if err != nil {
+			return usage, err
+		}
+		for i := 0; i < len(parts); {
+			if parts[i].Reasoning {
+				if err := stream.WriteReasoning(parts[i].Text); err != nil {
+					return usage, err
+				}
+				i++
+				continue
+			}
+			var text strings.Builder
+			for ; i < len(parts) && !parts[i].Reasoning; i++ {
+				text.WriteString(parts[i].Text)
+			}
+			if err := stream.WriteText(text.String()); err != nil {
+				return usage, err
+			}
+			if trace != nil {
+				trace("<<< SSE delta=%q\n", text.String())
+			}
 		}
 		switch choice.FinishReason {
 		case "":

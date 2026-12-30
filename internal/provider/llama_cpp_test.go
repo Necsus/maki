@@ -455,7 +455,12 @@ func TestLlamaCppChatStreamAndTrace(t *testing.T) {
 			return strings.NewReader(second)
 		}}
 		var inferences []agent.Inference
+		var reasoning strings.Builder
 		ctx := agent.ObserveInferences(t.Context(), func(in agent.Inference) { inferences = append(inferences, in) })
+		ctx = agent.ObserveReasoning(ctx, func(fragment string) error {
+			reasoning.WriteString(fragment)
+			return nil
+		})
 		failPost := false
 		client := &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
 			if req.Method == http.MethodGet {
@@ -486,8 +491,8 @@ func TestLlamaCppChatStreamAndTrace(t *testing.T) {
 			t.Fatal(err)
 		}
 		conv, err := a.Ask(ctx, agent.NewConversation(), "Dis bonjour", &out)
-		if err != nil || out.String() != "Bonjour" || !body.closed || conv == nil {
-			t.Fatalf("sortie %q, fermé %t, erreur %v", out.String(), body.closed, err)
+		if err != nil || out.String() != "Bonjour" || reasoning.String() != "PENSEE_SECRETE" || !body.closed || conv == nil {
+			t.Fatalf("sortie %q, réflexion %q, fermé %t, erreur %v", out.String(), reasoning.String(), body.closed, err)
 		}
 		if len(inferences) != 1 || inferences[0].Usage.Input == nil || *inferences[0].Usage.Input != 7 || !inferences[0].Local {
 			t.Fatalf("inférence observée incorrecte : %+v", inferences)

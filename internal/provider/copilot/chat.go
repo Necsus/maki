@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strings"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider/chatcompletions"
 	"github.com/necsus/maki/internal/provider/responses"
 )
 
@@ -208,6 +210,38 @@ func (p *Provider) writeDelta(stream *responses.SSEStream, delta string) error {
 	return stream.WriteText(delta)
 }
 
+// writeContent livre la réflexion sans la tracer, puis le texte visible.
+func (p *Provider) writeContent(stream *responses.SSEStream, reasoningRaw, content json.RawMessage) error {
+	reasoning, err := chatcompletions.ParseTextField(reasoningRaw)
+	if err != nil {
+		return errInvalidEvent
+	}
+	if err := stream.WriteReasoning(reasoning); err != nil {
+		return err
+	}
+	parts, err := chatcompletions.ParseContent(content)
+	if err != nil {
+		return errInvalidEvent
+	}
+	for i := 0; i < len(parts); {
+		if parts[i].Reasoning {
+			if err := stream.WriteReasoning(parts[i].Text); err != nil {
+				return err
+			}
+			i++
+			continue
+		}
+		var text strings.Builder
+		for ; i < len(parts) && !parts[i].Reasoning; i++ {
+			text.WriteString(parts[i].Text)
+		}
+		if err := p.writeDelta(stream, text.String()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func count(n *int) *int {
 	if n == nil || *n < 0 {
 		return nil
@@ -251,9 +285,10 @@ type completionChunk struct {
 		Index  int    `json:"index"`
 		Finish string `json:"finish_reason"`
 		Delta  struct {
-			Content  string                `json:"content"`
-			Tools    []completionToolDelta `json:"tool_calls"`
-			Function *json.RawMessage      `json:"function_call"`
+			Content          json.RawMessage       `json:"content"`
+			ReasoningContent json.RawMessage       `json:"reasoning_content"`
+			Tools            []completionToolDelta `json:"tool_calls"`
+			Function         *json.RawMessage      `json:"function_call"`
 		} `json:"delta"`
 	} `json:"choices"`
 }
@@ -320,8 +355,8 @@ func (p *Provider) readCompletions(stream *responses.SSEStream) (agent.Usage, er
 				pending.append(tc.Function.Arguments)
 			}
 		}
-		if err := p.writeDelta(stream, choice.Delta.Content); err != nil {
-			if err == responses.ErrAnswerTooLarge {
+		if err := p.writeContent(stream, choice.Delta.ReasoningContent, choice.Delta.Content); err != nil {
+			if err == errInvalidEvent || err == responses.ErrAnswerTooLarge {
 				return usage, calls.result(err)
 			}
 			return usage, err

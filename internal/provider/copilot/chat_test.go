@@ -74,7 +74,7 @@ func TestCopilotProtocols(t *testing.T) {
 		{"claude", "/v1/messages", messageStart + messageText, messageText + blockStop + messageFinish + messageStop},
 	} {
 		t.Run(tc.model, func(t *testing.T) {
-			var trace, out strings.Builder
+			var trace, out, reasoning strings.Builder
 			var want []agent.Message
 			var interactive bool
 			var calls, catalogs int
@@ -117,9 +117,18 @@ func TestCopilotProtocols(t *testing.T) {
 					want = append([]agent.Message{{Role: "user", Content: "Q1"}, {Role: "assistant", Content: "RR"}}, want...)
 				}
 				out.Reset()
-				current, err = a.Ask(t.Context(), current, q, &out)
-				if err != nil || out.String() != "RR" || calls != i+1 || catalogs != 1 {
-					t.Fatalf("%s : %q, %d générations, %d catalogues, %v", q, out.String(), calls, catalogs, err)
+				reasoning.Reset()
+				ctx := agent.ObserveReasoning(t.Context(), func(fragment string) error {
+					reasoning.WriteString(fragment)
+					return nil
+				})
+				current, err = a.Ask(ctx, current, q, &out)
+				wantReasoning := "private-thinkingprivate-thinking"
+				if tc.path == "/v1/messages" {
+					wantReasoning = "private-thinking"
+				}
+				if err != nil || out.String() != "RR" || reasoning.String() != wantReasoning || calls != i+1 || catalogs != 1 {
+					t.Fatalf("%s : %q, réflexion %q, %d générations, %d catalogues, %v", q, out.String(), reasoning.String(), calls, catalogs, err)
 				}
 				if !interactive {
 					if current != nil {
