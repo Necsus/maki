@@ -108,6 +108,9 @@ func (m *tui) reflow() {
 		}
 		block := question.Render(x.question)
 		m.rows.wrapped(x.question, block, padding, questionWrap)
+		if m.styles.question == "" && !x.local && padding >= 2 {
+			block = addQuestionGutter(block, padding)
+		}
 		if x.local {
 			block = m.styles.command.paint(block)
 		}
@@ -115,6 +118,20 @@ func (m *tui) reflow() {
 	}
 	m.history, m.historyRows = content.String(), len(m.rows)
 	m.refresh()
+}
+
+// Sans couleur, une gouttière remplace le fond coloré pour marquer la question
+// dans la marge gauche, sans modifier la largeur du texte ni le repli.
+func addQuestionGutter(block string, padding int) string {
+	prefix := strings.Repeat(" ", padding-2) + "▌ "
+	lines := strings.Split(block, "\n")
+	if len(lines) < 3 {
+		return block
+	}
+	for i := 1; i < len(lines)-1; i++ {
+		lines[i] = prefix + lines[i][padding:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (m *tui) refresh() {

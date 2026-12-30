@@ -499,8 +499,37 @@ func TestTUIQuestions(t *testing.T) {
 		}
 		want = append(want, agent.Message{Role: "assistant", Content: "réponse"})
 	}
-	if got := transcript(m); !strings.Contains(got, "      un  deux\n    trois") || !strings.Contains(got, "\n    suite\n") || strings.Count(got, "\n  réponse") != 2 {
+	if got := transcript(m); !strings.Contains(got, "  ▌   un  deux\n  ▌ trois") || !strings.Contains(got, "\n  ▌ suite\n") || strings.Count(got, "\n  réponse") != 2 {
 		t.Fatalf("échanges sans couleur : %q", got)
+	}
+}
+
+func TestTUIQuestionGutterNoColorOnly(t *testing.T) {
+	m := newTUI(t.Context(), nil, SessionInfo{Provider: "local", Model: "test"}, false)
+	m.resize(16, 30)
+	x := &exchange{question: "un\n\ndeux trois quatre"}
+	x.answer.WriteString("réponse")
+	notice := &exchange{question: "avis local", local: true}
+	m.exchanges = []*exchange{x, notice}
+	m.reflow()
+	m.viewport.GotoBottom()
+	got := transcript(m)
+	if !strings.Contains(got, "  ▌ un\n  ▌\n  ▌ deux\n  ▌ trois\n  ▌ quatre") {
+		t.Fatalf("gouttière de question absente ou mal repliée : %q", got)
+	}
+	if !strings.Contains(got, "  réponse") || !strings.Contains(got, "    avis\n    local") || strings.Contains(got, "▌ avis") || strings.Contains(got, "▌ local") {
+		t.Fatalf("réponse ou message local marqué par erreur : %q", got)
+	}
+	m.styles.question = tint("44")
+	m.reflow()
+	if strings.Contains(transcript(m), "▌") {
+		t.Fatalf("gouttière présente en mode couleur : %q", transcript(m))
+	}
+	m.styles.question = ""
+	m.resize(4, 30)
+	m.reflow()
+	if strings.Contains(transcript(m), "▌") {
+		t.Fatalf("gouttière présente sans place suffisante : %q", transcript(m))
 	}
 }
 

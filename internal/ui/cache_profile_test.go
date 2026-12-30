@@ -229,10 +229,56 @@ func TestCacheGridCountersWidthAndNoColor(t *testing.T) {
 			t.Fatalf("%q absent en largeur étroite :\n%s", want, plain)
 		}
 	}
-	color := palette{command: tint("35"), gray: tint("90"), rule: tint("90")}
+	color := palette{command: tint("35"), gray: tint("90"), rule: tint("90"), green: tint("32"), red: tint("31")}
 	colored := color.statsView(history.detailWidth(80), 80)
 	if ansi.Strip(colored) != newPalette(false).statsView(history.detailWidth(80), 80) {
 		t.Fatalf("la couleur modifie le texte :\n%s", colored)
+	}
+	first := history.chains[0].columns[0].segments[0]
+	if !strings.Contains(colored, color.green.paint(shortFingerprint(first.fingerprint))) {
+		t.Fatalf("empreinte stable non verte :\n%s", colored)
+	}
+	if !strings.Contains(colored, color.red.paint(shortFingerprint(first.fingerprint))) {
+		t.Fatalf("empreinte divergente non rouge :\n%s", colored)
+	}
+	for _, line := range strings.Split(colored, "\n") {
+		if ansi.StringWidth(line) > 80 {
+			t.Fatalf("ligne colorée trop large (%d) : %q", ansi.StringWidth(line), line)
+		}
+	}
+}
+
+func TestCacheGridFingerprintColors(t *testing.T) {
+	p := palette{green: tint("32"), red: tint("31"), gray: tint("90")}
+	line := "Parameters  2411 45B  9f2c 45B!  2411 45B  —"
+	got := p.cacheGridLine(line)
+	if ansi.Strip(got) != line {
+		t.Fatalf("texte modifié : %q", got)
+	}
+	for _, want := range []string{
+		p.green.paint("2411"),
+		p.red.paint("9f2c"),
+		p.red.paint("!"),
+		p.gray.paint("  —"),
+		p.gray.paint(" 45B"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("%q absent de %q", want, got)
+		}
+	}
+	if strings.Contains(got, p.red.paint("2411")) || strings.Contains(got, p.green.paint("9f2c")) {
+		t.Fatalf("couleur de divergence incorrecte : %q", got)
+	}
+	compact := "Message 0  abcd  9f2c!  abcd"
+	gotCompact := p.cacheGridLine(compact)
+	if ansi.Strip(gotCompact) != compact {
+		t.Fatalf("texte compact modifié : %q", gotCompact)
+	}
+	if !strings.Contains(gotCompact, p.green.paint("abcd")) || !strings.Contains(gotCompact, p.red.paint("9f2c")) || !strings.Contains(gotCompact, p.red.paint("!")) {
+		t.Fatalf("couleur compacte incorrecte : %q", gotCompact)
+	}
+	if plain := newPalette(false).cacheGridLine(compact); plain != compact {
+		t.Fatalf("NO_COLOR modifié : %q", plain)
 	}
 }
 

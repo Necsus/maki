@@ -69,6 +69,19 @@ func (p palette) statsView(detail string, width int) string {
 				}
 				continue
 			}
+			if strings.HasPrefix(body, "Cells: first 4 hex") {
+				section = "cacheGrid"
+			}
+			if section == "cacheGrid" {
+				if body == "Provider cache counters (per inference)" {
+					section = ""
+				} else {
+					for _, piece := range wrap(body, width-2) {
+						out = append(out, "  "+p.cacheGridLine(piece))
+					}
+					continue
+				}
+			}
 			for _, piece := range wrap(body, width-2) {
 				out = append(out, "  "+p.gray.paint(piece))
 			}
@@ -90,6 +103,77 @@ func (p palette) statsView(detail string, width int) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// cacheGridLine colore les empreintes de la grille : vert sans divergence,
+// rouge sur une cellule marquée `!`. Le reste de la ligne reste gris.
+func (p palette) cacheGridLine(line string) string {
+	var b strings.Builder
+	last := 0
+	for i := 0; i < len(line); {
+		if !isCacheFingerprint(line, i) {
+			i++
+			continue
+		}
+		end := i + 4
+		cellEnd := end
+		if cellEnd < len(line) && line[cellEnd] == ' ' {
+			j := cellEnd + 1
+			for j < len(line) && line[j] >= '0' && line[j] <= '9' {
+				j++
+			}
+			if j > cellEnd+1 && j < len(line) && line[j] == 'B' {
+				cellEnd = j + 1
+			}
+		}
+		divergent := cellEnd < len(line) && line[cellEnd] == '!'
+		if divergent {
+			cellEnd++
+		}
+		b.WriteString(p.gray.paint(line[last:i]))
+		color := p.green
+		if divergent {
+			color = p.red
+		}
+		if color == "" {
+			color = p.gray
+		}
+		b.WriteString(color.paint(line[i:end]))
+		if divergent {
+			if end < cellEnd-1 {
+				b.WriteString(p.gray.paint(line[end : cellEnd-1]))
+			}
+			if p.red != "" {
+				b.WriteString(p.red.paint("!"))
+			} else {
+				b.WriteString(p.gray.paint("!"))
+			}
+		} else if end < cellEnd {
+			b.WriteString(p.gray.paint(line[end:cellEnd]))
+		}
+		last = cellEnd
+		i = cellEnd
+	}
+	b.WriteString(p.gray.paint(line[last:]))
+	return b.String()
+}
+
+func isCacheFingerprint(line string, i int) bool {
+	if i > 0 && line[i-1] != ' ' {
+		return false
+	}
+	if i+4 > len(line) {
+		return false
+	}
+	for _, c := range []byte(line[i : i+4]) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	if i+4 == len(line) {
+		return true
+	}
+	return line[i+4] == ' ' || line[i+4] == '!'
 }
 
 func (p palette) toolFieldTint(line string) tint {

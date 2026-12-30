@@ -173,7 +173,7 @@ func TestWelcomeConversation(t *testing.T) {
 	}
 	log := transcript(m)
 	// Une ligne vide après l’accueil, puis la marge interne de la question.
-	if !strings.Contains(log, "Exit Maki\n\n\n    question 1\n") {
+	if !strings.Contains(log, "Exit Maki\n\n\n  ▌ question 1\n") {
 		t.Fatalf("espacement après l’accueil : %q", log)
 	}
 	if !m.viewport.AtTop() || !strings.HasPrefix(log, "\n"+welcomeLogo) ||
