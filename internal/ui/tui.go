@@ -111,7 +111,6 @@ type tui struct {
 	lastCtrlC         time.Time
 	actions           ProviderActions
 	openAI            openAIAccess
-	copilotVerified   bool
 	copilotSignedOut  bool // Reste bloqué tant qu’un modèle n’a pas été validé après déconnexion.
 	startupErr        error
 	catalog           *modelCatalog // catalogue du fournisseur actif, jamais celui d’un changement en attente
@@ -145,7 +144,7 @@ func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	m.editor.BlurredStyle = textarea.Style{}
 	m.editor.Cursor.SetMode(cursor.CursorStatic)
 	if lipgloss.ColorProfile().Name() == "Ascii" {
-		// NO_COLOR neutralise aussi la vidéo inverse du curseur de Bubbles.
+		// Un terminal sans couleur neutralise aussi la vidéo inverse du curseur de Bubbles.
 		m.editor.Cursor.Style = lipgloss.NewStyle().Transform(tint("7").paint)
 	}
 	m.editor.KeyMap.InsertNewline.SetKeys("ctrl+j", "alt+enter")
@@ -308,11 +307,6 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case statusNoticeExpired:
 		if !msg.now.Before(m.statusNoticeUntil) {
 			m.clearStatusNotice()
-		}
-		return m, nil
-	case localProbeResult:
-		if m.selection == msg.menu && !m.quitting {
-			msg.menu.available[msg.provider] = msg.available
 		}
 		return m, nil
 	case deviceNotice:

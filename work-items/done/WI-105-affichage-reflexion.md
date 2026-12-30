@@ -6,7 +6,7 @@ En plein écran, voir la réflexion diffusée par le modèle avant ou pendant sa
 
 ## Périmètre
 
-Après le WI-092. Transporter la réflexion diffusée jusqu’au TUI et l’afficher dans un bloc identifié, séparé de la réponse, pour les protocoles déjà pris en charge par Maki :
+Après le WI-092. Transporter la réflexion diffusée jusqu’au TUI et l’afficher dans un bloc distinct, séparé de la réponse, pour les protocoles déjà pris en charge par Maki :
 
 - **Chat Completions** : `reasoning_content` et blocs typés `thinking` (llama.cpp, Copilot en Chat Completions).
 - **Messages** : blocs `thinking` et deltas `thinking_delta` (Copilot).
@@ -20,14 +20,14 @@ Exclus : le mode texte interactif et les entrées redirigées, le harnais Antigr
 
 1. **Durée d’affichage** : conserver le bloc dans l’échange jusqu’à `/clear` ou jusqu’au changement de session (proposition), ou l’effacer dès que la réponse ou la fin de tour arrive ?
 2. **Contenu Responses** : n’afficher que le résumé (`response.reasoning_summary_text.delta`), ou le texte brut (`response.reasoning_text.delta`), ou le résumé lorsqu’il existe et le texte brut sinon. Proposition : afficher le résumé s’il est émis, sinon le texte brut, sans mélanger les deux flux.
-3. **Libellé** : intitulé du bloc, en texte visible pour rester distinct avec `NO_COLOR` (proposition : « Réflexion »).
+3. **Présentation** : pas de titre ; la réflexion est affichée en gris au-dessus de la réponse, et encadrée par deux lignes fines lorsque les couleurs sont désactivées (`NO_COLOR`).
 
 ## Contraintes
 
 - **Séparation stricte entre réflexion et réponse.** La réflexion ne rejoint jamais le texte de réponse ni l’historique : pas de concaténation dans les messages, pas de réenvoi au tour suivant, aucune présence dans `/context`, dans l’export du contexte ou dans la détection d’appels d’outils. La fin de tour garde ses critères actuels : une réponse sans texte visible ni outil reste en échec.
 - **Mesures inchangées.** Les tokens de réflexion sont déjà comptés dans les tokens de sortie déclarés par le fournisseur. Aucun double comptage, aucun nouveau compteur dans `/stats` ni `/cost`.
 - **Traces et erreurs.** La réflexion ne doit apparaître ni dans les traces `-debug`, ni dans les messages d’erreur, ni dans les notifications : conserver le filtrage actuel, y compris quand une erreur brute ou un `-debug` actif contient ce texte. Le texte de réponse reste tracé comme aujourd’hui.
-- **Contenu non fiable.** La réflexion est échappée comme le texte affiché (séquences de contrôle neutralisées), jamais interprétée ni exécutée. Elle reste distincte de la réponse par un libellé et un style, y compris en largeur étroite et avec `NO_COLOR`.
+- **Contenu non fiable.** La réflexion est échappée comme le texte affiché (séquences de contrôle neutralisées), jamais interprétée ni exécutée. Elle reste distincte de la réponse par son style en couleur et par deux lignes fines avec `NO_COLOR`, y compris en largeur étroite.
 - **Flux progressif.** Les fragments s’affichent au fil de l’eau, sans mise en tampon de la réponse ni requête supplémentaire. Un flux de réflexion démesuré ne doit pas bloquer la réponse ni consommer une mémoire sans limite ; en cas de troncature de l’affichage, le signaler visiblement et le tester.
 - **Annulation et échec.** `Échap`, une erreur d’écriture, une coupure ou une fin `response.completed` absente suivent les règles actuelles : le tour incomplet n’entre pas dans la conversation et rien de la réflexion n’est réinjecté. `/clear` retire aussi les réflexions affichées.
 - **Blocs opaques ignorés.** `redacted_thinking` et les contenus chiffrés ou non textuels restent hors affichage, sans échec du tour.

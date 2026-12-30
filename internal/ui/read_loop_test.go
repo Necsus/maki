@@ -85,15 +85,9 @@ func TestReadTraceColors(t *testing.T) {
 			[]string{"– read", "– read", ""}, []string{`  ` + args, `  {"path":"../autre.txt"}`, "  └─ read denied: path or line range out of scope"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("NO_COLOR", "")
-			if err := os.Unsetenv("NO_COLOR"); err != nil {
-				t.Fatal(err)
-			}
 			var colored string
 			for _, noColor := range []bool{false, true} {
-				if noColor {
-					t.Setenv("NO_COLOR", "")
-				}
+				setTestNoColor(t, noColor)
 				m, tr := newReadLoop(t, tc.stream, tc.retry)
 				m.styles = newPalette(colorsEnabled(true))
 				finishModelTurn(t, m, "Lis le fichier.")
@@ -111,7 +105,7 @@ func TestReadTraceColors(t *testing.T) {
 					}
 				}
 				if noColor && got != ansi.Strip(colored) {
-					t.Fatalf("NO_COLOR a changé le contenu : %q", got)
+					t.Fatalf("no_color a changé le contenu : %q", got)
 				}
 				colored = got
 				wire, err := json.Marshal(tr.requests)

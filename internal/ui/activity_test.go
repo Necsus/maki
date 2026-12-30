@@ -76,7 +76,7 @@ func TestActivityBouncesAndResizes(t *testing.T) {
 }
 
 func TestActivityNoColor(t *testing.T) {
-	t.Setenv("NO_COLOR", "1")
+	setTestNoColor(t, true)
 	m := newTUI(t.Context(), testAgent(t, func(context.Context, io.Writer) error { return nil }), SessionInfo{Model: "test"}, colorsEnabled(true))
 	m.resize(6, 24)
 	if _, ok := m.startExchange("Question", false)().(tea.BatchMsg); !ok {
@@ -112,9 +112,7 @@ func TestActivityStopsOnErrorOrEscape(t *testing.T) {
 	lipgloss.SetColorProfile(0)
 	for _, mode := range []string{"erreur", "interruption", "NO_COLOR"} {
 		t.Run(mode, func(t *testing.T) {
-			if mode == "NO_COLOR" {
-				t.Setenv("NO_COLOR", "")
-			}
+			setTestNoColor(t, mode == "NO_COLOR")
 			m := newTUI(t.Context(), testAgent(t, func(ctx context.Context, w io.Writer) error {
 				if _, err := io.WriteString(w, "Un fragment"); err != nil {
 					return err

@@ -105,6 +105,7 @@ func usage(w io.Writer) {
 }
 
 func main() {
+	ui.ConfigureColorProfile()
 	opt, err := parseOptions(os.Args[1:])
 	if errors.Is(err, flag.ErrHelp) {
 		usage(os.Stdout)

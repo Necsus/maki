@@ -17,11 +17,12 @@ func TestCopilotLogoutIsLocalAndTransactional(t *testing.T) {
 			if err := (modelChoice{Provider: "copilot", Model: "first"}).save(path); err != nil {
 				t.Fatal(err)
 			}
+			storeTestKey(t, "copilot-client-id", "maki-test")
 			active := &modelBackend{models: []string{"first"}}
 			m := selectionTestTUI(t, name, active)
 			m.useChoiceFile()
 			catalog := &modelCatalog{Catalog: active.catalog(), models: active.models}
-			m.catalog, m.copilotVerified, m.openAI = catalog, true, openAIVerified
+			m.catalog, m.openAI = catalog, openAIVerified
 			finishModelTurn(t, m, "Q1")
 			enableAutoCompact(t, m)
 			before, agreement := m.conversation, m.autoCompact
@@ -62,7 +63,7 @@ func TestCopilotLogoutIsLocalAndTransactional(t *testing.T) {
 				}
 			}
 			assertChoice(t, path, "copilot", "first")
-			if calls != 2 || strings.Contains(m.View(), "GitHub Copilot ✓") || !strings.Contains(m.View(), "OpenAI ✓") ||
+			if calls != 2 || !strings.Contains(m.View(), "GitHub Copilot ✓") || strings.Contains(m.View(), "OpenAI ✓") ||
 				m.conversation != before || m.autoCompact != agreement || len(active.requests) != 1 {
 				t.Fatal("la déconnexion a touché OpenAI, le contexte ou le choix mémorisé")
 			}

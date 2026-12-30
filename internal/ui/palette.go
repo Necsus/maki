@@ -17,6 +17,13 @@ type palette struct {
 	salmon, green, gray, red, command, question, rule tint
 	removed, added, blue, yellow                      tint
 	sweep                                             [6]tint // Du point orange à la fin de la traînée.
+	color                                             bool
+}
+
+// ConfigureColorProfile fixe le profil d’après les capacités du terminal, sans
+// tenir compte de NO_COLOR ni de CLICOLOR : settings.json décide des couleurs.
+func ConfigureColorProfile() {
+	lipgloss.SetColorProfile(lipgloss.DefaultRenderer().Output().ColorProfile())
 }
 
 func newPalette(color bool) palette {
@@ -28,6 +35,7 @@ func newPalette(color bool) palette {
 		accent, removed, added = 0xE3E7EE, 0xF9DDE0, 0xDCF2DF
 	}
 	p := palette{
+		color:    true,
 		salmon:   newTint(0xFA8072, false),
 		green:    newTint(greenColor, false),
 		blue:     newTint(0x89B4FA, false),

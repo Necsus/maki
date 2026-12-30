@@ -19,6 +19,29 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
+func setTestSettings(t *testing.T, content string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".maki")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setTestNoColor(t *testing.T, disabled bool) {
+	t.Helper()
+	content := `{}`
+	if disabled {
+		content = `{"no_color":true}`
+	}
+	setTestSettings(t, content)
+}
+
 func TestTUIMode(t *testing.T) {
 	if !useTUI(true, true, false) || useTUI(false, true, false) || useTUI(true, false, false) || useTUI(true, true, true) {
 		t.Fatal("le mode TUI exige deux terminaux interactifs sans traces partagées")
@@ -31,9 +54,14 @@ func TestTUIMode(t *testing.T) {
 	if interactiveDevice(f) {
 		t.Fatal("le périphérique nul ne doit pas activer la TUI")
 	}
-	t.Setenv("NO_COLOR", "")
+	setTestNoColor(t, true)
 	if colorsEnabled(true) || !useTUI(true, true, false) {
-		t.Fatal("NO_COLOR doit désactiver les couleurs sans désactiver l’éditeur")
+		t.Fatal("no_color doit désactiver les couleurs sans désactiver l’éditeur")
+	}
+	setTestNoColor(t, false)
+	t.Setenv("NO_COLOR", "1")
+	if !colorsEnabled(true) {
+		t.Fatal("NO_COLOR dans l’environnement ne doit plus désactiver les couleurs")
 	}
 	t.Setenv("TERM", "dumb")
 	if newTerminalText(os.Stdout, "vert").interactive {

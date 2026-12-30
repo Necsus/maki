@@ -191,7 +191,7 @@ func TestOllamaCloudAndLocalOffersRemainDistinct(t *testing.T) {
 
 	submitModelTest(m, "/provider")
 	if view := m.selectionView(); !strings.Contains(view, "❯ Ollama\n") || strings.Contains(view, "❯ Ollama Cloud") ||
-		!strings.Contains(view, "  Ollama Cloud") || strings.Contains(view, "Ollama Cloud ✓") || strings.Contains(view, "Sign out") {
+		!strings.Contains(view, "  Ollama Cloud ✓") || strings.Contains(view, "Sign out") {
 		t.Fatal(view)
 	}
 	if tr.cloudTags != 0 || tr.localTags != 0 || len(contacts) != 0 {

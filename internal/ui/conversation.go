@@ -170,7 +170,7 @@ func (m *tui) renderResponse(x *exchange, rows *textRows) string {
 		block.WriteByte('\n')
 		rows.blank()
 	}
-	if vertical {
+	if vertical && (!hasReasoning || m.styles.color) {
 		blank()
 	}
 	inset := m.inset()
@@ -214,7 +214,8 @@ func (m *tui) renderResponse(x *exchange, rows *textRows) string {
 	}
 	if hasReasoning {
 		m.writeReasoning(x, &block, rows, inset, width, prefix)
-		if len(x.tools) > 0 || len(x.liveTool) > 0 || x.answer.Len() > 0 || x.notice != "" {
+		if len(x.tools) > 0 || len(x.liveTool) > 0 ||
+			(m.styles.color && (x.answer.Len() > 0 || x.notice != "")) {
 			blank()
 		}
 	}
@@ -255,7 +256,10 @@ func (m *tui) writeReasoning(x *exchange, block *strings.Builder, rows *textRows
 		}
 		return mdLine{plain: text, styled: m.styles.gray.paint(text)}
 	}
-	lines := []mdLine{line("Réflexion")}
+	var lines []mdLine
+	if !m.styles.color {
+		lines = append(lines, line(strings.Repeat("─", max(1, width))))
+	}
 	if text := strings.TrimSuffix(x.reasoning.String(), "\n"); text != "" {
 		for row := range strings.SplitSeq(text, "\n") {
 			lines = append(lines, line(row))
@@ -263,6 +267,9 @@ func (m *tui) writeReasoning(x *exchange, block *strings.Builder, rows *textRows
 	}
 	if x.reasoningTruncated {
 		lines = append(lines, line("… (réflexion tronquée)"))
+	}
+	if !m.styles.color {
+		lines = append(lines, line(strings.Repeat("─", max(1, width))))
 	}
 	style := lipgloss.NewStyle().Width(width)
 	for _, row := range lines {

@@ -47,7 +47,7 @@ func TestCopilotDeviceNoticeAndCancellation(t *testing.T) {
 			}
 			submitModelTest(m, "/provider")
 			selectCopilot(t, m)
-			if view := m.View(); calls != 0 || !strings.Contains(view, "GitHub Copilot") || strings.Contains(view, "GitHub Copilot ✓") || !strings.Contains(view, "Enter Check access") {
+			if view := m.View(); calls != 0 || !strings.Contains(view, "GitHub Copilot") || strings.Contains(view, "GitHub Copilot ✓") || !strings.Contains(view, "Enter Select") {
 				t.Fatal(view)
 			}
 			batch := key(m, tea.KeyEnter)().(tea.BatchMsg)
@@ -80,7 +80,7 @@ func TestCopilotDeviceNoticeAndCancellation(t *testing.T) {
 					t.Fatal(m.View())
 				}
 			case "succès":
-				if remote.lists != 1 || !m.copilotVerified {
+				if remote.lists != 1 {
 					t.Fatal(m.View())
 				}
 				typeKeys(m, "oth")

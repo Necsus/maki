@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/necsus/maki/internal/agent"
 )
@@ -47,6 +48,26 @@ func testUsage(input, output int) agent.Usage {
 	return agent.Usage{Input: &input, Output: &output}
 }
 
+func thinRuleLines(lines []string, width int) []int {
+	rule := strings.Repeat("─", width)
+	var found []int
+	for i, line := range lines {
+		if strings.TrimSpace(line) == rule {
+			found = append(found, i)
+		}
+	}
+	return found
+}
+
+func lineContaining(lines []string, text string) int {
+	for i, line := range lines {
+		if strings.Contains(line, text) {
+			return i
+		}
+	}
+	return -1
+}
+
 func TestTUIReasoningBlockSeparateAndPersistent(t *testing.T) {
 	p := &reasoningDisplayProvider{chats: []func(context.Context, io.Writer) (agent.Usage, error){
 		func(ctx context.Context, w io.Writer) (agent.Usage, error) {
@@ -73,10 +94,14 @@ func TestTUIReasoningBlockSeparateAndPersistent(t *testing.T) {
 		t.Fatalf("conversation : %+v", m.conversation.Messages)
 	}
 	view := transcript(m)
-	if !strings.Contains(view, "Réflexion") || !strings.Contains(view, "PENSEE_AVANT") ||
-		!strings.Contains(view, "PENSEE_ENTRE") || !strings.Contains(view, "Réponse finale") ||
-		strings.Index(view, "Réflexion") > strings.Index(view, "Réponse finale") {
-		t.Fatalf("bloc de réflexion absent ou confondu avec la réponse : %q", view)
+	lines := strings.Split(view, "\n")
+	rules := thinRuleLines(lines, 76)
+	before, between, answer := lineContaining(lines, "PENSEE_AVANT"), lineContaining(lines, "PENSEE_ENTRE"), lineContaining(lines, "Réponse finale")
+	question := lineContaining(lines, "▌ Question")
+	if strings.Contains(view, "Réflexion") || len(rules) != 2 ||
+		!(rules[0] < before && before < between && between < rules[1] && rules[1] < answer) ||
+		question < 0 || rules[0] != question+2 || answer != rules[1]+1 {
+		t.Fatalf("cadre, séparation ou espacement de la réflexion incorrects : %q", view)
 	}
 	submitModelTest(m, "/context")
 	if strings.Contains(m.inspection, "PENSEE") {
@@ -88,7 +113,7 @@ func TestTUIReasoningBlockSeparateAndPersistent(t *testing.T) {
 		t.Fatalf("réflexion exportée : %v\n%s", err, exported)
 	}
 	submitModelTest(m, "/clear")
-	if len(m.exchanges) != 0 || strings.Contains(transcript(m), "Réflexion") {
+	if len(m.exchanges) != 0 || strings.Contains(transcript(m), "PENSEE") {
 		t.Fatalf("réflexion conservée après /clear : %q", transcript(m))
 	}
 }
@@ -150,7 +175,11 @@ func TestTUIReasoningTruncationVisible(t *testing.T) {
 		t.Fatalf("réflexion %d octets, tronquée=%t, réponse %q", x.reasoning.Len(), x.reasoningTruncated, x.answer.String())
 	}
 	view := transcript(m)
-	if !strings.Contains(view, "Réflexion") || !strings.Contains(view, "réflexion tronquée") || !strings.Contains(view, "fin") {
+	lines := strings.Split(view, "\n")
+	rules := thinRuleLines(lines, 76)
+	truncated, answer := lineContaining(lines, "réflexion tronquée"), lineContaining(lines, "fin")
+	if strings.Contains(view, "Réflexion") || len(rules) != 2 ||
+		!(rules[0] < truncated && truncated < rules[1] && rules[1] < answer) {
 		t.Fatalf("troncature ou réponse non signalée : %q", view[max(0, len(view)-300):])
 	}
 }
@@ -167,12 +196,14 @@ func TestTUIReasoningEscapedNarrowAndNoColor(t *testing.T) {
 	m := newReasoningDisplayTUI(t, p, false, 20, 16)
 	finishModelTurn(t, m, "Question")
 	view := transcript(m)
-	if strings.ContainsAny(view, "\x1b\x00\x07") || !strings.Contains(view, "début[2J") ||
-		!strings.Contains(view, "Réflexion") || !strings.Contains(view, "RÉPONSE") ||
-		strings.Index(view, "Réflexion") > strings.Index(view, "RÉPONSE") {
+	lines := strings.Split(view, "\n")
+	rules := thinRuleLines(lines, 16)
+	body, answer := lineContaining(lines, "début[2J"), lineContaining(lines, "RÉPONSE")
+	if strings.ContainsAny(view, "\x1b\x00\x07") || strings.Contains(view, "Réflexion") ||
+		len(rules) != 2 || !(rules[0] < body && body < rules[1] && rules[1] < answer) {
 		t.Fatalf("échappement ou séparation incorrecte : %q", view)
 	}
-	for i, line := range strings.Split(view, "\n") {
+	for i, line := range lines {
 		if lipgloss.Width(line) > m.width {
 			t.Fatalf("ligne %d trop large (%d > %d) : %q", i, lipgloss.Width(line), m.width, line)
 		}
@@ -185,9 +216,14 @@ func TestTUIReasoningEscapedNarrowAndNoColor(t *testing.T) {
 		m := newReasoningDisplayTUI(t, p, true, 80, 24)
 		finishModelTurn(t, m, "Question")
 		rendered := m.response(m.current())
-		if !strings.Contains(rendered, m.styles.gray.paint("Réflexion")) ||
-			strings.Contains(rendered, m.styles.gray.paint("RÉPONSE")) {
-			t.Fatalf("styles de réflexion et de réponse confondus : %q", rendered)
+		plainRendered := ansi.Strip(rendered)
+		lines := strings.Split(strings.TrimRight(plainRendered, "\n"), "\n")
+		answerLine := lineContaining(lines, "RÉPONSE")
+		if strings.Contains(rendered, "Réflexion") || strings.Contains(rendered, "─") ||
+			!strings.Contains(rendered, m.styles.gray.paint("début[2J")) ||
+			strings.Contains(rendered, m.styles.gray.paint("RÉPONSE")) ||
+			answerLine < 1 || strings.TrimSpace(lines[answerLine-1]) != "" {
+			t.Fatalf("styles, espacement ou séparation de la réflexion incorrects : %q", rendered)
 		}
 	})
 }
@@ -217,8 +253,11 @@ func TestTUIReasoningInterrupt(t *testing.T) {
 		m.Update(m.turn.next())
 	}
 	view := transcript(m)
-	if !strings.Contains(view, "Réflexion") || !strings.Contains(view, "réflexion partielle") ||
-		!strings.Contains(view, "Generation interrupted.") || strings.Contains(view, "tardive") {
+	lines := strings.Split(view, "\n")
+	rules := thinRuleLines(lines, 76)
+	body, interrupted := lineContaining(lines, "réflexion partielle"), lineContaining(lines, "Generation interrupted.")
+	if strings.Contains(view, "Réflexion") || len(rules) != 2 ||
+		!(rules[0] < body && body < rules[1] && rules[1] < interrupted) || strings.Contains(view, "tardive") {
 		t.Fatalf("interruption incorrecte : %q", view)
 	}
 	if len(m.conversation.Messages) != 0 {

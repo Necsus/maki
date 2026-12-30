@@ -14,7 +14,6 @@ type ProviderActions struct {
 	ConnectCopilot func(context.Context, io.Writer) (Catalog, error)
 	WithoutLogin   func(context.Context, string, string) (Catalog, error)
 	KeyPolicy      func(string) provider.KeyPolicy
-	CheckLocal     func(context.Context, string) bool
 	OpenHelp       func(context.Context, string) error
 	LogoutOpenAI   func(context.Context) error
 	LogoutCopilot  func(context.Context) error
@@ -28,45 +27,20 @@ const (
 	openAISignedOut
 )
 
-type localProbeResult struct {
-	menu      *selection
-	provider  string
-	available bool
-}
-
-func (m *tui) probeLocalProviders() tea.Cmd {
-	check, menu := m.actions.CheckLocal, m.selection
-	if check == nil {
-		return nil
-	}
-	ctx, cancel := context.WithCancel(m.ctx)
-	menu.stopProbes = cancel
-	menu.available = make(map[string]bool)
-	var cmds []tea.Cmd
-	for _, name := range []string{"ollama", "omlx"} {
-		cmds = append(cmds, func() tea.Msg {
-			ok := ctx.Err() == nil && check(ctx, name)
-			return localProbeResult{menu: menu, provider: name, available: ok && ctx.Err() == nil}
-		})
-	}
-	return tea.Batch(cmds...)
-}
-
-func (s *selection) cancelProbes() {
-	if s.stopProbes != nil {
-		s.stopProbes()
-	}
-}
-
-func (m *tui) providerAvailable(name string) bool {
+func providerSettingsEntry(name string) string {
 	switch name {
-	case "openai":
-		return m.openAI == openAIVerified
 	case "copilot":
-		return m.copilotVerified
+		return "copilot-client-id"
+	case "omlx", "ollama-cloud", "opencode", "opencode-go":
+		return name
 	default:
-		return m.selection.available[name]
+		return ""
 	}
+}
+
+func (m *tui) providerConfigured(name string) bool {
+	entry := providerSettingsEntry(name)
+	return entry != "" && m.selection.configured[entry] != ""
 }
 
 func (m *tui) requiresLogin() bool {
@@ -161,7 +135,7 @@ func (m *tui) finishProviderAction(err error) bool {
 	}
 	if err == nil {
 		if s.step == confirmLogout && providerChoices[s.cursor] == "copilot" {
-			m.copilotVerified, m.copilotSignedOut = false, true
+			m.copilotSignedOut = true
 			if m.session.Provider == "copilot" {
 				m.catalog = nil
 			}
