@@ -65,10 +65,17 @@ func TestSequentialNativeTools(t *testing.T) {
 					output.Type != "function_call_output" || output.CallID != id || output.Output == nil || !strings.Contains(*output.Output, call.result) {
 					t.Fatalf("paire %d : %+v, %+v", i+1, asked, output)
 				}
-				statsParts = append(statsParts, fmt.Sprintf("Inference %d (request for %s)\nInput: %d", i+1, toolUsageLabel(agent.ToolUsage{Name: call.name, Calls: 1}), 10*(i+1)))
+				statsParts = append(statsParts,
+					fmt.Sprintf("Inference %d · confirmed", i+1),
+					fmt.Sprintf("  Input: %d   Output: 3", 10*(i+1)),
+				)
 				pairs = append(pairs, fmt.Sprintf("Call %q (%q)", asked.Name, id), fmt.Sprintf("Result (%q)", id), call.result)
 			}
-			statsParts = append(statsParts, fmt.Sprintf("Inference %d", n+1), "Input: 20   Output: 2", "Current occupancy: 22 tokens")
+			statsParts = append(statsParts,
+				fmt.Sprintf("Inference %d · confirmed", n+1),
+				"  Input: 20   Output: 2",
+				"Current occupancy: 22 tokens",
+			)
 			checkReadInspection(t, m, append(pairs, "assistant:\nLa réponse finale.")...)
 			if strings.Contains(m.inspection, "Input:") || strings.Contains(m.inspection, "Estimated context") {
 				t.Fatalf("mesures dans /context : %s", m.inspection)
@@ -138,8 +145,10 @@ func TestNativeToolBatchInContext(t *testing.T) {
 	}
 	submitModelTest(m, "/stats")
 	for _, want := range []string{
-		"Inference 1 (request for batch of 2 calls)\nInput: 10",
-		"Inference 2 (after batch of 2 calls)\nInput: 20",
+		"Inference 1 · confirmed",
+		"  Input: 10   Output: 3",
+		"Inference 2 · confirmed",
+		"  Input: 20   Output: 2",
 		"Current occupancy: 22 tokens",
 	} {
 		if !strings.Contains(m.inspection, want) {

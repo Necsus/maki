@@ -200,7 +200,12 @@ func checkCatalogRoundTrip(t *testing.T, m *tui, requests []responses.Request, i
 		t.Fatalf("mesures dans /context : %s", m.inspection)
 	}
 	submitModelTest(m, "/stats")
-	for _, want := range []string{"Inference 1 (request for echo_test)\nInput: 10   Output: 3", "Inference 2 (after echo_test)\nInput: 20"} {
+	for _, want := range []string{
+		"Inference 1 · confirmed",
+		"  Input: 10   Output: 3",
+		"Inference 2 · confirmed",
+		"  Input: 20   Output: 2",
+	} {
 		if !strings.Contains(m.inspection, want) {
 			t.Fatalf("%q absent de /stats : %s", want, m.inspection)
 		}
