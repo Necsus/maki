@@ -23,7 +23,7 @@ func (a *Agent) Compact(ctx context.Context, current *Conversation, selection *T
 	if err := a.prepare(ctx); err != nil {
 		return nil, err
 	}
-	prompt := historyPrompt(current, selection.Definitions(a))
+	prompt := current.NextPrompt(selection.Definitions(a))
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: compactInstruction})
 	var summary strings.Builder
 	if _, _, err := a.chat(ctx, prompt.forTransport(), &summary); err != nil {

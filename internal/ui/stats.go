@@ -10,8 +10,9 @@ import (
 )
 
 type sessionStats struct {
-	attempt *agent.TurnReport
-	success *agent.TurnReport
+	attempt      *agent.TurnReport
+	success      *agent.TurnReport
+	peakOccupied *int
 }
 
 func (s *sessionStats) clear() {
@@ -25,25 +26,35 @@ func (s *sessionStats) record(report *agent.TurnReport, success bool) {
 	s.attempt = report
 	if success {
 		s.success = report
+		if occupied := occupancyOf(lastInference(report)); occupied != nil {
+			if s.peakOccupied == nil || *occupied > *s.peakOccupied {
+				value := *occupied
+				s.peakOccupied = &value
+			}
+		}
 	}
 }
 
 func (s *sessionStats) detail() string {
 	var b strings.Builder
 	b.WriteString("Stats · Esc to return\n")
+	writeTurnsDetail(&b, *s)
+	return b.String()
+}
+
+func writeTurnsDetail(b *strings.Builder, s sessionStats) {
 	if s.attempt == nil {
 		b.WriteString("\nNo turn recorded since startup.")
-		return b.String()
+		return
 	}
 	b.WriteString("\nLast attempt\n")
-	writeTurnReport(&b, s.attempt)
+	writeTurnReport(b, s.attempt)
 	b.WriteString("\nLast successful turn\n")
 	if s.success == nil {
 		b.WriteString("No successful turn since startup.")
-		return b.String()
+		return
 	}
-	writeTurnReport(&b, s.success)
-	return b.String()
+	writeTurnReport(b, s.success)
 }
 
 func writeTurnReport(b *strings.Builder, report *agent.TurnReport) {
@@ -240,11 +251,31 @@ func countTotal(total, measured int) string {
 	return fmt.Sprintf("%d", total)
 }
 
-func occupancyText(inference *agent.Inference) string {
+func occupancyOf(inference *agent.Inference) *int {
 	if inference == nil || inference.Usage.Input == nil || inference.Usage.Output == nil ||
 		*inference.Usage.Input < 0 || *inference.Usage.Output < 0 ||
 		*inference.Usage.Input > math.MaxInt-*inference.Usage.Output {
-		return "—"
+		return nil
 	}
-	return fmt.Sprintf("%d tokens", *inference.Usage.Input+*inference.Usage.Output)
+	occupied := *inference.Usage.Input + *inference.Usage.Output
+	return &occupied
+}
+
+func occupancyText(inference *agent.Inference) string {
+	if occupied := occupancyOf(inference); occupied != nil {
+		return fmt.Sprintf("%d tokens", *occupied)
+	}
+	return "—"
+}
+
+func lastInference(report *agent.TurnReport) *agent.Inference {
+	if report == nil {
+		return nil
+	}
+	for i := len(report.Steps) - 1; i >= 0; i-- {
+		if report.Steps[i].Inference != nil {
+			return report.Steps[i].Inference
+		}
+	}
+	return nil
 }

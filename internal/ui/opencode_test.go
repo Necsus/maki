@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider"
 	"github.com/necsus/maki/internal/provider/responses"
@@ -91,15 +93,27 @@ func TestOpenCodeConversationRouting(t *testing.T) {
 	finishModelTurn(t, m, "coupure")
 	finishModelTurn(t, m, "Q1")
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, "Cached: 0") || !strings.Contains(m.inspection, "Estimated context: 10   Window: 65536") {
+	if !strings.Contains(m.inspection, "Q1") || strings.Contains(m.inspection, "Cached:") || strings.Contains(m.inspection, "Estimated") {
 		t.Fatal(m.inspection)
 	}
+	submitModelTest(m, "/stats")
+	if !strings.Contains(m.inspection, "  Cache read: 0   Cache write: —") ||
+		!strings.Contains(m.inspection, "Current occupancy: 10 tokens · Window: 65536") {
+		t.Fatal(m.inspection)
+	}
+	key(m, tea.KeyEsc)
 	finishModelTurn(t, m, "coupure")
 	finishModelTurn(t, m, "Q2")
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, "Cached: —") || !strings.Contains(m.inspection, "Q2") || strings.Contains(m.inspection, "coupure") {
+	if !strings.Contains(m.inspection, "Q2") || strings.Contains(m.inspection, "coupure") ||
+		strings.Contains(m.inspection, "Cached:") || strings.Contains(m.inspection, "Estimated") {
 		t.Fatal(m.inspection)
 	}
+	submitModelTest(m, "/stats")
+	if !strings.Contains(m.inspection, "  Cache read: —   Cache write: —") {
+		t.Fatal(m.inspection)
+	}
+	key(m, tea.KeyEsc)
 	submitModelTest(m, "/clear")
 	finishModelTurn(t, m, "Q3")
 

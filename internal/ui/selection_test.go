@@ -177,8 +177,8 @@ func TestModelSelectionKeepsConversation(t *testing.T) {
 			m := selectionTestTUI(t, name, b)
 			finishModelTurn(t, m, "Q1")
 			before := m.conversation
-			submitModelTest(m, "/context")
-			if !strings.Contains(m.inspection, "Estimated context: 50") {
+			submitModelTest(m, "/stats")
+			if !strings.Contains(m.inspection, "Current occupancy: 50 tokens") {
 				t.Fatal(m.inspection)
 			}
 			key(m, tea.KeyEsc)
@@ -416,15 +416,25 @@ func TestProviderChangeIsTransactional(t *testing.T) {
 
 func assertHistoricalUsage(t *testing.T, m *tui) {
 	t.Helper()
-	if strings.Contains(m.inspection, "Estimated context: 50") || !strings.HasSuffix(m.footer(), "Context —") {
-		t.Fatalf("ancienne estimation encore visible : %q / %q", m.inspection, m.footer())
+	if !strings.HasSuffix(m.footer(), "Context —") {
+		t.Fatalf("ancienne estimation encore visible : %q", m.footer())
 	}
 	submitModelTest(m, "/context")
-	for _, want := range []string{"Input: 42   Output: 8", "Estimated context: —", "user:\nQ1", "assistant:\nR1"} {
+	for _, want := range []string{"user:\nQ1", "assistant:\nR1"} {
 		if !strings.Contains(m.inspection, want) {
 			t.Fatal(m.inspection)
 		}
 	}
+	if strings.Contains(m.inspection, "Estimated") || strings.Contains(m.inspection, "Input:") {
+		t.Fatalf("mesures encore dans /context : %s", m.inspection)
+	}
+	submitModelTest(m, "/stats")
+	for _, want := range []string{"Input: 42   Output: 8", "Current occupancy: —"} {
+		if !strings.Contains(m.inspection, want) {
+			t.Fatal(m.inspection)
+		}
+	}
+	key(m, tea.KeyEsc)
 }
 
 func assertSuccessfulProviderChange(t *testing.T, m *tui, before *agent.Conversation, next *modelBackend, model string) {

@@ -98,9 +98,16 @@ func checkContextTUI(t *testing.T, session SessionInfo) {
 	if m.turn != nil || len(p.inputs) != 5 || strings.ContainsAny(m.inspection, "\x1b") || !strings.Contains(m.inspection, "user:\n  Q1\n suite \n\nassistant:\n Bon\njour [2J") {
 		t.Fatalf("inspection incorrecte : %q", m.inspection)
 	}
-	if !strings.Contains(m.inspection, "Estimated context: 13242   Window: —   Usage: —\nEstimated remaining: —") {
-		t.Fatal(m.inspection)
+	if strings.Contains(m.inspection, "Estimated context") || strings.Contains(m.inspection, "Input:") || strings.Contains(m.inspection, "Cached:") {
+		t.Fatalf("mesures encore dans /context plein écran : %q", m.inspection)
 	}
+	send("/stats")
+	if !strings.Contains(m.inspection, "Current occupancy: 13242 tokens · Window: — · Usage: — · Estimated remaining: —") ||
+		!strings.Contains(m.inspection, "Last inference") ||
+		!strings.Contains(m.inspection, "  Input: 12400   Output: 842") {
+		t.Fatalf("mesures absentes de /stats : %s", m.inspection)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	for _, width := range []int{8, 24, 36, 80} {
 		m.resize(width, 12)
 		if lipgloss.Width(m.View()) != width || lipgloss.Height(m.View()) != 12 {

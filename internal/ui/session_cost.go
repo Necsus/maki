@@ -72,44 +72,6 @@ type inferenceCost struct {
 	partial, invalid  bool
 }
 
-func usableCount(n *int) *int {
-	if n != nil && *n >= 0 {
-		return n
-	}
-	return nil
-}
-
-// Inclusive protocols report total input; Messages also supplies non-cache
-// input directly. An absent count is only redundant for an inapplicable category.
-func costCounts(usage agent.Usage, tariff *pricing.Tariff) ([pricing.Categories]*int, *int, bool) {
-	total := usableCount(usage.Input)
-	counts := [pricing.Categories]*int{usableCount(usage.Uncached), usableCount(usage.Cached), usableCount(usage.CacheWrite), usableCount(usage.Output)}
-	for _, i := range []int{pricing.Read, pricing.Write} {
-		if counts[i] == nil && (total != nil && *total == 0 || tariff != nil && !tariff.Prices[i].Applicable) {
-			counts[i] = new(int)
-		}
-	}
-	knownSplit := counts[pricing.Read] != nil && counts[pricing.Write] != nil
-	if total != nil {
-		remainder := *total
-		for _, i := range []int{pricing.Read, pricing.Write} {
-			if n := counts[i]; n != nil {
-				if *n > remainder {
-					return counts, nil, true
-				}
-				remainder -= *n
-			}
-		}
-		if counts[pricing.Input] == nil && knownSplit {
-			counts[pricing.Input] = &remainder
-		}
-	}
-	if usage.Uncached != nil && !knownSplit {
-		total = nil // The Messages adapter's total can omit counters the stream did not report.
-	}
-	return counts, total, false
-}
-
 func priceInference(usage agent.Usage, tariff *pricing.Tariff, local bool) inferenceCost {
 	if local {
 		tariff = nil
@@ -123,8 +85,16 @@ func priceInference(usage agent.Usage, tariff *pricing.Tariff, local bool) infer
 		switch {
 		case local && n != nil:
 			entry.amounts[i] = new(float64)
-		case tariff == nil || n == nil || invalid && i != pricing.Output:
+		case tariff == nil:
 			entry.partial = entry.partial || !local
+		case invalid && i != pricing.Output:
+			entry.partial = true
+		case n == nil && input != nil && *input == 0:
+			entry.amounts[i] = new(float64)
+		case n == nil && !tariff.Prices[i].Applicable && !tariff.Variable:
+			// Mesure absente pour une catégorie que le tarif ne facture pas.
+		case n == nil:
+			entry.partial = true
 		case *n == 0:
 			entry.amounts[i] = new(float64)
 		case entry.rates[i] != nil:
@@ -134,15 +104,25 @@ func priceInference(usage agent.Usage, tariff *pricing.Tariff, local bool) infer
 			entry.partial = true
 		}
 	}
-	if !invalid && entry.rates[pricing.Input] != nil &&
-		entry.amounts[pricing.Read] != nil && entry.amounts[pricing.Write] != nil {
-		var saving float64
+	if !invalid && entry.rates[pricing.Input] != nil {
+		comparable := true
 		for _, i := range []int{pricing.Read, pricing.Write} {
-			if n := *counts[i]; n > 0 {
-				saving += float64(n) * ((*entry.rates[pricing.Input] - *entry.rates[i]) / 1e6)
+			if entry.amounts[i] == nil && (tariff == nil || tariff.Prices[i].Applicable || tariff.Variable) {
+				comparable = false
+			}
+			if n := counts[i]; n != nil && *n > 0 && entry.rates[i] == nil {
+				comparable = false
 			}
 		}
-		entry.saving = &saving
+		if comparable {
+			var saving float64
+			for _, i := range []int{pricing.Read, pricing.Write} {
+				if n := counts[i]; n != nil && *n > 0 {
+					saving += float64(*n) * ((*entry.rates[pricing.Input] - *entry.rates[i]) / 1e6)
+				}
+			}
+			entry.saving = &saving
+		}
 	}
 	return entry
 }

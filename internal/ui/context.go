@@ -55,8 +55,17 @@ type contextBlock struct {
 }
 
 func contextBlocks(c *agent.Conversation, tools []agent.ToolDefinition) []contextBlock {
+	return contextBlocksWithUsage(c, tools, true)
+}
+
+// contextContentBlocks ne retient que le contenu du prochain envoi, sans mesure.
+func contextContentBlocks(c *agent.Conversation, tools []agent.ToolDefinition) []contextBlock {
+	return contextBlocksWithUsage(c, tools, false)
+}
+
+func contextBlocksWithUsage(c *agent.Conversation, tools []agent.ToolDefinition, includeUsage bool) []contextBlock {
 	var blocks []contextBlock
-	if len(c.Messages) > 0 {
+	if includeUsage && len(c.Messages) > 0 {
 		var usage strings.Builder
 		writeContextUsage(&usage, c)
 		blocks = append(blocks, contextBlock{body: usage.String()})

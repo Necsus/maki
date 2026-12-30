@@ -213,6 +213,7 @@ func (m *tui) addInference(t *turn, inference agent.Inference) {
 		t.costStarted = true
 	}
 	m.cost.add(costRoute{provider: m.session.Provider, model: m.session.Model}, inference)
+	m.usage.add(inference.Usage)
 }
 
 // Rapporte les demandes que la boucle n’a pas exécutées et indique si

@@ -111,7 +111,13 @@ func TestLocalContextFooter(t *testing.T) {
 		}
 	}
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, "Estimated remaining: 18768") || strings.Contains(m.inspection, "coupure") {
+	if !strings.Contains(m.inspection, "Q2") || strings.Contains(m.inspection, "coupure") ||
+		strings.Contains(m.inspection, "Estimated") || strings.Contains(m.inspection, "Input:") {
+		t.Fatal(m.inspection)
+	}
+	submitModelTest(m, "/stats")
+	if !strings.Contains(m.inspection, "Estimated remaining: 18768") ||
+		!strings.Contains(m.inspection, "Current occupancy: 14000 tokens · Window: 32768 · Usage: 42.7%") {
 		t.Fatal(m.inspection)
 	}
 	if _, err := a.Ask(t.Context(), nil, "script", io.Discard); err != nil || !slices.Equal(tr.lookups, []int{1, 3}) {

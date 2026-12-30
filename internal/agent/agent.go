@@ -227,7 +227,7 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		prompt.SessionID = current.session()
 	} else {
 		offered = selection.offered(a)
-		prompt = historyPrompt(current, definitions(offered))
+		prompt = current.NextPrompt(definitions(offered))
 		out = io.MultiWriter(out, &answer)
 	}
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
@@ -281,6 +281,15 @@ func (c *Conversation) afterUnansweredMutation(prompt Prompt, beforeTools []Tool
 		Files: c.Files, Messages: prompt.Messages, UsageBeforeTools: beforeTools,
 		hasToolData: true, hasSummary: c.hasSummary, sessionID: prompt.SessionID,
 	}
+}
+
+// NextPrompt retourne le prompt structuré que Maki enverrait pour le prochain
+// tour de cette conversation, avant toute sérialisation propre à un protocole.
+func (c *Conversation) NextPrompt(tools []ToolDefinition) Prompt {
+	if c == nil {
+		return Prompt{Instructions: InstructionFiles{}.prefix()}
+	}
+	return historyPrompt(c, tools)
 }
 
 func historyPrompt(current *Conversation, tools []ToolDefinition) Prompt {

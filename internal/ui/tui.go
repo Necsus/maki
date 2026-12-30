@@ -81,10 +81,11 @@ type tui struct {
 	reasoning         agent.ReasoningEffort
 	conversation      *agent.Conversation
 	cost              sessionCost
+	usage             usageTotal
 	stats             sessionStats
 	inspection        string
 	inspectedContext  []contextBlock
-	inspectedStats    *sessionStats
+	inspectedStats    *statsSnapshot
 	exchanges         []*exchange
 	history           string // rendu jusqu’à la dernière question incluse
 	historyRows       int
@@ -499,7 +500,7 @@ func (m *tui) submit() tea.Cmd {
 			heading += "\n\nThe model and its capabilities will be checked on the next request."
 		}
 		tools := m.session.offeredTools().Definitions(m.agent)
-		m.inspect(heading, contextBlocks(m.conversation, tools)...)
+		m.inspect(heading, contextContentBlocks(m.conversation, tools)...)
 		return nil
 	case "/clear":
 		m.editor.Reset()
@@ -513,7 +514,7 @@ func (m *tui) submit() tea.Cmd {
 	case "/stats":
 		m.editor.Reset()
 		m.layout(false)
-		m.inspectStats(m.stats)
+		m.inspectStats(m.statsSnapshot())
 		return nil
 	case "/cost":
 		m.editor.Reset()
@@ -562,7 +563,7 @@ func (m *tui) submit() tea.Cmd {
 	return m.startExchange(question, false)
 }
 
-func (m *tui) inspectStats(stats sessionStats) {
+func (m *tui) inspectStats(stats statsSnapshot) {
 	m.inspectedContext = nil
 	m.inspectedStats = &stats
 	m.inspection = stats.detail()

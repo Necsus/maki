@@ -35,7 +35,7 @@ type makiSnapshot struct {
 	historyRows      int
 	inspection       string
 	inspectedContext []contextBlock
-	inspectedStats   *sessionStats
+	inspectedStats   *statsSnapshot
 	input            inputHistory
 }
 

@@ -191,12 +191,21 @@ func checkCatalogRoundTrip(t *testing.T, m *tui, requests []responses.Request, i
 		t.Fatalf("fenêtre : %+v", m.conversation.Estimate)
 	}
 	submitModelTest(m, "/context")
-	for _, want := range []string{"Inference 1 (request for echo_test)\nInput: 10   Output: 3", "Inference 2 (after echo_test)\nInput: 20",
-		`Call "echo_test" ("call_1")`, `Result ("call_1")`, *result.Output, strings.Join(inspected, "\n\n")} {
+	for _, want := range []string{`Call "echo_test" ("call_1")`, `Result ("call_1")`, *result.Output, strings.Join(inspected, "\n\n")} {
 		if !strings.Contains(m.inspection, want) {
 			t.Fatalf("%q absent de /context : %s", want, m.inspection)
 		}
 	}
+	if strings.Contains(m.inspection, "Input:") || strings.Contains(m.inspection, "Estimated context") {
+		t.Fatalf("mesures dans /context : %s", m.inspection)
+	}
+	submitModelTest(m, "/stats")
+	for _, want := range []string{"Inference 1 (request for echo_test)\nInput: 10   Output: 3", "Inference 2 (after echo_test)\nInput: 20"} {
+		if !strings.Contains(m.inspection, want) {
+			t.Fatalf("%q absent de /stats : %s", want, m.inspection)
+		}
+	}
+	key(m, tea.KeyEsc)
 	checkInspectedDefinitions(t, first, inspected)
 }
 

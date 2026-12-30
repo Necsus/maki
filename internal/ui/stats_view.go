@@ -32,6 +32,13 @@ func (p palette) statsView(detail string, width int) string {
 		case line == "Stats · Esc to return":
 			section = ""
 			add(line, p.command)
+		case line == "Context and session", line == "Last inference",
+			strings.HasPrefix(line, "Session total"), strings.HasPrefix(line, "Structured prompt bytes"):
+			section = ""
+			add(line, p.command)
+		case strings.HasPrefix(line, "Current occupancy:"), strings.HasPrefix(line, "Peak occupancy:"):
+			section = ""
+			add(line, "")
 		case line == "Last attempt":
 			section = ""
 			add(line, p.command)
