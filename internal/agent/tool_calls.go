@@ -271,7 +271,7 @@ func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known
 		pending = len(exchanges)
 		pendingRecords = batchRecords
 		finalOnly = plan[0].tool.mutate != nil
-		sideEffect := finalOnly || IsShellTool(plan[0].tool.Name)
+		sideEffect := finalOnly || slices.ContainsFunc(plan, func(p plannedTool) bool { return IsShellTool(p.tool.Name) })
 		// Seule la réponse sans appel rejoint le contexte comme texte assistant.
 		answer.Reset()
 		beforeTools = append(beforeTools, ToolUsage{Name: requests.Calls[0].Name, Calls: pending, Usage: usage, mutation: sideEffect})

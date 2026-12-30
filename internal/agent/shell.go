@@ -76,12 +76,13 @@ func NewShellTool(name string, executor ShellExecutor, unavailable string) Tool 
 		Unavailable: unavailable,
 		ToolDefinition: ToolDefinition{
 			Name:        name,
-			Description: "Run alone in a fresh non-interactive " + name + " in the launch directory. Returns the last 2000 lines or 50 KiB of combined stdout/stderr.",
+			Description: "Run in a fresh non-interactive " + name + " in the launch directory. Returns the last 2000 lines or 50 KiB of combined stdout/stderr.",
 			Parameters: map[string]ToolParameter{
 				"command": {Type: "string", Description: "Nonempty command."},
 				"timeout": {Type: "integer", Minimum: &minTimeout, Maximum: &maxTimeout, DefaultInt: &defaultTimeout, Description: "Seconds."},
 			},
 		},
+		preflight: validateShellArgs,
 		Run: func(ctx context.Context, args map[string]any, authorize ToolAuthorize) (string, error) {
 			if unavailable != "" {
 				return "", errShellUnavailable
@@ -91,13 +92,22 @@ func NewShellTool(name string, executor ShellExecutor, unavailable string) Tool 
 	}
 }
 
-func runShellTool(ctx context.Context, name string, executor ShellExecutor, args map[string]any, authorize ToolAuthorize) (string, error) {
+func validateShellArgs(args map[string]any) error {
 	command, _ := args["command"].(string)
 	timeout, _ := args["timeout"].(int)
 	if strings.TrimSpace(command) == "" || len(command) > maxShellCommandBytes || !utf8.ValidString(command) ||
 		strings.ContainsRune(command, 0) || timeout < 1 || timeout > maxShellTimeoutSec {
-		return "", errShellInvalidCommand
+		return errShellInvalidCommand
 	}
+	return nil
+}
+
+func runShellTool(ctx context.Context, name string, executor ShellExecutor, args map[string]any, authorize ToolAuthorize) (string, error) {
+	if err := validateShellArgs(args); err != nil {
+		return "", err
+	}
+	command, _ := args["command"].(string)
+	timeout, _ := args["timeout"].(int)
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}

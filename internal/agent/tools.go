@@ -16,7 +16,7 @@ type Tool struct {
 	Unavailable string // Restriction locale, jamais envoyée au modèle.
 	Run         ToolRun
 	mutate      func(context.Context, map[string]any, ToolAuthorize) (MutationResult, error)
-	// Seuls les outils natifs en lecture ayant cette validation sans accès acceptent les lots.
+	// Les outils sans mutation disposant de cette validation sans accès acceptent les lots séquentiels.
 	preflight func(map[string]any) error
 }
 
