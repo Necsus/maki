@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -14,7 +15,7 @@ func TestReadToolPaths(t *testing.T) {
 		want bool
 	}{
 		{"maki-read/Essai 1.MD", true}, {"maki-read/note.txt", true},
-		{"note.txt", true}, {"/maki-read/note.txt", true}, {"maki-read/../note.txt", false},
+		{"note.txt", true}, {"/maki-read/note.txt", runtime.GOOS != "windows"}, {"maki-read/../note.txt", false},
 		{"docs/sous-dossier/note.txt", true}, {"maki-read/.env.txt", true},
 		{"docs/.cache/note.txt", true}, {"docs/Secrets/note.md", true}, {"../note.md", false},
 		{"docs//note.txt", false}, {`docs\note.md`, true}, {"C:/docs/note.txt", true},

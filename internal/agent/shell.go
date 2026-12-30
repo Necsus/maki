@@ -124,6 +124,9 @@ func runShellTool(ctx context.Context, name string, executor ShellExecutor, args
 		}
 		return formatShellModelOutput("Launch directory (no shell started).", ShellResult{Output: dir}), nil
 	}
+	if out, handled, err := runDirectShellCommand(ctx, name, dir, command); handled {
+		return out, err
+	}
 	scope := ToolScope{Tool: name, Path: dir, Command: command, TimeoutSec: timeout}
 	const warning = "Runs with your privileges, including network and file access outside the project. Output goes to the model."
 	if err := requireToolException(authorize, scope, warning, errShellNoApproval); err != nil {

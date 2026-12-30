@@ -6,9 +6,9 @@
 
 ## Périmètre
 
-Après le [WI-094](WI-094-permissions-shell.md), ajouter une première règle `ALLOW` au harnais, identique pour tous les fournisseurs. Proposition à valider : reconnaître uniquement `pwd` pour `bash`, et `pwd` ou `Get-Location` pour `powershell`. Renvoyer le chemin du dossier de lancement déjà connu de Maki, sans démarrer d’interpréteur. Le résultat est le chemin seul, pas le formatage natif de PowerShell.
+Après le [WI-094](WI-094-permissions-shell.md), ajouter des règles `ALLOW` au harnais, identiques pour tous les fournisseurs, servies **sans démarrer d’interpréteur** : `pwd` pour `bash`, `pwd` ou `Get-Location` pour `powershell` (chemin du dossier de lancement), ainsi que des formes simples et strictes de lecture et de listage confinées au dossier de lancement et non exclues par `.agentignore` (`Get-Content <chemin> [-TotalCount N]` et `Get-ChildItem [chemin]` sur `powershell` ; `cat <chemin>`, `head -n N <chemin>` et `ls [chemin]` sur `bash`), réutilisant les fonctions de confinement de `read` et `ls`.
 
-Garder `ls`, Git, les tests et les installations soumis à accord lorsqu’ils passent par le shell. Les outils de fichiers sélectionnés séparément conservent leurs propres règles. Ne pas ajouter de dépendance, d’analyseur shell ni de politique configurable.
+Garder Git, les tests, les installations et toute commande avec options inconnues, pipes, redirections, jokers, guillemets, substitutions, exclusions `.agentignore` ou chemins hors scope soumis à accord (`ASK`). Ne pas ajouter de dépendance, d’analyseur shell ni de politique configurable.
 
 ## Contraintes
 

@@ -337,7 +337,7 @@ Appuie sur `Échap` pour interrompre la chaîne. En cas d’interruption, de ref
 
 **Le modèle peut demander une lecture sans que tu aies nommé le fichier.** Si `read` est proposé, Maki peut transmettre sans confirmation un extrait admissible du dossier de lancement ou d’un sous-dossier, y compris à un modèle distant. Pour ne partager aucun fichier via les outils, démarre avec `-tools=`. `/tools disable read` désactive uniquement `read`. `/clear` retire les extraits du contexte mais ne désactive pas l’outil.
 
-`read` est disponible en plein écran sur macOS et Linux, y compris avec `-debug` lorsque `stderr` est redirigé (`2>traces.log`), sur tous les fournisseurs pris en charge :
+`read` est disponible en plein écran sur macOS, Linux et Windows, y compris avec `-debug` lorsque `stderr` est redirigé (`2>traces.log`), sur tous les fournisseurs pris en charge :
 - **Ollama** : modèles déclarés compatibles avec `tools` dans `/api/show`, locaux ou distants.
 - **Ollama Cloud** : modèles dont les `capabilities` de `POST https://ollama.com/api/show` incluent `tools`.
 - **OpenCode / OpenCode Go** : modèles déclarés `capabilities.tools.supported: true` dans `/v1/models`.
