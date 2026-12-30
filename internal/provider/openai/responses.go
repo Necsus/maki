@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider/cachemeta"
 	"github.com/necsus/maki/internal/provider/responses"
 )
 
@@ -45,6 +46,7 @@ func (p *Provider) request(ctx context.Context, method, path string, body []byte
 		client = &copy
 	}
 	if method == http.MethodPost && path == "/responses" {
+		cachemeta.Responses(ctx, body)
 		agent.InferenceDispatched(ctx)
 	}
 	resp, err := client.Do(req)

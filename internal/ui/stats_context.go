@@ -39,6 +39,7 @@ type statsSnapshot struct {
 	usage    usageTotal
 	estimate *agent.Estimate
 	prompt   promptSizes
+	cache    cacheHistory
 }
 
 func (m *tui) statsSnapshot() statsSnapshot {
@@ -47,6 +48,7 @@ func (m *tui) statsSnapshot() statsSnapshot {
 		turns:  m.stats,
 		usage:  m.usage,
 		prompt: structuredPromptSizes(m.conversation, tools),
+		cache:  m.cache,
 	}
 	if e := m.conversation.Estimate; e != nil {
 		cloned := &agent.Estimate{}
@@ -64,10 +66,15 @@ func (m *tui) statsSnapshot() statsSnapshot {
 }
 
 func (s statsSnapshot) detail() string {
+	return s.detailWidth(0)
+}
+
+func (s statsSnapshot) detailWidth(width int) string {
 	var b strings.Builder
 	b.WriteString("Stats · Esc to return\n")
 	b.WriteString("\nContext and session\n")
 	writeContextSession(&b, s)
+	writeCacheDetail(&b, s.cache, width)
 	writeTurnsDetail(&b, s.turns)
 	return b.String()
 }

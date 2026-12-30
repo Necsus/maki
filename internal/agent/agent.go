@@ -231,11 +231,7 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		out = io.MultiWriter(out, &answer)
 	}
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
-	if hooks.Reasoning != ReasoningDefault {
-		if caps := a.capabilities.Load(); caps != nil && slices.Contains(caps.ReasoningEfforts, hooks.Reasoning) {
-			prompt.Reasoning = hooks.Reasoning
-		}
-	}
+	a.applyReasoning(&prompt, hooks.Reasoning)
 	usage, beforeTools, err := a.generateTurn(ctx, &prompt, offered, selection.all(), hooks, out, &answer, report)
 	if err != nil {
 		return current.afterUnansweredMutation(prompt, beforeTools), err
@@ -271,6 +267,17 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		hasSummary:       current.hasSummary,
 		sessionID:        prompt.SessionID,
 	}, nil
+}
+
+// applyReasoning valide le niveau comme AskWithTools : sans capacité connue
+// ou hors des niveaux établis, la requête reste au réglage par défaut.
+func (a *Agent) applyReasoning(prompt *Prompt, reasoning ReasoningEffort) {
+	if reasoning == ReasoningDefault {
+		return
+	}
+	if caps := a.capabilities.Load(); caps != nil && slices.Contains(caps.ReasoningEfforts, reasoning) {
+		prompt.Reasoning = reasoning
+	}
 }
 
 func (c *Conversation) afterUnansweredMutation(prompt Prompt, beforeTools []ToolUsage) *Conversation {

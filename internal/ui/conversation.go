@@ -54,7 +54,8 @@ func (m *tui) reflow() {
 	m.rows = nil
 	if m.inspection != "" {
 		if m.inspectedStats != nil {
-			m.viewport.SetContent(m.styles.statsView(m.inspectedStats.detail(), m.width))
+			m.inspection = m.inspectedStats.detailWidth(m.width)
+			m.viewport.SetContent(m.styles.statsView(m.inspection, m.width))
 		} else if m.inspectedContext != nil {
 			content, rows := m.styles.contextView(m.inspectedContext, m.width)
 			m.rows = rows

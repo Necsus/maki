@@ -22,18 +22,23 @@ func (c *statsClock) Advance(d time.Duration) { c.now = c.now.Add(d) }
 type statsScript func(context.Context, agent.Prompt, io.Writer) (agent.Usage, error)
 
 type statsProvider struct {
-	clock    *statsClock
-	scripts  []statsScript
-	requests []agent.Prompt
-	checks   int
+	clock            *statsClock
+	scripts          []statsScript
+	requests         []agent.Prompt
+	checks           int
+	reasoningEfforts []agent.ReasoningEffort
+	meta             func(context.Context, agent.Prompt)
 }
 
 func (p *statsProvider) CheckModel(context.Context, string) (agent.ModelCapabilities, error) {
 	p.checks++
-	return agent.ModelCapabilities{Tools: agent.ToolsSupported, StaticWindow: 65536}, nil
+	return agent.ModelCapabilities{Tools: agent.ToolsSupported, StaticWindow: 65536, ReasoningEfforts: p.reasoningEfforts}, nil
 }
 
 func (p *statsProvider) Chat(ctx context.Context, _ string, prompt agent.Prompt, out io.Writer) (agent.Usage, error) {
+	if p.meta != nil {
+		p.meta(ctx, prompt)
+	}
 	index := len(p.requests)
 	p.requests = append(p.requests, prompt)
 	if index >= len(p.scripts) {

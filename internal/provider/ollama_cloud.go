@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider/cachemeta"
 	"github.com/necsus/maki/internal/provider/responses"
 )
 
@@ -88,6 +89,7 @@ func (c *ollamaCloud) request(ctx context.Context, method, path string, body []b
 	}
 	generation := method == http.MethodPost && path == ollamaCloudResponses
 	if generation {
+		cachemeta.Responses(ctx, body)
 		agent.InferenceDispatched(ctx)
 	}
 	response, err := c.client.Do(req)

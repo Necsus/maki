@@ -20,22 +20,29 @@ type turn struct {
 	compact     bool
 	costStarted bool // Lu et modifié uniquement par la boucle TUI.
 	// Ces champs ne sont lus qu’après fermeture du canal.
-	result       *agent.Conversation
-	err          error
-	report       *agent.TurnReport
-	tool         *agent.ToolExecution // Dernier statut local, même si sa livraison a été annulée.
-	toolUnposted bool
-	unposted     []agent.Inference
+	result         *agent.Conversation
+	err            error
+	report         *agent.TurnReport
+	tool           *agent.ToolExecution // Dernier statut local, même si sa livraison a été annulée.
+	toolUnposted   bool
+	pendingEncoded *agent.EncodedRequest
+	unposted       []inferencePost
+}
+
+type inferencePost struct {
+	inference agent.Inference
+	encoded   *agent.EncodedRequest
 }
 
 func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string, compact bool, tools *agent.ToolSelection, mode agent.ToolMode, reasoning agent.ReasoningEffort) *turn {
 	ctx, cancel := context.WithCancel(ctx)
 	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan fragmentMsg), compact: compact}
 	go func() {
-		ctx := agent.ObserveInferences(ctx, t.observeInference)
+		ctx := agent.ObserveEncodedRequest(ctx, t.observeEncoded)
+		ctx = agent.ObserveInferences(ctx, t.observeInference)
 		ctx = agent.ObserveTurn(ctx, t.observeTurn)
 		if compact {
-			t.result, t.err = a.Compact(ctx, current, tools)
+			t.result, t.err = a.Compact(ctx, current, tools, reasoning)
 		} else {
 			hooks := agent.ToolHooks{Mode: mode, Reasoning: reasoning, Observe: t.observeTool, Approve: t.approveTool, Progress: t.observeProgress}
 			t.result, t.err = a.AskWithTools(ctx, current, question, t, tools, hooks)
@@ -60,16 +67,24 @@ func (t *turn) Write(data []byte) (int, error) {
 	}
 }
 
+func (t *turn) observeEncoded(encoded agent.EncodedRequest) {
+	copy := encoded
+	copy.Segments = append([]agent.EncodedSegment(nil), encoded.Segments...)
+	t.pendingEncoded = &copy
+}
+
 func (t *turn) observeInference(inference agent.Inference) {
+	encoded := t.pendingEncoded
+	t.pendingEncoded = nil
 	// Après annulation, garder l’ordre jusqu’à la fermeture du canal.
 	if t.ctx.Err() == nil {
 		select {
-		case t.fragments <- fragmentMsg{turn: t, inference: &inference}:
+		case t.fragments <- fragmentMsg{turn: t, inference: &inference, encoded: encoded}:
 			return
 		case <-t.ctx.Done():
 		}
 	}
-	t.unposted = append(t.unposted, inference)
+	t.unposted = append(t.unposted, inferencePost{inference: inference, encoded: encoded})
 }
 
 func (t *turn) observeTurn(report agent.TurnReport) {
@@ -94,6 +109,7 @@ type fragmentMsg struct {
 	progress  *agent.ToolProgress
 	consent   *toolConsent
 	inference *agent.Inference
+	encoded   *agent.EncodedRequest
 	done      bool
 }
 
@@ -109,7 +125,7 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 	x := m.current()
 	if !msg.done {
 		if msg.inference != nil {
-			m.addInference(t, *msg.inference)
+			m.addInference(t, *msg.inference, msg.encoded)
 		} else if msg.tool != nil {
 			x.liveTool = nil
 			x.addTools(m.styles.executionTrace(*msg.tool))
@@ -130,8 +146,8 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 }
 
 func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
-	for _, inference := range t.unposted {
-		m.addInference(t, inference)
+	for _, post := range t.unposted {
+		m.addInference(t, post.inference, post.encoded)
 	}
 	if !t.compact && t.report != nil {
 		m.stats.record(t.report, t.err == nil && t.ctx.Err() == nil)
@@ -175,6 +191,7 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 		m.conversation = t.result
 		completedQuestion = !t.compact && !mutationProcessed
 		if t.compact {
+			m.cache.restart("compaction")
 			x.notice = m.styles.gray.paint(compactDone)
 		}
 	}
@@ -207,13 +224,16 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 	return nil
 }
 
-func (m *tui) addInference(t *turn, inference agent.Inference) {
+func (m *tui) addInference(t *turn, inference agent.Inference, encoded *agent.EncodedRequest) {
 	if !t.costStarted {
 		m.cost.last = costTotal{}
 		t.costStarted = true
 	}
 	m.cost.add(costRoute{provider: m.session.Provider, model: m.session.Model}, inference)
 	m.usage.add(inference.Usage)
+	if encoded != nil {
+		m.cache.record(m.session.Provider, m.session.Model, *encoded, inference.Usage)
+	}
 }
 
 // Rapporte les demandes que la boucle n’a pas exécutées et indique si

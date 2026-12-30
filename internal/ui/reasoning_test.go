@@ -154,14 +154,14 @@ func TestReasoningPersistsAcrossTurnsAndClear(t *testing.T) {
 		t.Fatalf("reasoning lost after turn: %q", m.header())
 	}
 
-	// Compaction must not receive reasoning override.
+	// La requête de compactage conserve l’effort de raisonnement actif.
 	submitModelTest(m, "/compact")
 	key(m, tea.KeyCtrlY)
 	for m.turn != nil {
 		m.Update(m.turn.next())
 	}
-	if len(b.requests) != 3 || b.requests[2].Reasoning != agent.ReasoningDefault {
-		t.Fatalf("compact must not override reasoning: %+v", b.requests[2])
+	if len(b.requests) != 3 || b.requests[2].Reasoning != agent.ReasoningHigh {
+		t.Fatalf("compact must preserve active reasoning: %+v", b.requests[2])
 	}
 
 	submitModelTest(m, "/clear")

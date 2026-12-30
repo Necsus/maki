@@ -83,6 +83,7 @@ type tui struct {
 	cost              sessionCost
 	usage             usageTotal
 	stats             sessionStats
+	cache             cacheHistory
 	inspection        string
 	inspectedContext  []contextBlock
 	inspectedStats    *statsSnapshot
@@ -507,6 +508,7 @@ func (m *tui) submit() tea.Cmd {
 		m.layout(false)
 		contextCommand(m.conversation, question, nil)
 		m.stats.clear()
+		m.cache.restart("/clear")
 		m.exchanges = nil
 		m.history, m.inspection = "", ""
 		m.reflow()
@@ -566,7 +568,7 @@ func (m *tui) submit() tea.Cmd {
 func (m *tui) inspectStats(stats statsSnapshot) {
 	m.inspectedContext = nil
 	m.inspectedStats = &stats
-	m.inspection = stats.detail()
+	m.inspection = stats.detailWidth(m.width)
 	m.reflow()
 	m.viewport.GotoTop()
 }

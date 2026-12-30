@@ -14,9 +14,10 @@ func (c *Conversation) CanCompact() bool {
 }
 
 // Compact propose un remplacement complet après une seule inférence. L’interface
-// confirme l’envoi avant l’appel. Les définitions préservent le préfixe du
-// prochain tour normal ; une éventuelle demande d’outil reste sans suite.
-func (a *Agent) Compact(ctx context.Context, current *Conversation, selection *ToolSelection) (*Conversation, error) {
+// confirme l’envoi avant l’appel. Les définitions et l’effort de raisonnement
+// actif préservent le préfixe du prochain tour normal ; une éventuelle demande
+// d’outil reste sans suite.
+func (a *Agent) Compact(ctx context.Context, current *Conversation, selection *ToolSelection, reasoning ReasoningEffort) (*Conversation, error) {
 	if !current.CanCompact() {
 		return nil, errors.New("no new messages to summarize")
 	}
@@ -24,6 +25,7 @@ func (a *Agent) Compact(ctx context.Context, current *Conversation, selection *T
 		return nil, err
 	}
 	prompt := current.NextPrompt(selection.Definitions(a))
+	a.applyReasoning(&prompt, reasoning)
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: compactInstruction})
 	var summary strings.Builder
 	if _, _, err := a.chat(ctx, prompt.forTransport(), &summary); err != nil {

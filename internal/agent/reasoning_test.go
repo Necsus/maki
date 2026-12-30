@@ -145,15 +145,39 @@ func TestAskWithToolsReasoningDefaultUnknownAndNoRetry(t *testing.T) {
 		}
 	})
 
-	t.Run("compact leaves reasoning unset", func(t *testing.T) {
+	t.Run("compact applies supported reasoning", func(t *testing.T) {
 		p := &reasoningStubProvider{caps: ModelCapabilities{ReasoningEfforts: []ReasoningEffort{ReasoningLow, ReasoningHigh}}}
 		a := NewFromCatalog(p, "m1")
 		conv := &Conversation{Messages: []Message{{Role: "user", Content: "q"}, {Role: "assistant", Content: "a"}}}
-		if _, err := a.Compact(t.Context(), conv, nil); err != nil {
+		if _, err := a.Compact(t.Context(), conv, nil, ReasoningHigh); err != nil {
 			t.Fatal(err)
 		}
-		if len(p.prompts) != 1 || p.prompts[0].Reasoning != ReasoningDefault {
-			t.Fatalf("compact must not set reasoning: %+v", p.prompts)
+		if len(p.prompts) != 1 || p.prompts[0].Reasoning != ReasoningHigh {
+			t.Fatalf("compact must preserve supported reasoning: %+v", p.prompts)
+		}
+	})
+
+	t.Run("compact ignores default and unsupported reasoning", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			caps      ModelCapabilities
+			reasoning ReasoningEffort
+		}{
+			{"default", ModelCapabilities{ReasoningEfforts: []ReasoningEffort{ReasoningLow, ReasoningHigh}}, ReasoningDefault},
+			{"hors capacité", ModelCapabilities{ReasoningEfforts: []ReasoningEffort{ReasoningLow}}, ReasoningHigh},
+			{"capacité inconnue", ModelCapabilities{}, ReasoningHigh},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				p := &reasoningStubProvider{caps: tc.caps}
+				a := NewFromCatalog(p, "m1")
+				conv := &Conversation{Messages: []Message{{Role: "user", Content: "q"}, {Role: "assistant", Content: "a"}}}
+				if _, err := a.Compact(t.Context(), conv, nil, tc.reasoning); err != nil {
+					t.Fatal(err)
+				}
+				if len(p.prompts) != 1 || p.prompts[0].Reasoning != ReasoningDefault {
+					t.Fatalf("compact must leave reasoning unset: %+v", p.prompts)
+				}
+			})
 		}
 	})
 }
