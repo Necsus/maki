@@ -12,7 +12,6 @@ import (
 	"github.com/necsus/maki/internal/provider"
 	"github.com/necsus/maki/internal/provider/copilot"
 	"github.com/necsus/maki/internal/provider/openai"
-	"github.com/necsus/maki/internal/settings"
 	"github.com/necsus/maki/internal/ui"
 )
 
@@ -49,9 +48,6 @@ func providerActions(client *http.Client, account string, trace func(string, ...
 			}
 			return catalog(p), nil
 		},
-		CheckLocal: func(ctx context.Context, name string) bool {
-			return localAvailable(ctx, client, name)
-		},
 		OpenHelp: openProviderHelp,
 		LogoutOpenAI: func(ctx context.Context) error {
 			remote, err := openai.New(client, account, trace)
@@ -72,31 +68,6 @@ func logoutCopilot(client *http.Client) error {
 		return err
 	}
 	return remote.Logout()
-}
-
-func localAvailable(ctx context.Context, client *http.Client, name string) bool {
-	// Never contact a remote provider or enter OAuth from a background probe.
-	if name != "ollama" && name != "omlx" {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	key := ""
-	if policy := provider.KeyPolicyFor(name); policy.Mode != provider.KeyNone {
-		stored, err := settings.ReadKey(settings.File(), name)
-		if err != nil {
-			return false
-		}
-		if stored != "" && policy.Validate(stored) {
-			key = stored
-		}
-	}
-	p, err := provider.New(name, "", key, client, nil)
-	if err != nil {
-		return false
-	}
-	ids, err := p.ListModels(ctx)
-	return err == nil && ctx.Err() == nil && len(ids) != 0
 }
 
 func openProviderHelp(ctx context.Context, url string) error {

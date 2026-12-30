@@ -3,6 +3,7 @@ package responses
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -34,6 +35,10 @@ func delta(text string) string {
 	return `data: {"type":"response.output_text.delta","delta":"` + text + `"}` + "\n\n"
 }
 
+func reasoningDelta(kind, text string) string {
+	return `data: {"type":"` + kind + `","delta":"` + text + `"}` + "\n\n"
+}
+
 func TestStreamConfirmation(t *testing.T) {
 	for _, tc := range []struct{ stream, text, want string }{
 		{delta("") + delta("  ") + completed, "  ", "empty"},
@@ -48,6 +53,69 @@ func TestStreamConfirmation(t *testing.T) {
 		if text.String() != tc.text || (err == nil) != (tc.want == "") || (err != nil && !strings.Contains(err.Error(), tc.want)) {
 			t.Errorf("attendu %q (%s), obtenu %q (%v)", tc.text, tc.want, text.String(), err)
 		}
+	}
+}
+
+func TestReasoningStreamSelection(t *testing.T) {
+	const summary = "response.reasoning_summary_text.delta"
+	const raw = "response.reasoning_text.delta"
+	for _, tc := range []struct{ name, stream, want string }{
+		{"résumé seul", reasoningDelta(summary, "A") + reasoningDelta(summary, "B") + delta("R") + completed, "AB"},
+		{"texte seul", reasoningDelta(raw, "A") + reasoningDelta(raw, "B") + delta("R") + completed, "AB"},
+		{"résumé prioritaire", reasoningDelta(summary, "S") + reasoningDelta(raw, "R") + reasoningDelta(summary, "2") + delta("R") + completed, "S2"},
+		{"sans mélange", reasoningDelta(raw, "R") + reasoningDelta(summary, "S") + reasoningDelta(raw, "2") + delta("R") + completed, "R2"},
+		{"delta vide ignoré", reasoningDelta(summary, "") + reasoningDelta(raw, "R") + delta("R") + completed, "R"},
+		{"événement done ignoré", reasoningDelta(summary, "S") + `data: {"type":"response.reasoning_summary_text.done","text":"S"}` + "\n\n" + delta("R") + completed, "S"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, reasoning strings.Builder
+			ctx := agent.ObserveReasoning(t.Context(), func(fragment string) error {
+				reasoning.WriteString(fragment)
+				return nil
+			})
+			_, err := ReadStream(ctx, strings.NewReader(tc.stream), &out, nil)
+			if err != nil || out.String() != "R" || reasoning.String() != tc.want {
+				t.Fatalf("texte %q, réflexion %q, erreur %v", out.String(), reasoning.String(), err)
+			}
+		})
+	}
+}
+
+func TestReasoningWriteFailureStopsStream(t *testing.T) {
+	writeErr := errors.New("affichage impossible")
+	stream := reasoningDelta("response.reasoning_summary_text.delta", "pensee") + delta("visible") + completed
+	ctx := agent.ObserveReasoning(t.Context(), func(string) error { return writeErr })
+	var out strings.Builder
+	_, err := ReadStream(ctx, strings.NewReader(stream), &out, nil)
+	if !errors.Is(err, writeErr) || out.Len() != 0 {
+		t.Fatalf("erreur d’écriture de la réflexion : %q, %v", out.String(), err)
+	}
+}
+
+func TestReasoningOnlyTraceAndErrorFiltering(t *testing.T) {
+	const secret = "PENSEE_SECRETE_RES"
+	stream := reasoningDelta("response.reasoning_summary_text.delta", secret) + completed
+	var out, reasoning strings.Builder
+	ctx := agent.ObserveReasoning(t.Context(), func(fragment string) error {
+		reasoning.WriteString(fragment)
+		return nil
+	})
+	_, err := ReadStream(ctx, strings.NewReader(stream), &out, nil)
+	if err == nil || out.Len() != 0 || reasoning.String() != secret {
+		t.Fatalf("tour de réflexion seule : texte %q, réflexion %q, erreur %v", out.String(), reasoning.String(), err)
+	}
+
+	var trace strings.Builder
+	stream = reasoningDelta("response.reasoning_summary_text.delta", secret) + delta("visible") +
+		`data: {"type":"response.failed","response":{"error":{"code":"failed","message":"fuite ` + secret + `"}}}` + "\n\n"
+	out.Reset()
+	reasoning.Reset()
+	_, err = ReadStream(ctx, strings.NewReader(stream), &out, func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) })
+	if err == nil || out.String() != "visible" || reasoning.String() != secret {
+		t.Fatalf("échec en flux : texte %q, réflexion %q, erreur %v", out.String(), reasoning.String(), err)
+	}
+	if strings.Contains(trace.String()+err.Error()+out.String(), secret) {
+		t.Fatalf("réflexion exposée : trace %q, erreur %q, sortie %q", trace.String(), err, out.String())
 	}
 }
 

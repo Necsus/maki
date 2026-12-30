@@ -73,6 +73,8 @@ type tui struct {
 	input             inputHistory
 	mark              textSelection
 	copyText          func(context.Context, string) error
+	now               func() time.Time
+	downloadDir       func() (string, error)
 	copying           bool
 	copyFailed        bool
 	copiedUntil       time.Time
@@ -81,8 +83,12 @@ type tui struct {
 	reasoning         agent.ReasoningEffort
 	conversation      *agent.Conversation
 	cost              sessionCost
+	usage             usageTotal
+	stats             sessionStats
+	cache             cacheHistory
 	inspection        string
 	inspectedContext  []contextBlock
+	inspectedStats    *statsSnapshot
 	exchanges         []*exchange
 	history           string // rendu jusqu’à la dernière question incluse
 	historyRows       int
@@ -105,7 +111,6 @@ type tui struct {
 	lastCtrlC         time.Time
 	actions           ProviderActions
 	openAI            openAIAccess
-	copilotVerified   bool
 	copilotSignedOut  bool // Reste bloqué tant qu’un modèle n’a pas été validé après déconnexion.
 	startupErr        error
 	catalog           *modelCatalog // catalogue du fournisseur actif, jamais celui d’un changement en attente
@@ -124,6 +129,8 @@ func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	if runtime.GOOS == "darwin" {
 		m.copyText = pbcopy
 	}
+	m.now = time.Now
+	m.downloadDir = systemDownloadDir
 	m.updates.client = update.New()
 	m.startAntigravity = defaultStartAntigravity
 	m.conversation = initialContext(true)
@@ -137,7 +144,7 @@ func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	m.editor.BlurredStyle = textarea.Style{}
 	m.editor.Cursor.SetMode(cursor.CursorStatic)
 	if lipgloss.ColorProfile().Name() == "Ascii" {
-		// NO_COLOR neutralise aussi la vidéo inverse du curseur de Bubbles.
+		// Un terminal sans couleur neutralise aussi la vidéo inverse du curseur de Bubbles.
 		m.editor.Cursor.Style = lipgloss.NewStyle().Transform(tint("7").paint)
 	}
 	m.editor.KeyMap.InsertNewline.SetKeys("ctrl+j", "alt+enter")
@@ -302,11 +309,6 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.clearStatusNotice()
 		}
 		return m, nil
-	case localProbeResult:
-		if m.selection == msg.menu && !m.quitting {
-			msg.menu.available[msg.provider] = msg.available
-		}
-		return m, nil
 	case deviceNotice:
 		if m.selection != nil && m.selection.task == msg.task && !m.quitting {
 			m.selection.deviceNotice = msg.text
@@ -365,6 +367,11 @@ func (m *tui) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.quit()
 			}
 			return m, m.clearOrQuit(time.Now())
+		case tea.KeyCtrlS:
+			if msg.Alt || msg.Paste || !m.canExportContext() {
+				return m, nil
+			}
+			return m, m.exportContext()
 		case tea.KeyEsc:
 			if m.turn != nil {
 				m.turn.cancel()
@@ -497,15 +504,22 @@ func (m *tui) submit() tea.Cmd {
 			heading += "\n\nThe model and its capabilities will be checked on the next request."
 		}
 		tools := m.session.offeredTools().Definitions(m.agent)
-		m.inspect(heading, contextBlocks(m.conversation, tools)...)
+		m.inspect(heading, contextContentBlocks(m.conversation, tools)...)
 		return nil
 	case "/clear":
 		m.editor.Reset()
 		m.layout(false)
 		contextCommand(m.conversation, question, nil)
+		m.stats.clear()
+		m.cache.restart("/clear")
 		m.exchanges = nil
 		m.history, m.inspection = "", ""
 		m.reflow()
+		return nil
+	case "/stats":
+		m.editor.Reset()
+		m.layout(false)
+		m.inspectStats(m.statsSnapshot())
 		return nil
 	case "/cost":
 		m.editor.Reset()
@@ -554,8 +568,17 @@ func (m *tui) submit() tea.Cmd {
 	return m.startExchange(question, false)
 }
 
+func (m *tui) inspectStats(stats statsSnapshot) {
+	m.inspectedContext = nil
+	m.inspectedStats = &stats
+	m.inspection = stats.detailWidth(m.width)
+	m.reflow()
+	m.viewport.GotoTop()
+}
+
 func (m *tui) inspect(text string, blocks ...contextBlock) {
 	m.inspectedContext = nil
+	m.inspectedStats = nil
 	m.inspection = text
 	if len(blocks) > 0 {
 		m.inspectedContext = append([]contextBlock{{body: text}}, blocks...)
@@ -567,6 +590,9 @@ func (m *tui) inspect(text string, blocks ...contextBlock) {
 
 func (m *tui) startExchange(question string, compact bool) tea.Cmd {
 	wasInspecting := m.inspection != ""
+	if !compact {
+		m.stats.attempt = nil
+	}
 	m.inspection = ""
 	m.clearStatusNotice()
 	m.editor.Blur()
@@ -670,7 +696,11 @@ func (m *tui) footer() string {
 	}
 	if available < reserved {
 		if !m.copiedUntil.IsZero() || !m.statusNoticeUntil.IsZero() {
-			label = color.paint(left)
+			shown := left
+			if m.copiedUntil.IsZero() {
+				shown = fitNotice(shown, m.width)
+			}
+			label = color.paint(shown)
 		} else if yoloInFooter {
 			label = m.styles.red.paint("YOLO")
 		}
@@ -694,6 +724,8 @@ func (m *tui) footer() string {
 		}
 	} else if !noticeActive && lipgloss.Width(left) > space {
 		left = filepath.Join("…", filepath.Base(left))
+	} else if noticeActive && m.copiedUntil.IsZero() && lipgloss.Width(left) > space {
+		left = fitNotice(left, space)
 	}
 	left = lipgloss.NewStyle().MaxWidth(space).Render(left)
 	padding := strings.Repeat(" ", max(0, space-lipgloss.Width(left)))
@@ -720,7 +752,11 @@ func (m *tui) antigravityFooter() string {
 	}
 	if available < reserved {
 		if noticeActive {
-			label = color.paint(left)
+			shown := left
+			if m.copiedUntil.IsZero() {
+				shown = fitNotice(shown, m.width)
+			}
+			label = color.paint(shown)
 		} else if inFooter {
 			label = m.styles.green.paint("Antigravity")
 		}
@@ -738,6 +774,8 @@ func (m *tui) antigravityFooter() string {
 		}
 	} else if !noticeActive && lipgloss.Width(left) > space {
 		left = filepath.Join("…", filepath.Base(left))
+	} else if noticeActive && m.copiedUntil.IsZero() && lipgloss.Width(left) > space {
+		left = fitNotice(left, space)
 	}
 	left = lipgloss.NewStyle().MaxWidth(space).Render(left)
 	padding := strings.Repeat(" ", max(0, space-lipgloss.Width(left)))

@@ -50,7 +50,7 @@ func TestSequentialNativeTools(t *testing.T) {
 			if len(tr.requests) != n+1 || !slices.Equal(tr.lookups, []int{n + 1}) || m.cost.last.inferences != n+1 {
 				t.Fatalf("inférences : %d, fenêtres : %v, coût : %s", len(tr.requests), tr.lookups, m.cost.detail())
 			}
-			var inspection []string
+			var statsParts []string
 			var pairs []string
 			for i, call := range calls[:n] {
 				previous, next := tr.requests[i], tr.requests[i+1]
@@ -65,11 +65,28 @@ func TestSequentialNativeTools(t *testing.T) {
 					output.Type != "function_call_output" || output.CallID != id || output.Output == nil || !strings.Contains(*output.Output, call.result) {
 					t.Fatalf("paire %d : %+v, %+v", i+1, asked, output)
 				}
-				inspection = append(inspection, fmt.Sprintf("Inference %d (request for %s)\nInput: %d", i+1, toolUsageLabel(agent.ToolUsage{Name: call.name, Calls: 1}), 10*(i+1)))
+				statsParts = append(statsParts,
+					fmt.Sprintf("Inference %d · confirmed", i+1),
+					fmt.Sprintf("  Input: %d   Output: 3", 10*(i+1)),
+				)
 				pairs = append(pairs, fmt.Sprintf("Call %q (%q)", asked.Name, id), fmt.Sprintf("Result (%q)", id), call.result)
 			}
-			inspection = append(inspection, fmt.Sprintf("Inference %d", n+1), "Input: 20   Output: 2", "Estimated context: 22")
-			checkReadInspection(t, m, append(append(inspection, pairs...), "assistant:\nLa réponse finale.")...)
+			statsParts = append(statsParts,
+				fmt.Sprintf("Inference %d · confirmed", n+1),
+				"  Input: 20   Output: 2",
+				"Current occupancy: 22 tokens",
+			)
+			checkReadInspection(t, m, append(pairs, "assistant:\nLa réponse finale.")...)
+			if strings.Contains(m.inspection, "Input:") || strings.Contains(m.inspection, "Estimated context") {
+				t.Fatalf("mesures dans /context : %s", m.inspection)
+			}
+			submitModelTest(m, "/stats")
+			for _, want := range statsParts {
+				if !strings.Contains(m.inspection, want) {
+					t.Fatalf("%q absent de /stats : %s", want, m.inspection)
+				}
+			}
+			key(m, tea.KeyEsc)
 			if n == len(calls) {
 				checkSequentialHistoryAfterSwitch(t, m)
 			}
@@ -121,9 +138,24 @@ func TestNativeToolBatchInContext(t *testing.T) {
 	if len(tr.requests) != 2 || m.cost.last.inferences != 2 || m.conversation.LastToolResultCount() != 2 {
 		t.Fatalf("lot, requêtes ou coût : %+v / %s", tr.requests, m.cost.detail())
 	}
-	checkReadInspection(t, m, "Inference 1 (request for batch of 2 calls)\nInput: 10", "Inference 2 (after batch of 2 calls)\nInput: 20",
-		"Estimated context: 22", "Batch of 2 calls (one inference)", `Call "read" ("c1")`, `Result ("c1")`, "témoin A",
+	checkReadInspection(t, m, "Batch of 2 calls (one inference)", `Call "read" ("c1")`, `Result ("c1")`, "témoin A",
 		`Call "read" ("c2")`, `Result ("c2")`, "témoin B", "assistant:\nLa réponse finale.")
+	if strings.Contains(m.inspection, "Input:") || strings.Contains(m.inspection, "Estimated context") {
+		t.Fatalf("mesures dans /context : %s", m.inspection)
+	}
+	submitModelTest(m, "/stats")
+	for _, want := range []string{
+		"Inference 1 · confirmed",
+		"  Input: 10   Output: 3",
+		"Inference 2 · confirmed",
+		"  Input: 20   Output: 2",
+		"Current occupancy: 22 tokens",
+	} {
+		if !strings.Contains(m.inspection, want) {
+			t.Fatalf("%q absent de /stats : %s", want, m.inspection)
+		}
+	}
+	key(m, tea.KeyEsc)
 	checkSequentialHistoryAfterSwitch(t, m)
 }
 

@@ -157,31 +157,153 @@ func TestShellTwoSuccessiveCommandsInOneTurn(t *testing.T) {
 	}
 }
 
-func TestShellDisallowedInBatch(t *testing.T) {
-	launches := 0
-	tool := NewShellTool(bashName, fakeShellExecutor{run: func(context.Context, ShellRequest) (ShellResult, error) {
-		launches++
-		return ShellResult{}, nil
-	}}, "")
-	selection, err := SelectTools([]Tool{tool}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := loopProvider(func(ctx context.Context, _ Prompt, _ io.Writer) (Usage, error) {
-		InferenceDispatched(ctx)
-		return Usage{}, &ToolRequests{Calls: []ToolCall{
-			{CallID: "c1", Name: bashName, Arguments: `{"command":"echo 1"}`},
-			{CallID: "c2", Name: bashName, Arguments: `{"command":"echo 2"}`},
-		}}
+func TestShellAllowedInSequentialBatch(t *testing.T) {
+	t.Run("executes in order with one approval per call", func(t *testing.T) {
+		var events []string
+		tool := NewShellTool(bashName, fakeShellExecutor{run: func(_ context.Context, req ShellRequest) (ShellResult, error) {
+			events = append(events, "run:"+req.Command)
+			return ShellResult{Output: "out:" + req.Command + "\n"}, nil
+		}}, "")
+		selection, err := SelectTools([]Tool{tool}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var prompts []Prompt
+		p := loopProvider(func(ctx context.Context, prompt Prompt, out io.Writer) (Usage, error) {
+			InferenceDispatched(ctx)
+			events = append(events, "send")
+			prompts = append(prompts, prompt)
+			if len(prompts) == 1 {
+				return Usage{}, &ToolRequests{Calls: []ToolCall{
+					{CallID: "c1", Name: bashName, Arguments: `{"command":"echo 1"}`},
+					{CallID: "c2", Name: bashName, Arguments: `{"command":"echo 2"}`},
+				}}
+			}
+			_, err := io.WriteString(out, "Terminé.")
+			return Usage{}, err
+		})
+		a := NewFromCatalog(p, "fictif")
+		conv, err := a.AskWithTools(t.Context(), NewConversation(), "Lot", io.Discard, selection, ToolHooks{
+			Approve: func(c ToolConsent) ToolDecision {
+				events = append(events, "approve:"+c.Scope.Command)
+				return ToolApproved
+			},
+		})
+		want := []string{"send", "approve:echo 1", "run:echo 1", "approve:echo 2", "run:echo 2", "send"}
+		if err != nil || !slices.Equal(events, want) {
+			t.Fatalf("events=%v want=%v err=%v", events, want, err)
+		}
+		if len(prompts) != 2 || len(prompts[1].Messages) != 2 || prompts[1].Messages[1].Batch == nil || len(prompts[1].Messages[1].Batch.Exchanges) != 2 {
+			t.Fatalf("résultats de lot absents : %+v", prompts)
+		}
+		if conv.LastToolResultCount() != 2 || len(conv.UsageBeforeTools) != 1 || !conv.UsageBeforeTools[0].mutation {
+			t.Fatalf("suivi du lot inattendu : %+v", conv)
+		}
+		if !strings.Contains(prompts[1].Messages[1].Batch.Exchanges[0].Output, "out:echo 1") ||
+			!strings.Contains(prompts[1].Messages[1].Batch.Exchanges[1].Output, "out:echo 2") {
+			t.Fatalf("ordre des sorties inattendu : %+v", prompts[1].Messages[1].Batch.Exchanges)
+		}
 	})
-	a := NewFromCatalog(p, "fictif")
-	hooks := ToolHooks{Approve: func(ToolConsent) ToolDecision {
-		t.Fatal("demande d’accord avant rejet du lot")
-		return ToolRefused
-	}}
-	if _, err := a.AskWithTools(t.Context(), NewConversation(), "Lot", io.Discard, selection, hooks); err == nil || launches != 0 {
-		t.Fatalf("lot non bloqué : err=%v launches=%d", err, launches)
-	}
+
+	t.Run("preflight rejects invalid command before any approval or launch", func(t *testing.T) {
+		launches := 0
+		tool := NewShellTool(bashName, fakeShellExecutor{run: func(context.Context, ShellRequest) (ShellResult, error) {
+			launches++
+			return ShellResult{}, nil
+		}}, "")
+		selection, err := SelectTools([]Tool{tool}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := loopProvider(func(ctx context.Context, _ Prompt, _ io.Writer) (Usage, error) {
+			InferenceDispatched(ctx)
+			return Usage{}, &ToolRequests{Calls: []ToolCall{
+				{CallID: "c1", Name: bashName, Arguments: `{"command":"echo 1"}`},
+				{CallID: "c2", Name: bashName, Arguments: `{"command":"   "}`},
+			}}
+		})
+		a := NewFromCatalog(p, "fictif")
+		hooks := ToolHooks{Approve: func(ToolConsent) ToolDecision {
+			t.Fatal("demande d’accord avant rejet du lot")
+			return ToolRefused
+		}}
+		if _, err := a.AskWithTools(t.Context(), NewConversation(), "Lot invalide", io.Discard, selection, hooks); err == nil || launches != 0 {
+			t.Fatalf("lot invalide non bloqué : err=%v launches=%d", err, launches)
+		}
+	})
+
+	t.Run("second shell refused stops batch without sending results", func(t *testing.T) {
+		var launched []string
+		approvals := 0
+		tool := NewShellTool(bashName, fakeShellExecutor{run: func(_ context.Context, req ShellRequest) (ShellResult, error) {
+			launched = append(launched, req.Command)
+			return ShellResult{Output: "ok"}, nil
+		}}, "")
+		selection, err := SelectTools([]Tool{tool}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		p := loopProvider(func(ctx context.Context, _ Prompt, _ io.Writer) (Usage, error) {
+			InferenceDispatched(ctx)
+			calls++
+			return Usage{}, &ToolRequests{Calls: []ToolCall{
+				{CallID: "c1", Name: bashName, Arguments: `{"command":"echo 1"}`},
+				{CallID: "c2", Name: bashName, Arguments: `{"command":"echo 2"}`},
+			}}
+		})
+		a := NewFromCatalog(p, "fictif")
+		conv, err := a.AskWithTools(t.Context(), NewConversation(), "Refus partiel", io.Discard, selection, ToolHooks{
+			Approve: func(ToolConsent) ToolDecision {
+				approvals++
+				if approvals == 1 {
+					return ToolApproved
+				}
+				return ToolRefused
+			},
+		})
+		var turnErr *ToolTurnError
+		if conv != nil || calls != 1 || !slices.Equal(launched, []string{"echo 1"}) || !errors.As(err, &turnErr) || turnErr.Transfer.Unsent != 1 {
+			t.Fatalf("refus partiel inattendu : conv=%v calls=%d launched=%v err=%v", conv, calls, launched, err)
+		}
+	})
+
+	t.Run("mixed read then shell marks batch as side effect", func(t *testing.T) {
+		readTool := readDefinition()
+		readTool.Unavailable = ""
+		readTool.Run = func(context.Context, map[string]any, ToolAuthorize) (string, error) {
+			return "contenu", nil
+		}
+		shellTool := NewShellTool(bashName, fakeShellExecutor{run: func(context.Context, ShellRequest) (ShellResult, error) {
+			return ShellResult{Output: "shell-ok"}, nil
+		}}, "")
+		selection, err := SelectTools([]Tool{readTool, shellTool}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		step := 0
+		p := loopProvider(func(ctx context.Context, _ Prompt, _ io.Writer) (Usage, error) {
+			InferenceDispatched(ctx)
+			step++
+			if step == 1 {
+				return Usage{}, &ToolRequests{Calls: []ToolCall{
+					{CallID: "c1", Name: readName, Arguments: `{"path":"a.txt"}`},
+					{CallID: "c2", Name: bashName, Arguments: `{"command":"echo ok"}`},
+				}}
+			}
+			cancel()
+			return Usage{}, context.Canceled
+		})
+		a := NewFromCatalog(p, "fictif")
+		conv, err := a.AskWithTools(ctx, NewConversation(), "Mixte", io.Discard, selection, ToolHooks{
+			Approve: func(ToolConsent) ToolDecision { return ToolApproved },
+		})
+		if err == nil || conv == nil || len(conv.UsageBeforeTools) != 1 || !conv.UsageBeforeTools[0].mutation {
+			t.Fatalf("lot mixte avec shell non marqué comme effet de bord : conv=%+v err=%v", conv, err)
+		}
+	})
 }
 
 func TestShellOutcomesAndNoReplay(t *testing.T) {

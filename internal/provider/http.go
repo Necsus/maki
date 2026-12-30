@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider/cachemeta"
 )
 
 type localAPI struct {
@@ -59,6 +60,7 @@ func (api localAPI) request(ctx context.Context, method, path string, payload an
 	}
 	generation := method == http.MethodPost && path == "/v1/responses"
 	if generation {
+		cachemeta.Responses(ctx, body)
 		agent.InferenceDispatched(ctx)
 	}
 	response, err := api.client.Do(req)

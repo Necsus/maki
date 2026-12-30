@@ -44,5 +44,5 @@ Recipient: %s
 Launch directory: %s
 
 No session approvals. File tool exceptions and shell launches require approval for one call only.
-Automatic: Maki returns the launch directory without starting a shell for exactly "pwd" (bash or powershell) or "Get-Location" (powershell only).`, m.session.destination(), m.dir)
+Automatic: Maki answers without starting a shell for exactly "pwd" (bash or powershell) or "Get-Location" (powershell only), and for simple in-scope read/list forms ("Get-Content <path> [-TotalCount N]" / "Get-ChildItem [path]" on powershell, "cat <path>" / "head -n N <path>" / "ls [path]" on bash) when confined to the launch directory and not excluded by .agentignore.`, m.session.destination(), m.dir)
 }

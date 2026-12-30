@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -103,6 +104,12 @@ type ToolExecution struct {
 	Output            string          // Aperçu local borné, jamais copié dans un ToolExchange.
 	CommandFailed     bool            // Statut de la commande, distinct d’une erreur de l’outil.
 	ShellDirect       bool            // Réponse du harnais sans démarrer de processus.
+	Rule              ToolRule
+	ApprovalWait      *time.Duration
+	Execution         *time.Duration
+	ResultBytes       int
+	ResultEmpty       bool
+	ResultTruncated   bool
 }
 
 // ToolProgress décrit un aperçu local transitoire pendant l’exécution d’un outil.
@@ -203,10 +210,12 @@ func checkCall(call ToolCall, offered, known []catalogTool) (Tool, map[string]an
 	return Tool{}, nil, "unknown tool"
 }
 
-func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known []catalogTool, hooks ToolHooks, out io.Writer, answer *strings.Builder) (Usage, []ToolUsage, error) {
+func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known []catalogTool, hooks ToolHooks, out io.Writer, answer *strings.Builder, report *TurnReport) (Usage, []ToolUsage, error) {
+	ctx = withTurnReport(ctx, report)
 	var beforeTools []ToolUsage
 	var transfer ToolTransfer
 	var pending int
+	var pendingRecords []*ToolRecord
 	var finalOnly bool
 	for ctx.Err() == nil {
 		usage, attempted, err := a.chat(ctx, prompt.forTransport(), out)
@@ -215,11 +224,15 @@ func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known
 		switch {
 		case err == nil || requested && requests.Cause == nil:
 			transfer.Confirmed += pending
+			setDelivery(pendingRecords, DeliveryConfirmed)
 		case attempted:
 			transfer.Unconfirmed = pending
+			setDelivery(pendingRecords, DeliveryUnconfirmed)
 		default:
 			transfer.Unsent = pending
+			setDelivery(pendingRecords, DeliveryNotSent)
 		}
+		pending, pendingRecords = 0, nil
 		if err == nil {
 			return usage, beforeTools, nil
 		}
@@ -228,31 +241,74 @@ func (a *Agent) generateTurn(ctx context.Context, prompt *Prompt, offered, known
 				// Conserver les définitions pour les protocoles qui les exigent avec
 				// un historique natif, mais n’autoriser aucun appel à la relance.
 				_, err = planToolBatch(prompt.Messages, requests, nil, known)
+				recordRejected(report, err)
 			}
+			report.setFailure(failureKindFor(err, ctx))
 			return Usage{}, beforeTools, transfer.wrap(err)
 		}
 		if !requested {
+			report.setFailure(failureKindFor(err, ctx))
 			return Usage{}, beforeTools, transfer.wrap(err)
 		}
 		plan, err := planToolBatch(prompt.Messages, requests, offered, known)
 		if err != nil {
+			recordRejected(report, err)
+			report.setFailure(failureKindFor(err, ctx))
 			return Usage{}, beforeTools, transfer.wrap(err)
 		}
+		start := len(report.Steps)
 		exchanges, skipped, err := executeToolBatch(ctx, requests.Calls, plan, hooks)
+		batchRecords := report.toolRecordsFrom(start)
 		if err != nil {
+			report.addNotEvaluated(skipped)
 			transfer.Unsent = len(exchanges)
+			if ctx.Err() == nil {
+				report.setFailure(batchFailure(batchRecords))
+			}
 			return Usage{}, beforeTools, transfer.wrap(err, skipped...)
 		}
 		prompt.Messages = append(prompt.Messages, Message{Batch: &ToolBatch{Exchanges: exchanges}})
 		pending = len(exchanges)
+		pendingRecords = batchRecords
 		finalOnly = plan[0].tool.mutate != nil
-		sideEffect := finalOnly || IsShellTool(plan[0].tool.Name)
+		sideEffect := finalOnly || slices.ContainsFunc(plan, func(p plannedTool) bool { return IsShellTool(p.tool.Name) })
 		// Seule la réponse sans appel rejoint le contexte comme texte assistant.
 		answer.Reset()
 		beforeTools = append(beforeTools, ToolUsage{Name: requests.Calls[0].Name, Calls: pending, Usage: usage, mutation: sideEffect})
 	}
 	transfer.Unsent = pending
+	setDelivery(pendingRecords, DeliveryNotSent)
 	return Usage{}, beforeTools, transfer.wrap(ctx.Err())
+}
+
+func recordRejected(report *TurnReport, err error) {
+	var requests *ToolRequests
+	if errors.As(err, &requests) {
+		report.addNotEvaluated(requests.Calls)
+	}
+}
+
+func failureKindFor(err error, ctx context.Context) failureKind {
+	if ctx.Err() != nil {
+		return failureLocalTool
+	}
+	var requests *ToolRequests
+	if errors.As(err, &requests) {
+		if requests.Cause != nil {
+			return failureProvider
+		}
+		return failureLocalValidation
+	}
+	return failureProvider
+}
+
+func batchFailure(records []*ToolRecord) failureKind {
+	for _, record := range records {
+		if record.Rule == ToolRuleRefused && record.Outcome == ToolOutcomeNotExecuted {
+			return failureApprovalRefused
+		}
+	}
+	return failureLocalTool
 }
 
 type plannedTool struct {
@@ -318,14 +374,36 @@ func executeToolBatch(ctx context.Context, calls []ToolCall, plan []plannedTool,
 	return exchanges, nil, nil
 }
 
-func runTool(ctx context.Context, tool Tool, args map[string]any, received string, hooks ToolHooks) (_ string, err error) {
-	event := ToolExecution{Name: tool.Name, Arguments: args, ReceivedArguments: received}
-	if hooks.Observe != nil {
-		defer func() {
-			event.Err = err
-			hooks.Observe(event)
-		}()
+func markToolResultTruncated(ctx context.Context) {
+	if event, ok := ctx.Value(toolExecutionKey{}).(*ToolExecution); ok {
+		event.ResultTruncated = true
 	}
+}
+
+func runTool(ctx context.Context, tool Tool, args map[string]any, received string, hooks ToolHooks) (result string, err error) {
+	event := ToolExecution{Name: tool.Name, Arguments: args, ReceivedArguments: received, Rule: ToolRuleAutomatic}
+	started := clockNow(ctx)
+	defer func() {
+		event.Err = err
+		event.ResultBytes = len(result)
+		event.ResultEmpty = result == ""
+		if event.Refused || event.Rule == ToolRuleNotEvaluated {
+			event.ResultBytes, event.ResultEmpty = 0, false
+		} else {
+			elapsed := clockNow(ctx).Sub(started)
+			if event.ApprovalWait != nil {
+				elapsed -= *event.ApprovalWait
+			}
+			elapsed = nonNegative(elapsed)
+			event.Execution = &elapsed
+		}
+		if report := reportFromContext(ctx); report != nil {
+			report.addToolExecution(event)
+		}
+		if hooks.Observe != nil {
+			hooks.Observe(event)
+		}
+	}()
 	if hooks.Progress != nil {
 		ctx = context.WithValue(ctx, toolProgressKey{}, hooks.Progress)
 	}
@@ -336,21 +414,35 @@ func runTool(ctx context.Context, tool Tool, args map[string]any, received strin
 	authorize := func(consent ToolConsent) error {
 		if err := ctx.Err(); err != nil {
 			event.Refused = true
+			event.Rule = ToolRuleNotEvaluated
 			return err
 		}
 		if hooks.Mode == ToolModeYOLO && yoloAllows(consent.Scope) {
+			if event.Rule == ToolRuleAutomatic {
+				event.Rule = ToolRuleYOLO
+			}
 			return nil
 		}
 		decision := ToolRefused
 		if hooks.Approve != nil {
+			waitStart := clockNow(ctx)
 			decision = hooks.Approve(consent)
+			wait := nonNegative(clockNow(ctx).Sub(waitStart))
+			if event.ApprovalWait == nil {
+				event.ApprovalWait = &wait
+			} else {
+				total := *event.ApprovalWait + wait
+				event.ApprovalWait = &total
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			event.Refused = true
+			event.Rule = ToolRuleNotEvaluated
 			return err
 		}
 		if decision != ToolApproved {
 			event.Refused = true
+			event.Rule = ToolRuleRefused
 			if IsShellTool(tool.Name) {
 				if hooks.Approve == nil {
 					return errShellNoApproval
@@ -359,18 +451,19 @@ func runTool(ctx context.Context, tool Tool, args map[string]any, received strin
 			}
 			return errors.New("Approval denied: the target was not accessed and no result was sent for this call.")
 		}
+		event.Rule = ToolRuleApprovalOnce
 		return nil
 	}
 	if tool.mutate == nil {
 		return tool.Run(ctx, args, authorize)
 	}
-	result, err := tool.mutate(ctx, args, authorize)
+	mutation, err := tool.mutate(ctx, args, authorize)
 	if err != nil {
 		return "", err
 	}
-	event.Mutation = &result
-	if result.status == "" {
+	event.Mutation = &mutation
+	if mutation.status == "" {
 		return mutationUnchanged, nil
 	}
-	return result.status, nil
+	return mutation.status, nil
 }

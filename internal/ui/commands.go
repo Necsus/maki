@@ -14,6 +14,7 @@ var localCommands = [...]localCommand{
 	{"/provider", "Choose a provider"},
 	{"/model", "Choose a model"},
 	{"/context", "Inspect conversation context"},
+	{"/stats", "Inspect turn timings and tokens"},
 	{"/tools", "Select tools and check availability"},
 	{"/permissions", "Inspect tool approval policy"},
 	{"/yolo", "Toggle YOLO auto-approval"},

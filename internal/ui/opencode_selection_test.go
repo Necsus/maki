@@ -143,8 +143,8 @@ func showOpenCodeOffers(t *testing.T, m *tui, offer string) {
 	t.Helper()
 	submitModelTest(m, "/provider")
 	focusProvider(t, m, offer)
-	if view := m.selectionView(); !strings.Contains(view, "OpenCode (pay as you go)") || !strings.Contains(view, "OpenCode Go") ||
-		strings.Contains(view, "✓") || strings.Contains(view, "Sign out") {
+	if view := m.selectionView(); !strings.Contains(view, "OpenCode (pay as you go) ✓") || !strings.Contains(view, "OpenCode Go ✓") ||
+		strings.Contains(view, "Sign out") {
 		t.Fatal(view)
 	}
 	if key(m, tea.KeyCtrlD) != nil || key(m, tea.KeyF1) != nil || m.selection.step != selectProvider {

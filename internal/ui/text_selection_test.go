@@ -134,6 +134,30 @@ func TestCopyWrappedPassage(t *testing.T) {
 	}
 }
 
+func TestCopyQuestionGutterNoColor(t *testing.T) {
+	const text = "alpha beta gamma delta"
+	m := newTUI(t.Context(), nil, SessionInfo{}, false)
+	m.resize(20, 24)
+	var copied string
+	m.copyText = func(_ context.Context, s string) error {
+		copied = s
+		return nil
+	}
+	m.exchanges = []*exchange{{question: text}}
+	m.reflow()
+	m.viewport.GotoBottom()
+	view := ansi.Strip(m.viewport.View())
+	start, _, found := strings.Cut(view, "alpha")
+	if !found || !strings.Contains(view, "  ▌ alpha") {
+		t.Fatalf("question ou gouttière absente : %q", view)
+	}
+	y := strings.Count(start, "\n")
+	dragCopy(t, m, image.Pt(4, y), image.Pt(19, y+1))
+	if copied != text {
+		t.Fatalf("copie %q, attendu %q", copied, text)
+	}
+}
+
 func TestCopyTabs(t *testing.T) {
 	const text = "abcd\tefghijklmn\n\t界\tx"
 	for _, panel := range []string{"context", "question", "answer"} {

@@ -314,8 +314,13 @@ func newTerminalText(file *os.File, color string) *terminalText {
 }
 
 func colorsEnabled(interactive bool) bool {
-	_, disabled := os.LookupEnv("NO_COLOR")
-	return interactive && !disabled
+	if !interactive {
+		return false
+	}
+	// Un fichier de réglages illisible ou invalide laisse les couleurs actives ;
+	// l’erreur est signalée lorsqu’une clé est lue.
+	disabled, _ := settings.NoColor(settings.File())
+	return !disabled
 }
 
 func (out *terminalText) close() {

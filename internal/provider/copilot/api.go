@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider/cachemeta"
 	"github.com/necsus/maki/internal/provider/responses"
 	"github.com/necsus/maki/internal/version"
 )
@@ -311,6 +312,14 @@ func (p *Provider) Chat(ctx context.Context, model string, prompt agent.Prompt, 
 		req.Header.Set("X-Initiator", "user")
 	} else {
 		req.Header.Set("X-Initiator", "agent")
+	}
+	switch route.path {
+	case responsesPath:
+		cachemeta.Responses(ctx, body)
+	case completionsPath:
+		cachemeta.ChatCompletions(ctx, body)
+	case messagesPath:
+		cachemeta.Messages(ctx, body)
 	}
 	agent.InferenceDispatched(ctx)
 	resp, err := p.do(req)

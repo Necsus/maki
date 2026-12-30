@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/zalando/go-keyring"
+
+	"github.com/necsus/maki/internal/settings"
 )
 
 type transport func(*http.Request) (*http.Response, error)
@@ -21,10 +24,22 @@ func reply(status int, body string) (*http.Response, error) {
 	return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{"Content-Type": {"application/json"}}}, nil
 }
 
+func testSettings(t *testing.T, clientID string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	if clientID != "" {
+		if err := settings.SaveKey(settings.File(), settingsKey, clientID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func testProvider(t *testing.T, roundTrip transport) *Provider {
 	t.Helper()
 	keyring.MockInit()
-	t.Setenv("MAKI_COPILOT_CLIENT_ID", "maki-test")
+	testSettings(t, "maki-test")
 	p, err := New(&http.Client{Transport: roundTrip}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -205,8 +220,41 @@ func TestNoImplicitLogin(t *testing.T) {
 	if err := p.Connect(t.Context(), io.Discard); !errors.Is(err, errKeyring) {
 		t.Fatal(err)
 	}
-	t.Setenv("MAKI_COPILOT_CLIENT_ID", "")
-	if _, err := New(p.client, nil); err == nil {
-		t.Fatal("identité OAuth manquante acceptée")
+	testSettings(t, "")
+	if _, err := New(p.client, nil); err == nil || !strings.Contains(err.Error(), settingsKey) || !strings.Contains(err.Error(), settings.File()) {
+		t.Fatalf("identité OAuth manquante : %v", err)
+	}
+}
+
+func TestClientIDComesFromSettingsOnly(t *testing.T) {
+	keyring.MockInit()
+	testSettings(t, "maki-test")
+	t.Setenv("MAKI_COPILOT_CLIENT_ID", "env-ignore")
+	p, err := New(http.DefaultClient, nil)
+	if err != nil || p.clientID != "maki-test" {
+		t.Fatalf("identifiant depuis settings.json : %q, %v", p.clientID, err)
+	}
+	testSettings(t, "")
+	t.Setenv("MAKI_COPILOT_CLIENT_ID", "env-ignore")
+	if _, err := New(http.DefaultClient, nil); err == nil || strings.Contains(err.Error(), "MAKI_COPILOT_CLIENT_ID") || strings.Contains(err.Error(), "env-ignore") {
+		t.Fatalf("variable d’environnement utilisée ou nommée : %v", err)
+	}
+}
+
+func TestClientIDRejectsInvalidOrMalformedSettings(t *testing.T) {
+	keyring.MockInit()
+	testSettings(t, "invalid value")
+	if _, err := New(http.DefaultClient, nil); err == nil || !strings.Contains(err.Error(), settingsKey) || !strings.Contains(err.Error(), settings.File()) || strings.Contains(err.Error(), "invalid value") {
+		t.Fatalf("identifiant invalide : %v", err)
+	}
+	testSettings(t, "")
+	if err := os.MkdirAll(settings.Dir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings.File(), []byte(`{"`+settingsKey+`":"secret"`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(http.DefaultClient, nil); err == nil || !strings.Contains(err.Error(), settings.File()) || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("fichier mal formé : %v", err)
 	}
 }

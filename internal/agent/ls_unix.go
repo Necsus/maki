@@ -34,7 +34,11 @@ func listDirectory(ctx context.Context, root readRoot, path string) (string, err
 	if err := verifyListPath(ctx, root, path, original); err != nil {
 		return "", err
 	}
-	return listOutput(entries, truncated), nil
+	text, truncated := listOutput(entries, truncated)
+	if truncated {
+		markToolResultTruncated(ctx)
+	}
+	return text, nil
 }
 
 // O_NOFOLLOW ne protège que le dernier composant : ouvrir chaque dossier

@@ -9,12 +9,14 @@ import (
 // Les échanges ne servent qu’à l’affichage. Le texte non replié permet
 // de recalculer les lignes après un changement de largeur.
 type exchange struct {
-	question string
-	local    bool
-	tools    []toolBlock
-	liveTool []traceLine
-	answer   strings.Builder
-	notice   string
+	question           string
+	local              bool
+	tools              []toolBlock
+	liveTool           []traceLine
+	answer             strings.Builder
+	reasoning          strings.Builder
+	reasoningTruncated bool
+	notice             string
 }
 
 type toolBlock struct {
@@ -25,6 +27,11 @@ type toolBlock struct {
 func (x *exchange) addTools(lines []traceLine) {
 	x.tools = append(x.tools, toolBlock{x.answer.String(), lines})
 	x.answer.Reset()
+}
+
+func (x *exchange) appendReasoning(text string, truncated bool) {
+	x.reasoning.WriteString(text)
+	x.reasoningTruncated = x.reasoningTruncated || truncated
 }
 
 func (x *exchange) appendNotice(text string) {
@@ -53,7 +60,10 @@ func (m *tui) inset() int {
 func (m *tui) reflow() {
 	m.rows = nil
 	if m.inspection != "" {
-		if m.inspectedContext != nil {
+		if m.inspectedStats != nil {
+			m.inspection = m.inspectedStats.detailWidth(m.width)
+			m.viewport.SetContent(m.styles.statsView(m.inspection, m.width))
+		} else if m.inspectedContext != nil {
 			content, rows := m.styles.contextView(m.inspectedContext, m.width)
 			m.rows = rows
 			m.viewport.SetContent(content)
@@ -64,6 +74,7 @@ func (m *tui) reflow() {
 		return
 	}
 	m.inspectedContext = nil
+	m.inspectedStats = nil
 	welcome := m.welcome()
 	if len(m.exchanges) == 0 {
 		m.viewport.SetContent(welcome)
@@ -97,6 +108,9 @@ func (m *tui) reflow() {
 		}
 		block := question.Render(x.question)
 		m.rows.wrapped(x.question, block, padding, questionWrap)
+		if m.styles.question == "" && !x.local && padding >= 2 {
+			block = addQuestionGutter(block, padding)
+		}
 		if x.local {
 			block = m.styles.command.paint(block)
 		}
@@ -104,6 +118,20 @@ func (m *tui) reflow() {
 	}
 	m.history, m.historyRows = content.String(), len(m.rows)
 	m.refresh()
+}
+
+// Sans couleur, une gouttière remplace le fond coloré pour marquer la question
+// dans la marge gauche, sans modifier la largeur du texte ni le repli.
+func addQuestionGutter(block string, padding int) string {
+	prefix := strings.Repeat(" ", padding-2) + "▌ "
+	lines := strings.Split(block, "\n")
+	if len(lines) < 3 {
+		return block
+	}
+	for i := 1; i < len(lines)-1; i++ {
+		lines[i] = prefix + lines[i][padding:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (m *tui) refresh() {
@@ -130,7 +158,8 @@ func (m *tui) layoutViewport(follow bool) {
 }
 
 func (m *tui) renderResponse(x *exchange, rows *textRows) string {
-	if x.answer.Len() == 0 && len(x.tools) == 0 && len(x.liveTool) == 0 && x.notice == "" {
+	hasReasoning := x.reasoning.Len() > 0 || x.reasoningTruncated
+	if x.answer.Len() == 0 && len(x.tools) == 0 && len(x.liveTool) == 0 && x.notice == "" && !hasReasoning {
 		return ""
 	}
 
@@ -141,7 +170,7 @@ func (m *tui) renderResponse(x *exchange, rows *textRows) string {
 		block.WriteByte('\n')
 		rows.blank()
 	}
-	if vertical {
+	if vertical && (!hasReasoning || m.styles.color) {
 		blank()
 	}
 	inset := m.inset()
@@ -183,6 +212,13 @@ func (m *tui) renderResponse(x *exchange, rows *textRows) string {
 			}
 		}
 	}
+	if hasReasoning {
+		m.writeReasoning(x, &block, rows, inset, width, prefix)
+		if len(x.tools) > 0 || len(x.liveTool) > 0 ||
+			(m.styles.color && (x.answer.Len() > 0 || x.notice != "")) {
+			blank()
+		}
+	}
 	for i, tool := range x.tools {
 		if tool.before != "" {
 			if i > 0 {
@@ -211,4 +247,40 @@ func (m *tui) renderResponse(x *exchange, rows *textRows) string {
 		blank()
 	}
 	return block.String()
+}
+
+func (m *tui) writeReasoning(x *exchange, block *strings.Builder, rows *textRows, inset, width int, prefix string) {
+	line := func(text string) mdLine {
+		if text == "" {
+			return mdLine{}
+		}
+		return mdLine{plain: text, styled: m.styles.gray.paint(text)}
+	}
+	var lines []mdLine
+	if !m.styles.color {
+		lines = append(lines, line(strings.Repeat("─", max(1, width))))
+	}
+	if text := strings.TrimSuffix(x.reasoning.String(), "\n"); text != "" {
+		for row := range strings.SplitSeq(text, "\n") {
+			lines = append(lines, line(row))
+		}
+	}
+	if x.reasoningTruncated {
+		lines = append(lines, line("… (réflexion tronquée)"))
+	}
+	if !m.styles.color {
+		lines = append(lines, line(strings.Repeat("─", max(1, width))))
+	}
+	style := lipgloss.NewStyle().Width(width)
+	for _, row := range lines {
+		block.WriteString(prefix)
+		if strings.ContainsRune(row.plain, '\t') || lipgloss.Width(row.styled) > width {
+			wrapped := style.Render(row.styled)
+			rows.wrapped(row.plain, wrapped, inset, answerWrap)
+			block.WriteString(strings.ReplaceAll(wrapped, "\n", prefix))
+		} else {
+			rows.add(inset, row.plain, "\n")
+			block.WriteString(row.styled)
+		}
+	}
 }

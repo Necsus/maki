@@ -99,7 +99,7 @@ func TestReadStreamProgressiveAndSafeTrace(t *testing.T) {
 		sse(`{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":3}}`) +
 		sse(`{"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":4}}}`) +
 		sse(`[DONE]`)
-	var out, trace strings.Builder
+	var out, trace, reasoning strings.Builder
 	reader := &gatedReader{current: strings.NewReader(part1)}
 	reader.next = func() {
 		if out.String() != " Bon" || !strings.Contains(trace.String(), `delta=" Bon"`) {
@@ -107,12 +107,17 @@ func TestReadStreamProgressiveAndSafeTrace(t *testing.T) {
 		}
 		reader.current = strings.NewReader(part2)
 	}
-	usage, err := ReadStream(t.Context(), reader, &out, func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) })
+	ctx := agent.ObserveReasoning(t.Context(), func(fragment string) error {
+		reasoning.WriteString(fragment)
+		return nil
+	})
+	usage, err := ReadStream(ctx, reader, &out, func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != " Bon jour" || strings.Contains(trace.String(), "PENSEE_INTERNE") || strings.Contains(trace.String(), "keep-alive") {
-		t.Fatalf("sortie %q ou trace non filtrée %q", out.String(), trace.String())
+	if out.String() != " Bon jour" || reasoning.String() != "PENSEE_INTERNE" ||
+		strings.Contains(trace.String(), "PENSEE_INTERNE") || strings.Contains(trace.String(), "keep-alive") {
+		t.Fatalf("sortie %q, réflexion %q ou trace non filtrée %q", out.String(), reasoning.String(), trace.String())
 	}
 	if usage.Input == nil || *usage.Input != 12 || usage.Output == nil || *usage.Output != 5 || usage.Cached == nil || *usage.Cached != 4 || usage.CacheWrite != nil {
 		t.Fatalf("mesures cumulatives mal fusionnées : %+v", usage)
@@ -123,14 +128,58 @@ func TestReadStreamTypedBlocksAndZeroUsage(t *testing.T) {
 	valid := chatChunk(`{"content":[{"type":"thinking","thinking":"cache"},{"type":"text","text":"A"},{"type":"text","text":"B"}]}`, "") +
 		chatChunk(`{"content":null}`, "stop") +
 		sse(`{"choices":[],"usage":{"prompt_tokens":0,"completion_tokens":0}}`) + sse(`[DONE]`)
-	var out strings.Builder
-	usage, err := ReadStream(t.Context(), strings.NewReader(valid), &out, nil)
-	if err != nil || out.String() != "AB" || usage.Input == nil || *usage.Input != 0 || usage.Output == nil || *usage.Output != 0 || usage.Cached != nil {
-		t.Fatalf("blocs ou zéro mesuré : %q, %+v, %v", out.String(), usage, err)
+	var out, reasoning strings.Builder
+	ctx := agent.ObserveReasoning(t.Context(), func(fragment string) error {
+		reasoning.WriteString(fragment)
+		return nil
+	})
+	usage, err := ReadStream(ctx, strings.NewReader(valid), &out, nil)
+	if err != nil || out.String() != "AB" || reasoning.String() != "cache" ||
+		usage.Input == nil || *usage.Input != 0 || usage.Output == nil || *usage.Output != 0 || usage.Cached != nil {
+		t.Fatalf("blocs, réflexion %q ou zéro mesuré : %q, %+v, %v", reasoning.String(), out.String(), usage, err)
 	}
 	absent, err := ReadStream(t.Context(), strings.NewReader(chatChunk(`{"content":"ok"}`, "stop")+sse(`[DONE]`)), io.Discard, nil)
 	if err != nil || absent.Input != nil || absent.Output != nil {
 		t.Fatalf("absence de statistiques : %+v, %v", absent, err)
+	}
+}
+
+func TestReadStreamReasoningOrderAndOpaqueBlocks(t *testing.T) {
+	stream := chatChunk(`{"reasoning_content":"Z","content":[{"type":"thinking","thinking":"A"},{"type":"text","text":"1"},{"type":"redacted_thinking","data":"opaque"},{"type":"thinking","thinking":"B"},{"type":"text","text":"2"}]}`, "") +
+		chatChunk(`{"content":""}`, "stop") + sse(`[DONE]`)
+	var out, reasoning, trace strings.Builder
+	ctx := agent.ObserveReasoning(t.Context(), func(fragment string) error {
+		reasoning.WriteString(fragment)
+		return nil
+	})
+	_, err := ReadStream(ctx, strings.NewReader(stream), &out, func(format string, args ...any) { fmt.Fprintf(&trace, format, args...) })
+	if err != nil || out.String() != "12" || reasoning.String() != "ZAB" {
+		t.Fatalf("texte %q, réflexion %q, erreur %v", out.String(), reasoning.String(), err)
+	}
+	if strings.Contains(trace.String()+out.String(), "opaque") {
+		t.Fatalf("bloc opaque exposé : trace %q, sortie %q", trace.String(), out.String())
+	}
+}
+
+func TestReadStreamReasoningOnlyAndWriteFailure(t *testing.T) {
+	only := chatChunk(`{"reasoning_content":"seul"}`, "") + chatChunk(`{}`, "stop") + sse(`[DONE]`)
+	var out, reasoning strings.Builder
+	ctx := agent.ObserveReasoning(t.Context(), func(fragment string) error {
+		reasoning.WriteString(fragment)
+		return nil
+	})
+	_, err := ReadStream(ctx, strings.NewReader(only), &out, nil)
+	if !errors.Is(err, ErrIncomplete) || out.Len() != 0 || reasoning.String() != "seul" {
+		t.Fatalf("tour de réflexion seule : texte %q, réflexion %q, erreur %v", out.String(), reasoning.String(), err)
+	}
+
+	writeErr := errors.New("affichage impossible")
+	stream := chatChunk(`{"reasoning_content":"pensee"}`, "") + chatChunk(`{"content":"visible"}`, "stop") + sse(`[DONE]`)
+	out.Reset()
+	ctx = agent.ObserveReasoning(t.Context(), func(string) error { return writeErr })
+	_, err = ReadStream(ctx, strings.NewReader(stream), &out, nil)
+	if !errors.Is(err, writeErr) || out.Len() != 0 {
+		t.Fatalf("erreur d’écriture de la réflexion : %q, %v", out.String(), err)
 	}
 }
 

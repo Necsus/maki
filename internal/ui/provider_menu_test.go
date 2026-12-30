@@ -3,63 +3,49 @@ package ui
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-func TestProviderMenuProbesOnlyLocalProviders(t *testing.T) {
+func TestProviderMenuChecksSettingsEntries(t *testing.T) {
+	setTestSettings(t, `{"openai":"ignored","ollama":"ignored","omlx":"omlx-key","ollama-cloud":"cloud-key","copilot-client-id":"client-id","opencode":"oc-key","opencode-go":""}`)
 	m := selectionTestTUI(t, "ollama", &modelBackend{})
-	var checked []string
-	m.actions.CheckLocal = func(_ context.Context, name string) bool {
-		checked = append(checked, name)
-		return name == "omlx"
-	}
-	cmd := submitModelTest(m, "/provider")
-	if len(checked) != 0 {
-		t.Fatal("probes should not block the UI thread")
-	}
-	batch := cmd().(tea.BatchMsg)
-	if len(batch) != 2 || strings.Contains(m.selectionView(), "✓") {
-		t.Fatal("only Ollama and oMLX should be probed")
-	}
-	for _, probe := range batch {
-		m.Update(probe())
-	}
-	if !slices.Equal(checked, []string{"ollama", "omlx"}) {
-		t.Fatalf("probes: %v", checked)
+	if cmd := submitModelTest(m, "/provider"); cmd != nil {
+		t.Fatal("opening the provider menu must not contact any provider")
 	}
 	view := m.selectionView()
-	if !strings.Contains(view, "oMLX ✓") || strings.Count(view, "✓") != 1 ||
-		strings.Contains(view, "Local inference") || strings.Contains(view, "ChatGPT subscription") {
-		t.Fatal(view)
+	for _, want := range []string{
+		"\n  OpenAI\n", "❯ Ollama\n", "  Ollama Cloud ✓", "  oMLX ✓",
+		"  GitHub Copilot ✓", "  OpenCode (pay as you go) ✓", "  OpenCode Go\n",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("%q absent :\n%s", want, view)
+		}
+	}
+	if count := strings.Count(view, "✓"); count != 4 {
+		t.Fatalf("%d coches au lieu de 4 :\n%s", count, view)
 	}
 	m.styles.green = tint("32")
 	if !strings.Contains(m.selectionView(), "oMLX \x1b[32m✓\x1b[0m") {
-		t.Fatal("the check mark should be green when color is enabled")
+		t.Fatal("la coche doit rester verte quand la couleur est active")
 	}
 }
 
-func TestLateProviderProbeDoesNotAffectReopenedMenu(t *testing.T) {
+func TestProviderMenuInvalidSettingsHasNoCheck(t *testing.T) {
+	setTestSettings(t, `{"omlx":`)
 	m := selectionTestTUI(t, "ollama", &modelBackend{})
-	var first context.Context
-	m.actions.CheckLocal = func(ctx context.Context, name string) bool {
-		first = ctx
-		return name == "ollama"
+	if cmd := submitModelTest(m, "/provider"); cmd != nil {
+		t.Fatal("un fichier invalide ne doit pas déclencher de sonde")
 	}
-	batch := submitModelTest(m, "/provider")().(tea.BatchMsg)
-	late := batch[0]()
-	key(m, tea.KeyEsc)
-	submitModelTest(m, "/provider")
-	m.Update(late)
-	if first.Err() == nil || strings.Contains(m.selectionView(), "✓") {
-		t.Fatal("closing a menu must cancel probes and ignore late results")
+	if view := m.selectionView(); strings.Contains(view, "✓") || !strings.Contains(view, "Select a provider") {
+		t.Fatalf("coche inattendue avec des réglages invalides :\n%s", view)
 	}
 }
 
 func TestOpenAIAvailabilityRequiresExplicitAccess(t *testing.T) {
+	setTestSettings(t, `{}`)
 	m := selectionTestTUI(t, "ollama", &modelBackend{})
 	remote := &modelBackend{models: []string{"remote model"}}
 	var connections int
@@ -72,8 +58,8 @@ func TestOpenAIAvailabilityRequiresExplicitAccess(t *testing.T) {
 	}
 	submitModelTest(m, "/provider")
 	key(m, tea.KeyUp)
-	if view := m.selectionView(); connections != 0 || strings.Contains(view, "OpenAI ✓") || !strings.Contains(view, "Enter Check access") {
-		t.Fatalf("expected an access hint without contacting OpenAI: %q", view)
+	if view := m.selectionView(); connections != 0 || strings.Contains(view, "OpenAI ✓") || !strings.Contains(view, "Enter Select") {
+		t.Fatalf("expected the standard hint without contacting OpenAI: %q", view)
 	}
 	cmd := key(m, tea.KeyEnter)
 	if cmd == nil || m.selection.step != selectModel || !strings.Contains(m.selectionView(), "Loading models") {
@@ -90,7 +76,7 @@ func TestOpenAIAvailabilityRequiresExplicitAccess(t *testing.T) {
 	key(m, tea.KeyEsc) // Do not change the active provider.
 	submitModelTest(m, "/provider")
 	key(m, tea.KeyUp)
-	if view := m.selectionView(); connections != 1 || !strings.Contains(view, "OpenAI ✓") || !strings.Contains(view, "Enter Select") || m.session.Provider != "ollama" || len(remote.requests) != 0 {
+	if view := m.selectionView(); connections != 1 || strings.Contains(view, "OpenAI ✓") || !strings.Contains(view, "Enter Select") || m.session.Provider != "ollama" || len(remote.requests) != 0 {
 		t.Fatalf("expected verified access without a provider change or generation: %q", view)
 	}
 	finishSelection(t, m, key(m, tea.KeyEnter))
@@ -105,6 +91,7 @@ func TestProviderMenuHelpOpensOfficialDocsOnDemand(t *testing.T) {
 		{"omlx", "https://github.com/jundot/omlx"},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
+			setTestSettings(t, `{}`)
 			m := selectionTestTUI(t, tc.provider, &modelBackend{})
 			var opened string
 			m.actions.OpenHelp = func(_ context.Context, url string) error {
@@ -158,6 +145,7 @@ func TestChatGPTLogoutRequiresConfirmationAndPreservesContext(t *testing.T) {
 		{"partial", errors.New("local access removed; remote revocation not confirmed")},
 	} {
 		t.Run(outcome.name, func(t *testing.T) {
+			setTestSettings(t, `{}`)
 			backend := &modelBackend{models: []string{"first"}}
 			m := selectionTestTUI(t, "openai", backend)
 			finishModelTurn(t, m, "Q1")
@@ -191,7 +179,7 @@ func TestChatGPTLogoutRequiresConfirmationAndPreservesContext(t *testing.T) {
 				key(m, tea.KeyEsc)
 			}
 			if logouts != 1 || strings.Contains(m.selectionView(), "✓") || m.conversation != before {
-				t.Fatal("sign-out should clear the check mark but not the conversation")
+				t.Fatal("sign-out must not add a settings check or touch the conversation")
 			}
 			key(m, tea.KeyEsc)
 			submitModelTest(m, "Q2")

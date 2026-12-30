@@ -76,12 +76,13 @@ func NewShellTool(name string, executor ShellExecutor, unavailable string) Tool 
 		Unavailable: unavailable,
 		ToolDefinition: ToolDefinition{
 			Name:        name,
-			Description: "Run alone in a fresh non-interactive " + name + " in the launch directory. Returns the last 2000 lines or 50 KiB of combined stdout/stderr.",
+			Description: "Run in a fresh non-interactive " + name + " in the launch directory. Returns the last 2000 lines or 50 KiB of combined stdout/stderr.",
 			Parameters: map[string]ToolParameter{
 				"command": {Type: "string", Description: "Nonempty command."},
 				"timeout": {Type: "integer", Minimum: &minTimeout, Maximum: &maxTimeout, DefaultInt: &defaultTimeout, Description: "Seconds."},
 			},
 		},
+		preflight: validateShellArgs,
 		Run: func(ctx context.Context, args map[string]any, authorize ToolAuthorize) (string, error) {
 			if unavailable != "" {
 				return "", errShellUnavailable
@@ -91,13 +92,22 @@ func NewShellTool(name string, executor ShellExecutor, unavailable string) Tool 
 	}
 }
 
-func runShellTool(ctx context.Context, name string, executor ShellExecutor, args map[string]any, authorize ToolAuthorize) (string, error) {
+func validateShellArgs(args map[string]any) error {
 	command, _ := args["command"].(string)
 	timeout, _ := args["timeout"].(int)
 	if strings.TrimSpace(command) == "" || len(command) > maxShellCommandBytes || !utf8.ValidString(command) ||
 		strings.ContainsRune(command, 0) || timeout < 1 || timeout > maxShellTimeoutSec {
-		return "", errShellInvalidCommand
+		return errShellInvalidCommand
 	}
+	return nil
+}
+
+func runShellTool(ctx context.Context, name string, executor ShellExecutor, args map[string]any, authorize ToolAuthorize) (string, error) {
+	if err := validateShellArgs(args); err != nil {
+		return "", err
+	}
+	command, _ := args["command"].(string)
+	timeout, _ := args["timeout"].(int)
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -113,6 +123,9 @@ func runShellTool(ctx context.Context, name string, executor ShellExecutor, args
 			event.Output = shellPreview(dir)
 		}
 		return formatShellModelOutput("Launch directory (no shell started).", ShellResult{Output: dir}), nil
+	}
+	if out, handled, err := runDirectShellCommand(ctx, name, dir, command); handled {
+		return out, err
 	}
 	scope := ToolScope{Tool: name, Path: dir, Command: command, TimeoutSec: timeout}
 	const warning = "Runs with your privileges, including network and file access outside the project. Output goes to the model."
@@ -148,6 +161,7 @@ func executeShell(ctx context.Context, name string, executor ShellExecutor, comm
 	if event, ok := ctx.Value(toolExecutionKey{}).(*ToolExecution); ok {
 		event.Output = formatShellTracePreview(r)
 		event.CommandFailed = r.Outcome != ShellCompleted || r.ExitCode != 0 || r.StopUncertain
+		event.ResultTruncated = r.Truncated
 	}
 	if r.StopUncertain {
 		return "", errShellStopUncertain

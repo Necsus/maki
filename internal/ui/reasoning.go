@@ -16,7 +16,7 @@ type statusNoticeExpired struct{ now time.Time }
 
 func (m *tui) showStatusNotice(text string) tea.Cmd {
 	m.statusNotice = text
-	m.statusNoticeUntil = time.Now().Add(statusNoticeDuration)
+	m.statusNoticeUntil = m.currentTime().Add(statusNoticeDuration)
 	return tea.Tick(statusNoticeDuration, func(now time.Time) tea.Msg { return statusNoticeExpired{now} })
 }
 

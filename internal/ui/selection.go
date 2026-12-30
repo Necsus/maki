@@ -12,6 +12,7 @@ import (
 
 	"github.com/necsus/maki/internal/agent"
 	"github.com/necsus/maki/internal/provider"
+	"github.com/necsus/maki/internal/settings"
 )
 
 type Catalog struct {
@@ -58,8 +59,7 @@ type selection struct {
 	logoutFocused bool
 	problem       string
 	task          *selectionTask
-	stopProbes    context.CancelFunc
-	available     map[string]bool
+	configured    map[string]string
 }
 
 type selectionTask struct {
@@ -82,9 +82,14 @@ func (m *tui) preferredChoice() modelChoice {
 }
 
 func (m *tui) chooseProvider() tea.Cmd {
+	keys, err := settings.ReadKeys(settings.File())
+	if err != nil {
+		keys = nil
+	}
 	m.selection = &selection{step: selectProvider,
-		cursor: max(0, slices.Index(providerChoices, m.preferredChoice().Provider))}
-	return m.probeLocalProviders()
+		cursor:     max(0, slices.Index(providerChoices, m.preferredChoice().Provider)),
+		configured: keys}
+	return nil
 }
 
 func (m *tui) chooseModel(name string, explicit bool) tea.Cmd {
@@ -169,7 +174,6 @@ func (m *tui) ensureCatalogKey(s *selection) error {
 }
 
 func (m *tui) chooseProviderEntry(provider string) tea.Cmd {
-	m.selection.cancelProbes()
 	return m.chooseModel(provider, true)
 }
 
@@ -294,14 +298,6 @@ func (m *tui) receiveSelection(result selectionResult) tea.Cmd {
 			m.openAI = openAIUnchecked
 		}
 	}
-	if s.provider == "copilot" {
-		switch {
-		case result.err != nil && !errors.Is(result.err, agent.ErrModelUnavailable):
-			m.copilotVerified = false
-		case result.err == nil && (result.catalog != nil || result.agent != nil):
-			m.copilotVerified = result.agent != nil || len(result.catalog.models) != 0
-		}
-	}
 	if result.err != nil {
 		if errors.Is(result.err, provider.ErrKeyRejected) && s.step == selectModel && s.explicit && m.keyPolicy(s.provider).Mode != provider.KeyNone {
 			m.promptForProviderKey(statusText(withoutKey(result.err.Error(), s.apiKey)))
@@ -348,9 +344,6 @@ func (m *tui) selectionFailed(err error) tea.Cmd {
 		}
 		if missing {
 			s.catalog.models = slices.DeleteFunc(slices.Clone(s.catalog.models), func(id string) bool { return id == s.chosen })
-			if s.provider == "copilot" && len(s.catalog.models) == 0 {
-				m.copilotVerified = false
-			}
 			m.showModels(s.catalog)
 		}
 	}
@@ -417,7 +410,6 @@ func (m *tui) applySelection(a *agent.Agent) {
 
 func (m *tui) leaveSelection() tea.Cmd {
 	s := m.selection
-	s.cancelProbes()
 	if s.task != nil {
 		s.task.cancel()
 	}
@@ -438,7 +430,6 @@ func (m *tui) selectionKey(key tea.KeyMsg) tea.Cmd {
 	s := m.selection
 	switch key.Type {
 	case tea.KeyCtrlC:
-		s.cancelProbes()
 		if s.task != nil {
 			s.task.cancel()
 		}

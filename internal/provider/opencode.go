@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider/cachemeta"
 	"github.com/necsus/maki/internal/provider/responses"
 	"github.com/necsus/maki/internal/version"
 )
@@ -89,6 +90,7 @@ func (p *openCode) request(ctx context.Context, method, path string, body []byte
 		}
 	}
 	if method == http.MethodPost && path == openCodeResponses {
+		cachemeta.Responses(ctx, body)
 		agent.InferenceDispatched(ctx)
 	}
 	response, err := p.client.Do(req)

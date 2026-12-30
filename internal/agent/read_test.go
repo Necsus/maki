@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -13,12 +14,16 @@ func TestReadArguments(t *testing.T) {
 	if parseReadArguments(good) != (ReadRequest{Path: "docs/fichier fictif.txt", Start: 1, End: 200}) {
 		t.Fatal("arguments valides refusés")
 	}
+	absPath := "/tmp/main.go"
+	if runtime.GOOS == "windows" {
+		absPath = "C:/tmp/main.go"
+	}
 	for raw, want := range map[string]ReadRequest{
 		`{"path":"test.md"}`:                  {Path: "test.md", Start: 1, End: 200},
 		`{"path":"a/b/c.txt","start_line":2}`: {Path: "a/b/c.txt", Start: 2, End: 201},
 		`{"path":"test.md","line_count":3}`:   {Path: "test.md", Start: 1, End: 3},
 		`{"path":"Makefile"}`:                 {Path: "Makefile", Start: 1, End: 200},
-		`{"path":"/tmp/main.go"}`:             {Path: "/tmp/main.go", Start: 1, End: 200},
+		`{"path":"` + absPath + `"}`:          {Path: absPath, Start: 1, End: 200},
 	} {
 		if got := parseReadArguments(raw); got != want {
 			t.Errorf("%s : plage %+v, attendu %+v", raw, got, want)

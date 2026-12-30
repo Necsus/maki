@@ -166,8 +166,13 @@ func assertCloudHistoricalUsage(t *testing.T, m *tui) {
 		t.Fatal(m.footer())
 	}
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, "Estimated context: —") || !strings.Contains(m.inspection, "user:\nQ1") ||
-		!strings.Contains(m.inspection, "assistant:\nR locale") {
+	if strings.Contains(m.inspection, "Estimated") || strings.Contains(m.inspection, "Input:") ||
+		!strings.Contains(m.inspection, "user:\nQ1") || !strings.Contains(m.inspection, "assistant:\nR locale") {
+		t.Fatal(m.inspection)
+	}
+	key(m, tea.KeyEsc)
+	submitModelTest(m, "/stats")
+	if !strings.Contains(m.inspection, "Current occupancy: —") {
 		t.Fatal(m.inspection)
 	}
 	key(m, tea.KeyEsc)
@@ -186,7 +191,7 @@ func TestOllamaCloudAndLocalOffersRemainDistinct(t *testing.T) {
 
 	submitModelTest(m, "/provider")
 	if view := m.selectionView(); !strings.Contains(view, "❯ Ollama\n") || strings.Contains(view, "❯ Ollama Cloud") ||
-		!strings.Contains(view, "  Ollama Cloud") || strings.Contains(view, "Ollama Cloud ✓") || strings.Contains(view, "Sign out") {
+		!strings.Contains(view, "  Ollama Cloud ✓") || strings.Contains(view, "Sign out") {
 		t.Fatal(view)
 	}
 	if tr.cloudTags != 0 || tr.localTags != 0 || len(contacts) != 0 {

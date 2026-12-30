@@ -66,11 +66,7 @@ func (m *tui) selectionView() string {
 	case s.step == selectProvider:
 		header[0] = "Select a provider"
 		choices = providerChoices
-		name := providerChoices[s.cursor]
-		if (name == "openai" || name == "copilot") && !m.providerAvailable(name) {
-			hint = "↑↓ Navigate   Enter Check access   Esc Cancel"
-		}
-		if m.canLogout(name) {
+		if m.canLogout(providerChoices[s.cursor]) {
 			hint += "   Ctrl+D Sign out"
 		}
 	case s.task != nil:
@@ -243,7 +239,7 @@ func (m *tui) selectionRow(id string, highlighted bool) string {
 	}
 	if m.selection.step == selectProvider {
 		label := (SessionInfo{Provider: id}).providerLabel()
-		if m.providerAvailable(id) {
+		if m.providerConfigured(id) {
 			label += " " + m.styles.green.paint("✓")
 		}
 		return prefix + label

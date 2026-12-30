@@ -19,6 +19,29 @@ import (
 	"github.com/necsus/maki/internal/agent"
 )
 
+func setTestSettings(t *testing.T, content string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := filepath.Join(home, ".maki")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setTestNoColor(t *testing.T, disabled bool) {
+	t.Helper()
+	content := `{}`
+	if disabled {
+		content = `{"no_color":true}`
+	}
+	setTestSettings(t, content)
+}
+
 func TestTUIMode(t *testing.T) {
 	if !useTUI(true, true, false) || useTUI(false, true, false) || useTUI(true, false, false) || useTUI(true, true, true) {
 		t.Fatal("le mode TUI exige deux terminaux interactifs sans traces partagées")
@@ -31,9 +54,14 @@ func TestTUIMode(t *testing.T) {
 	if interactiveDevice(f) {
 		t.Fatal("le périphérique nul ne doit pas activer la TUI")
 	}
-	t.Setenv("NO_COLOR", "")
+	setTestNoColor(t, true)
 	if colorsEnabled(true) || !useTUI(true, true, false) {
-		t.Fatal("NO_COLOR doit désactiver les couleurs sans désactiver l’éditeur")
+		t.Fatal("no_color doit désactiver les couleurs sans désactiver l’éditeur")
+	}
+	setTestNoColor(t, false)
+	t.Setenv("NO_COLOR", "1")
+	if !colorsEnabled(true) {
+		t.Fatal("NO_COLOR dans l’environnement ne doit plus désactiver les couleurs")
 	}
 	t.Setenv("TERM", "dumb")
 	if newTerminalText(os.Stdout, "vert").interactive {
@@ -499,8 +527,37 @@ func TestTUIQuestions(t *testing.T) {
 		}
 		want = append(want, agent.Message{Role: "assistant", Content: "réponse"})
 	}
-	if got := transcript(m); !strings.Contains(got, "      un  deux\n    trois") || !strings.Contains(got, "\n    suite\n") || strings.Count(got, "\n  réponse") != 2 {
+	if got := transcript(m); !strings.Contains(got, "  ▌   un  deux\n  ▌ trois") || !strings.Contains(got, "\n  ▌ suite\n") || strings.Count(got, "\n  réponse") != 2 {
 		t.Fatalf("échanges sans couleur : %q", got)
+	}
+}
+
+func TestTUIQuestionGutterNoColorOnly(t *testing.T) {
+	m := newTUI(t.Context(), nil, SessionInfo{Provider: "local", Model: "test"}, false)
+	m.resize(16, 30)
+	x := &exchange{question: "un\n\ndeux trois quatre"}
+	x.answer.WriteString("réponse")
+	notice := &exchange{question: "avis local", local: true}
+	m.exchanges = []*exchange{x, notice}
+	m.reflow()
+	m.viewport.GotoBottom()
+	got := transcript(m)
+	if !strings.Contains(got, "  ▌ un\n  ▌\n  ▌ deux\n  ▌ trois\n  ▌ quatre") {
+		t.Fatalf("gouttière de question absente ou mal repliée : %q", got)
+	}
+	if !strings.Contains(got, "  réponse") || !strings.Contains(got, "    avis\n    local") || strings.Contains(got, "▌ avis") || strings.Contains(got, "▌ local") {
+		t.Fatalf("réponse ou message local marqué par erreur : %q", got)
+	}
+	m.styles.question = tint("44")
+	m.reflow()
+	if strings.Contains(transcript(m), "▌") {
+		t.Fatalf("gouttière présente en mode couleur : %q", transcript(m))
+	}
+	m.styles.question = ""
+	m.resize(4, 30)
+	m.reflow()
+	if strings.Contains(transcript(m), "▌") {
+		t.Fatalf("gouttière présente sans place suffisante : %q", transcript(m))
 	}
 }
 

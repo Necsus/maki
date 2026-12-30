@@ -32,6 +32,9 @@ func grepFiles(ctx context.Context, root readRoot, start, pattern, exception str
 		return "", err
 	}
 	walk.result.incomplete = walk.result.incomplete || incomplete
+	if walk.result.incomplete {
+		markToolResultTruncated(ctx)
+	}
 	return walk.result.output(), nil
 }
 

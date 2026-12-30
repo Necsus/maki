@@ -111,16 +111,26 @@ func TestOllamaCloudConversation(t *testing.T) {
 	}
 	finishModelTurn(t, m, "Q1")
 	submitModelTest(m, "/context")
-	if !strings.Contains(m.inspection, "Input: 8   Output: 2") ||
-		!strings.Contains(m.inspection, "Estimated context: 10   Window: —   Usage: —\nEstimated remaining: —") {
+	if !strings.Contains(m.inspection, "Q1") || strings.Contains(m.inspection, "Input:") || strings.Contains(m.inspection, "Estimated") {
 		t.Fatal(m.inspection)
 	}
+	submitModelTest(m, "/stats")
+	if !strings.Contains(m.inspection, "Input: 8   Output: 2") ||
+		!strings.Contains(m.inspection, "Current occupancy: 10 tokens · Window: — · Usage: — · Estimated remaining: —") {
+		t.Fatal(m.inspection)
+	}
+	key(m, tea.KeyEsc)
 	finishModelTurn(t, m, "sans mesures")
 	submitModelTest(m, "/context")
 	if !strings.Contains(m.inspection, "sans mesures") ||
-		!strings.Contains(m.inspection, "Estimated context: —   Window: —   Usage: —\nEstimated remaining: —") {
+		strings.Contains(m.inspection, "Estimated") || strings.Contains(m.inspection, "Input:") {
 		t.Fatal(m.inspection)
 	}
+	submitModelTest(m, "/stats")
+	if !strings.Contains(m.inspection, "Current occupancy: — · Window: — · Usage: — · Estimated remaining: —") {
+		t.Fatal(m.inspection)
+	}
+	key(m, tea.KeyEsc)
 	finishModelTurn(t, m, "coupure")
 	if !strings.Contains(m.current().notice, "Partial response") {
 		t.Fatal(m.current().notice)

@@ -210,8 +210,14 @@ func (a *Agent) Ask(ctx context.Context, current *Conversation, question string,
 
 // AskWithTools sépare les interactions locales du texte produit par le modèle.
 // Une écriture traitée peut rendre un contexte à conserver en plus d’une erreur de relance.
-func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, question string, out io.Writer, selection *ToolSelection, hooks ToolHooks) (*Conversation, error) {
+func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, question string, out io.Writer, selection *ToolSelection, hooks ToolHooks) (next *Conversation, err error) {
+	report := &TurnReport{}
+	defer func() {
+		finalizeTurnReport(ctx, report, err)
+		notifyTurn(ctx, *report)
+	}()
 	if err := a.prepare(ctx); err != nil {
+		report.setFailure(failureProvider)
 		return nil, err
 	}
 	var prompt Prompt
@@ -221,16 +227,12 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 		prompt.SessionID = current.session()
 	} else {
 		offered = selection.offered(a)
-		prompt = historyPrompt(current, definitions(offered))
+		prompt = current.NextPrompt(definitions(offered))
 		out = io.MultiWriter(out, &answer)
 	}
 	prompt.Messages = append(prompt.Messages, Message{Role: "user", Content: question})
-	if hooks.Reasoning != ReasoningDefault {
-		if caps := a.capabilities.Load(); caps != nil && slices.Contains(caps.ReasoningEfforts, hooks.Reasoning) {
-			prompt.Reasoning = hooks.Reasoning
-		}
-	}
-	usage, beforeTools, err := a.generateTurn(ctx, &prompt, offered, selection.all(), hooks, out, &answer)
+	a.applyReasoning(&prompt, hooks.Reasoning)
+	usage, beforeTools, err := a.generateTurn(ctx, &prompt, offered, selection.all(), hooks, out, &answer, report)
 	if err != nil {
 		return current.afterUnansweredMutation(prompt, beforeTools), err
 	}
@@ -267,6 +269,17 @@ func (a *Agent) AskWithTools(ctx context.Context, current *Conversation, questio
 	}, nil
 }
 
+// applyReasoning valide le niveau comme AskWithTools : sans capacité connue
+// ou hors des niveaux établis, la requête reste au réglage par défaut.
+func (a *Agent) applyReasoning(prompt *Prompt, reasoning ReasoningEffort) {
+	if reasoning == ReasoningDefault {
+		return
+	}
+	if caps := a.capabilities.Load(); caps != nil && slices.Contains(caps.ReasoningEfforts, reasoning) {
+		prompt.Reasoning = reasoning
+	}
+}
+
 func (c *Conversation) afterUnansweredMutation(prompt Prompt, beforeTools []ToolUsage) *Conversation {
 	if c == nil || len(beforeTools) == 0 || !beforeTools[len(beforeTools)-1].mutation {
 		return nil
@@ -275,6 +288,15 @@ func (c *Conversation) afterUnansweredMutation(prompt Prompt, beforeTools []Tool
 		Files: c.Files, Messages: prompt.Messages, UsageBeforeTools: beforeTools,
 		hasToolData: true, hasSummary: c.hasSummary, sessionID: prompt.SessionID,
 	}
+}
+
+// NextPrompt retourne le prompt structuré que Maki enverrait pour le prochain
+// tour de cette conversation, avant toute sérialisation propre à un protocole.
+func (c *Conversation) NextPrompt(tools []ToolDefinition) Prompt {
+	if c == nil {
+		return Prompt{Instructions: InstructionFiles{}.prefix()}
+	}
+	return historyPrompt(c, tools)
 }
 
 func historyPrompt(current *Conversation, tools []ToolDefinition) Prompt {

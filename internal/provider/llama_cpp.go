@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/necsus/maki/internal/agent"
+	"github.com/necsus/maki/internal/provider/cachemeta"
 	"github.com/necsus/maki/internal/provider/chatcompletions"
 )
 
@@ -90,6 +91,7 @@ func (c *llamaCpp) request(ctx context.Context, method, path string, body []byte
 	}
 	generation := method == http.MethodPost && path == llamaCppChat
 	if generation {
+		cachemeta.ChatCompletions(ctx, body)
 		agent.InferenceDispatched(ctx)
 	}
 	response, err := c.client.Do(req)

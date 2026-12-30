@@ -83,9 +83,84 @@ func TestMalformedSettingsFileIsNotOverwritten(t *testing.T) {
 	}
 }
 
+func TestNoColorSetting(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "absent", "settings.json")
+	if disabled, err := NoColor(missing); err != nil || disabled {
+		t.Fatalf("fichier absent : %t, %v", disabled, err)
+	}
+	for _, tc := range []struct {
+		content  string
+		disabled bool
+	}{
+		{`{}`, false},
+		{`{"no_color":false}`, false},
+		{`{"no_color":true}`, true},
+		{`{"opencode":"clé","no_color":true}`, true},
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		if err := os.WriteFile(path, []byte(tc.content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		disabled, err := NoColor(path)
+		if err != nil || disabled != tc.disabled {
+			t.Fatalf("%s : %t, %v", tc.content, disabled, err)
+		}
+	}
+	for _, invalid := range []string{`{"no_color":"true"}`, `{"no_color":null}`, `{"no_color":1}`, `{"no_color":{}}`} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := NoColor(path); err == nil || !strings.Contains(err.Error(), path) {
+			t.Fatalf("%q accepté : %v", invalid, err)
+		}
+	}
+}
+
+func TestReadKeysExcludesNoColor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"opencode":"clé","no_color":true,"copilot-client-id":"id","omlx":""}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := ReadKeys(path)
+	if err != nil || len(keys) != 3 || keys["opencode"] != "clé" || keys["copilot-client-id"] != "id" || keys["omlx"] != "" {
+		t.Fatalf("entrées lues : %+v, %v", keys, err)
+	}
+	if _, ok := keys["no_color"]; ok {
+		t.Fatal("no_color ne doit pas être exposé comme une clé")
+	}
+	missing := filepath.Join(t.TempDir(), "absent", "settings.json")
+	if keys, err := ReadKeys(missing); err != nil || len(keys) != 0 {
+		t.Fatalf("fichier absent : %+v, %v", keys, err)
+	}
+}
+
+func TestSaveKeyPreservesNoColor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".maki", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"no_color":true,"opencode":"ancienne"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveKey(path, "omlx", "nouvelle"); err != nil {
+		t.Fatal(err)
+	}
+	if disabled, err := NoColor(path); err != nil || !disabled {
+		t.Fatalf("no_color perdu : %t, %v", disabled, err)
+	}
+	if key, err := ReadKey(path, "opencode"); err != nil || key != "ancienne" {
+		t.Fatalf("clé existante : %q, %v", key, err)
+	}
+	if err := SaveKey(path, "no_color", "clé"); err == nil {
+		t.Fatal("no_color accepté comme clé de fournisseur")
+	}
+}
+
 func TestInvalidSettingsShapeRejected(t *testing.T) {
 	for _, invalid := range []string{
 		``, `null`, `[]`, `{} {}`, `{"opencode":null}`, `{"opencode":42}`, `{"opencode":{}}`,
+		`{"no_color":"true"}`, `{"no_color":null}`, `{"no_color":1}`, `{"no_color":{}}`,
 	} {
 		path := filepath.Join(t.TempDir(), "settings.json")
 		if err := os.WriteFile(path, []byte(invalid), 0600); err != nil {

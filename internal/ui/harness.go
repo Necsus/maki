@@ -35,6 +35,7 @@ type makiSnapshot struct {
 	historyRows      int
 	inspection       string
 	inspectedContext []contextBlock
+	inspectedStats   *statsSnapshot
 	input            inputHistory
 }
 
@@ -169,6 +170,7 @@ func (m *tui) activateAntigravity(session acpSession) {
 		historyRows:      m.historyRows,
 		inspection:       m.inspection,
 		inspectedContext: m.inspectedContext,
+		inspectedStats:   m.inspectedStats,
 		input:            m.input,
 	}
 	m.harness = harnessAntigravity
@@ -177,7 +179,7 @@ func (m *tui) activateAntigravity(session acpSession) {
 	m.acpModel = nil
 	m.exchanges = nil
 	m.history, m.historyRows = "", 0
-	m.inspection, m.inspectedContext = "", nil
+	m.inspection, m.inspectedContext, m.inspectedStats = "", nil, nil
 	m.input = inputHistory{}
 	m.commands = commandMenu{}
 	m.editor.Reset()
@@ -198,12 +200,13 @@ func (m *tui) returnToMaki() {
 		m.historyRows = m.makiSaved.historyRows
 		m.inspection = m.makiSaved.inspection
 		m.inspectedContext = m.makiSaved.inspectedContext
+		m.inspectedStats = m.makiSaved.inspectedStats
 		m.input = m.makiSaved.input
 		m.makiSaved = nil
 	} else {
 		m.exchanges = nil
 		m.history, m.historyRows = "", 0
-		m.inspection, m.inspectedContext = "", nil
+		m.inspection, m.inspectedContext, m.inspectedStats = "", nil, nil
 		m.input = inputHistory{}
 	}
 	m.commands = commandMenu{}
@@ -388,7 +391,7 @@ func makiOnlyCommand(question string) (string, bool) {
 		return "", false
 	}
 	switch words[0] {
-	case "/provider", "/context", "/tools", "/permissions", "/yolo",
+	case "/provider", "/context", "/stats", "/tools", "/permissions", "/yolo",
 		"/clear", "/compact", "/cost", "/autocompact", "/update":
 		return words[0], true
 	default:
