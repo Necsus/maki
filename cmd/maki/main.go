@@ -41,6 +41,7 @@ func parseOptions(args []string) (options, error) {
 	flags.StringVar(&s.Profile, "account", "", "")
 	flags.BoolVar(&opt.logout, "logout", false, "")
 	flags.BoolVar(&opt.debug, "debug", false, "")
+	flags.BoolVar(&s.Record, "record", false, "")
 	tools := flags.String("tools", "", "")
 	if err := flags.Parse(args); err != nil {
 		return opt, err
@@ -75,7 +76,7 @@ func parseOptions(args []string) (options, error) {
 	if opt.logout && s.Provider != "openai" && s.Provider != "copilot" {
 		return opt, errors.New("-logout requires -provider openai or copilot")
 	}
-	if opt.logout && s.Model != "" || flags.NArg() != 0 {
+	if opt.logout && s.Model != "" || opt.logout && s.Record || flags.NArg() != 0 {
 		return opt, errors.New("incompatible or unexpected arguments")
 	}
 	if s.Profile == "" {
@@ -87,7 +88,7 @@ func parseOptions(args []string) (options, error) {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "Usage: maki [-provider ollama|omlx|ollama-cloud|openai|copilot|opencode|opencode-go|llama-cpp] [-model NAME] [-account PROFILE] [-tools NAME,...] [-debug]")
+	fmt.Fprintln(w, "Usage: maki [-provider ollama|omlx|ollama-cloud|openai|copilot|opencode|opencode-go|llama-cpp] [-model NAME] [-account PROFILE] [-tools NAME,...] [-record] [-debug]")
 	fmt.Fprintln(w, "        maki -provider openai -logout [-account PROFILE]")
 	fmt.Fprintln(w, "        maki -provider copilot -logout")
 	fmt.Fprintln(w, "        In full-screen mode, -provider alone opens the catalog, including ollama-cloud, opencode (pay as you go) and opencode-go (subscription).")
@@ -99,6 +100,7 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "        Maki answers pwd (and Get-Location on PowerShell) directly without launching a shell or asking for approval.")
 	fmt.Fprintln(w, "        Use /yolo in full-screen mode to toggle YOLO (auto-approves shell and external paths; use only in an isolated environment without secrets). Normal is the default.")
 	fmt.Fprintln(w, "        -tools replaces the selection; -tools= starts with none. Use /tools to check availability or change the selection.")
+	fmt.Fprintln(w, "        In full-screen mode, -record saves the conversation under a stable ID in ~/.maki/sessions as a plain-text journal. Memory only by default; use /session to inspect it.")
 	fmt.Fprintln(w, "        With Ollama Cloud, OpenCode, OpenCode Go, Copilot, or llama.cpp, -model '?' lists models without running inference.")
 	fmt.Fprintln(w, "        maki --version")
 	fmt.Fprintln(w, "        maki update [--check|--rollback]")
@@ -168,6 +170,9 @@ func run(opt options) error {
 	}
 	actions := providerActions(client, opt.session.Profile, trace)
 	if opt.session.Model == "?" && (opt.session.Provider == "ollama-cloud" || opt.session.Provider == "opencode" || opt.session.Provider == "opencode-go" || opt.session.Provider == "llama-cpp") {
+		if opt.session.Record {
+			return ui.ErrRecordRequiresFullScreen
+		}
 		return listProviderModels(ctx, actions, opt.session.Provider, os.Stdout)
 	}
 	return ui.Run(ctx, opt.session, opt.debug, actions)

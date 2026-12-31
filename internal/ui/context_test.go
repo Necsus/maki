@@ -122,7 +122,8 @@ func checkContextTUI(t *testing.T, session SessionInfo) {
 		t.Fatalf("reprise : %#v, %q", p.inputs[5], m.footer())
 	}
 	send("/clear")
-	if len(m.conversation.Messages) != 0 || m.turn != nil || len(m.exchanges) != 0 || strings.Contains(transcript(m), "Q1") ||
+	if len(m.conversation.Messages) != 0 || m.turn != nil || len(m.exchanges) != 1 || !m.exchanges[0].local ||
+		!strings.Contains(transcript(m), "Memory only") || strings.Contains(transcript(m), "Q1") ||
 		m.conversation.Estimate != nil || !strings.HasSuffix(m.footer(), emptyStats) {
 		t.Fatal("réinitialisation incorrecte")
 	}
@@ -205,7 +206,7 @@ func TestCommandColors(t *testing.T) {
 	if err := out.runText(t.Context(), a, strings.NewReader("/context\n/clear\nQ1\n"), true); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{lavender + "Maki instructions:", "No messages in memory.\x1b[0m\nMe: ", lavender + "Context cleared.\x1b[0m\nMe: ", "\x1b[32mAgent: "} {
+	for _, want := range []string{lavender + "Maki instructions:", "No messages in memory.\x1b[0m\nMe: ", lavender + "Context cleared. This session is not recorded; nothing can be resumed from disk.\x1b[0m\nMe: ", "\x1b[32mAgent: "} {
 		if !strings.Contains(output.String(), want) {
 			t.Fatalf("sortie texte : %q", output.String())
 		}

@@ -22,6 +22,7 @@ type turn struct {
 	fragments   chan fragmentMsg
 	compact     bool
 	costStarted bool // Lu et modifié uniquement par la boucle TUI.
+	meta        turnMeta
 	// Ces compteurs ne sont lus que par la goroutine du tour.
 	reasoningBytes int
 	reasoningFull  bool
@@ -40,9 +41,9 @@ type inferencePost struct {
 	encoded   *agent.EncodedRequest
 }
 
-func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string, compact bool, tools *agent.ToolSelection, mode agent.ToolMode, reasoning agent.ReasoningEffort) *turn {
+func startTurn(ctx context.Context, a *agent.Agent, current *agent.Conversation, question string, compact bool, tools *agent.ToolSelection, mode agent.ToolMode, reasoning agent.ReasoningEffort, meta turnMeta) *turn {
 	ctx, cancel := context.WithCancel(ctx)
-	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan fragmentMsg), compact: compact}
+	t := &turn{ctx: ctx, cancel: cancel, fragments: make(chan fragmentMsg), compact: compact, meta: meta}
 	go func() {
 		ctx := agent.ObserveEncodedRequest(ctx, t.observeEncoded)
 		ctx = agent.ObserveInferences(ctx, t.observeInference)
@@ -203,6 +204,7 @@ func (m *tui) receive(msg fragmentMsg) tea.Cmd {
 }
 
 func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
+	previous := m.conversation
 	for _, post := range t.unposted {
 		m.addInference(t, post.inference, post.encoded)
 	}
@@ -251,6 +253,10 @@ func (m *tui) finishTurn(t *turn, x *exchange) tea.Cmd {
 			m.cache.restart("compaction")
 			x.notice = m.styles.gray.paint(compactDone)
 		}
+	}
+	success := t.ctx.Err() == nil && err == nil && t.result != nil && m.conversation == t.result
+	if recordErr := m.recordCompletion(t, previous, success); recordErr != nil {
+		x.appendNotice(m.styles.red.paint("Session not saved: " + statusText(recordErr.Error())))
 	}
 	if mutationProcessed && t.tool.Mutation.Preview != "" && (err != nil || t.ctx.Err() != nil) {
 		x.appendNotice(m.styles.gray.paint("The change remains on disk. No automatic retry or rollback."))

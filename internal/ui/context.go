@@ -40,7 +40,7 @@ func contextCommand(c *agent.Conversation, text string, tools []agent.ToolDefini
 		files := c.Files
 		*c = *agent.NewConversation()
 		c.Files = files
-		return "Context cleared."
+		return "Context cleared. This session is not recorded; nothing can be resumed from disk."
 	case "/context":
 		return contextText(contextBlocks(c, tools))
 	default:

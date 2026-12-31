@@ -10,6 +10,7 @@
 | [`internal/agent`](internal/agent) | Prépare le contexte, sélectionne et exécute les outils autorisés, puis conserve les tours réussis et les statuts des écritures déjà traitées. |
 | [`internal/provider`](internal/provider) | Vérifie les modèles et adapte les requêtes et les flux des fournisseurs. |
 | [`internal/pricing`](internal/pricing) | Décode les tarifs et embarque les équivalents API pour `/cost`. |
+| [`internal/session`](internal/session) | Écrit et valide les journaux de session JSONL, les verrous exclusifs et le rattachement local. |
 | [`internal/ui`](internal/ui) | Gère le mode texte et l’interface plein écran avec Bubble Tea, Bubbles et Lip Gloss. |
 | [`internal/version`](internal/version) | Identifie le binaire et compare les versions stables. |
 | [`internal/update`](internal/update) | Vérifie les releases, installe une version signée et restaure le binaire précédent. |

@@ -392,7 +392,7 @@ func makiOnlyCommand(question string) (string, bool) {
 	}
 	switch words[0] {
 	case "/provider", "/context", "/stats", "/tools", "/permissions", "/yolo",
-		"/clear", "/compact", "/cost", "/autocompact", "/update":
+		"/clear", "/compact", "/cost", "/session", "/autocompact", "/update":
 		return words[0], true
 	default:
 		return "", false

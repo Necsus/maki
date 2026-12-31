@@ -99,6 +99,8 @@ func (c *Conversation) session() string {
 
 func (c *Conversation) HasToolData() bool { return c.hasToolData }
 
+func (c *Conversation) HasSummary() bool { return c != nil && c.hasSummary }
+
 func (c *Conversation) LastToolResultCount() int { return countToolResults(c.UsageBeforeTools) }
 
 type windowProvider interface {

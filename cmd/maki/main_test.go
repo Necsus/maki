@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -36,6 +38,8 @@ func TestParseOptions(t *testing.T) {
 		{"Ollama Cloud", []string{"-provider", "ollama-cloud", "-model", "?"}, options{session: ui.SessionInfo{Provider: "ollama-cloud", Model: "?", Profile: "default"}}},
 		{"default Ollama", []string{"-model", "test"}, options{session: ui.SessionInfo{Provider: "ollama", Model: "test", Profile: "default"}}},
 		{"logout", []string{"-provider", "openai", "-logout"}, options{session: ui.SessionInfo{Provider: "openai", Profile: "default"}, logout: true}},
+		{"record", []string{"-record"}, options{session: ui.SessionInfo{Profile: "default", Record: true}}},
+		{"record with provider", []string{"-provider", "omlx", "-model", "m", "-record"}, options{session: ui.SessionInfo{Provider: "omlx", Model: "m", Profile: "default", Record: true}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := parseOptions(tc.args)
@@ -45,7 +49,7 @@ func TestParseOptions(t *testing.T) {
 			}
 		})
 	}
-	for _, args := range [][]string{{"-provider", "bad"}, {"-provider", "copilot", "-model", "m", "-account", "work"}, {"-provider", "copilot", "-logout", "-model", "m"}, {"-provider="}, {"-account", "work"}, {"-logout"}, {"-provider", "openai", "-logout", "-model", "test"}, {"positional"}, {"-unknown"}} {
+	for _, args := range [][]string{{"-provider", "bad"}, {"-provider", "copilot", "-model", "m", "-account", "work"}, {"-provider", "copilot", "-logout", "-model", "m"}, {"-provider="}, {"-account", "work"}, {"-logout"}, {"-provider", "openai", "-logout", "-model", "test"}, {"-provider", "openai", "-logout", "-record"}, {"positional"}, {"-unknown"}} {
 		if _, err := parseOptions(args); err == nil {
 			t.Errorf("unexpectedly accepted %q", args)
 		}
@@ -287,5 +291,18 @@ func TestCatalogOperationsHaveSeparateDeadlines(t *testing.T) {
 	}
 	if _, err := a.Ask(t.Context(), &agent.Conversation{}, "essai", io.Discard); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("premier envoi : %v", err)
+	}
+}
+
+func TestRecordRefusedWhenListingModels(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	err := run(options{session: ui.SessionInfo{Provider: "opencode", Model: "?", Profile: "default", Record: true}})
+	if !errors.Is(err, ui.ErrRecordRequiresFullScreen) {
+		t.Fatalf("liste de modèles avec -record : %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(home, ".maki", "sessions")); !os.IsNotExist(statErr) {
+		t.Fatalf("répertoire créé malgré le refus : %v", statErr)
 	}
 }

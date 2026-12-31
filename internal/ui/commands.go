@@ -22,6 +22,7 @@ var localCommands = [...]localCommand{
 	{"/clear", "Clear the conversation"},
 	{"/compact", "Summarize conversation context"},
 	{"/cost", "Inspect estimated session cost"},
+	{"/session", "Inspect session recording"},
 	{"/autocompact", "Toggle automatic context compaction"},
 	{"/update", "Check for updates"},
 	{"/quit", "Exit Maki"},

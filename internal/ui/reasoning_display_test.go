@@ -113,7 +113,7 @@ func TestTUIReasoningBlockSeparateAndPersistent(t *testing.T) {
 		t.Fatalf("réflexion exportée : %v\n%s", err, exported)
 	}
 	submitModelTest(m, "/clear")
-	if len(m.exchanges) != 0 || strings.Contains(transcript(m), "PENSEE") {
+	if len(m.exchanges) != 1 || !m.exchanges[0].local || strings.Contains(transcript(m), "PENSEE") {
 		t.Fatalf("réflexion conservée après /clear : %q", transcript(m))
 	}
 }

@@ -184,8 +184,8 @@ func TestWelcomeConversation(t *testing.T) {
 	send("/clear")
 	fresh := newTUI(t.Context(), a, m.session, false)
 	fresh.resize(m.width, m.height)
-	if got := transcript(m); got != transcript(fresh) || !m.viewport.AtTop() || !m.editor.Focused() ||
-		m.editor.Value() != "" || m.history != "" || len(p.inputs) != 2 {
+	if got := transcript(m); !strings.Contains(got, welcomeLogo) || !strings.Contains(got, "Context cleared. Memory only") ||
+		!m.editor.Focused() || m.editor.Value() != "" || len(p.inputs) != 2 {
 		t.Fatalf("/clear ne revient pas à l’accueil sans requête : %q", got)
 	}
 }

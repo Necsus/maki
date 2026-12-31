@@ -22,6 +22,7 @@ type SessionInfo struct {
 	Model    string
 	Profile  string
 	Tools    *agent.ToolSelection
+	Record   bool
 }
 
 func (s SessionInfo) providerLabel() string {
@@ -80,12 +81,18 @@ func (s SessionInfo) WriteProfile(w io.Writer) error {
 
 var ErrModelRequired = errors.New("-model is required")
 
+// ErrRecordRequiresFullScreen refuse l’enregistrement hors plein écran interactif.
+var ErrRecordRequiresFullScreen = errors.New("-record requires full-screen interactive mode")
+
 func Run(ctx context.Context, session SessionInfo, debug bool, actions ProviderActions) error {
 	output := newTerminalText(os.Stdout, "\x1b[32m")
 	defer output.close()
 	buffered := debug && sameTerminal(os.Stdout, os.Stderr)
 	interactive := interactiveDevice(os.Stdin)
 	fullscreen := useTUI(interactive, output.interactive, buffered)
+	if session.Record && !fullscreen {
+		return ErrRecordRequiresFullScreen
+	}
 	if !interactive || !interactiveDevice(os.Stderr) {
 		// Ne jamais produire de code d’appareil si l’entrée ou stderr est redirigé.
 		actions.ConnectCopilot = nil

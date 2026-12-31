@@ -17,6 +17,7 @@ import (
 
 	"github.com/necsus/maki/internal/acp"
 	"github.com/necsus/maki/internal/agent"
+	journal "github.com/necsus/maki/internal/session"
 	"github.com/necsus/maki/internal/update"
 )
 
@@ -24,6 +25,7 @@ func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	m := newTUI(ctx, a, session, color)
+	defer m.closeRecording()
 	m.actions = actions
 	m.loadUserFiles()
 	// Resolve before replacing the running executable (notably /proc/self/exe).
@@ -45,6 +47,7 @@ func runTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	m.closeAntigravity()
 	m.updates.stop()
 	if err == nil && m.updates.restart {
+		m.closeRecording()
 		if pathErr != nil {
 			return pathErr
 		}
@@ -119,6 +122,9 @@ type tui struct {
 	saveChoice        func(modelChoice) error
 	commands          commandMenu
 	updates           updatePanel
+	recording         *journal.Writer
+	recordingErr      error
+	projectErr        error
 }
 
 func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool) *tui {
@@ -151,6 +157,7 @@ func newTUI(ctx context.Context, a *agent.Agent, session SessionInfo, color bool
 	m.editor.MaxWidth = 0
 	m.editor.Focus()
 	m.resize(80, 24)
+	m.initRecordedSession()
 	return m
 }
 
@@ -509,12 +516,39 @@ func (m *tui) submit() tea.Cmd {
 	case "/clear":
 		m.editor.Reset()
 		m.layout(false)
+		oldID := ""
+		if m.recording != nil {
+			oldID = m.recording.ID()
+		}
+		m.closeRecording()
 		contextCommand(m.conversation, question, nil)
 		m.stats.clear()
 		m.cache.restart("/clear")
 		m.exchanges = nil
 		m.history, m.inspection = "", ""
-		m.reflow()
+		if m.session.Record {
+			if err := m.startRecording(); err != nil {
+				m.recordingErr = err
+				note := "Context cleared."
+				if oldID != "" {
+					note += " Previous session " + oldID + " remains on disk and cannot be extended because no new session could be recorded."
+				} else {
+					note += " No previous session was recorded on disk."
+				}
+				note += " Session recording unavailable: " + statusText(err.Error())
+				m.addLocalNotice(note)
+			} else {
+				m.recordingErr = nil
+				if oldID == "" {
+					note := "Context cleared. No previous session was recorded on disk. New session: " + m.recording.ID() + "."
+					m.addLocalNotice(note)
+				} else {
+					m.addLocalNotice("Context cleared. Previous session " + oldID + " remains on disk. New session: " + m.recording.ID() + ".")
+				}
+			}
+		} else {
+			m.addLocalNotice("Context cleared. Memory only: this conversation is not saved and cannot be resumed from disk.")
+		}
 		return nil
 	case "/stats":
 		m.editor.Reset()
@@ -525,6 +559,11 @@ func (m *tui) submit() tea.Cmd {
 		m.editor.Reset()
 		m.layout(false)
 		m.inspect(m.cost.detail())
+		return nil
+	case "/session":
+		m.editor.Reset()
+		m.layout(false)
+		m.inspect(m.sessionDetail())
 		return nil
 	case "/compact":
 		m.requestCompact()
@@ -603,7 +642,8 @@ func (m *tui) startExchange(question string, compact bool) tea.Cmd {
 	if compact || wasInspecting || len(m.exchanges) == 1 {
 		m.viewport.GotoBottom()
 	}
-	m.turn = startTurn(m.ctx, m.agent, m.conversation, question, compact, m.session.offeredTools(), m.mode, m.reasoning)
+	meta := m.currentTurnMeta()
+	m.turn = startTurn(m.ctx, m.agent, m.conversation, question, compact, m.session.offeredTools(), m.mode, m.reasoning, meta)
 	return tea.Batch(m.activityTick(), m.turn.next)
 }
 

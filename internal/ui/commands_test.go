@@ -11,7 +11,7 @@ import (
 func TestCommandMenuCompletesWithoutExecuting(t *testing.T) {
 	backend := &modelBackend{models: []string{"first"}}
 	m := selectionTestTUI(t, "ollama", backend)
-	m.resize(80, 25)
+	m.resize(80, 26)
 	finishModelTurn(t, m, "Q1")
 	typeKeys(m, "/")
 	view := m.View()
