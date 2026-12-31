@@ -34,7 +34,7 @@ func (t *turn) approveTool(request agent.ToolConsent) agent.ToolDecision {
 }
 
 func (m *tui) receiveToolConsent(consent *toolConsent) {
-	consent.cursor = -1
+	consent.cursor = 0 // Allow once par défaut.
 	m.toolConsent = consent
 }
 
@@ -54,17 +54,14 @@ func (m *tui) toolConsentView() (string, bool) {
 	// Réserver au moins une ligne de conversation, le statut et le séparateur.
 	height := max(1, m.height-3)
 	width := m.width - 2*m.inset()
-	const hint = "↑↓ Choose   Enter Confirm   Esc Deny"
-	if width >= lipgloss.Width(hint) {
-		panel := m.consentPanel(width, hint)
-		if lipgloss.Height(panel) <= height && lipgloss.Width(panel) <= m.width {
-			return panel, true
-		}
+	panel := m.consentPanel(width)
+	if lipgloss.Height(panel) <= height && lipgloss.Width(panel) <= m.width {
+		return panel, true
 	}
 	return lipgloss.NewStyle().Width(m.width).MaxHeight(height).Render("Enlarge the window or press Esc to deny."), false
 }
 
-func (m *tui) consentPanel(width int, hint string) string {
+func (m *tui) consentPanel(width int) string {
 	var b strings.Builder
 	p := m.styles
 	request := m.toolConsent.request
@@ -73,9 +70,17 @@ func (m *tui) consentPanel(width int, hint string) string {
 	prefix := "\n" + indent
 	b.WriteString(indent)
 	b.WriteString(p.salmon.paint("Approval required"))
+	const labelWidth = 16
 	field := func(label, value string) {
-		line := traceLine{label: fmt.Sprintf("%-16s", label), detail: value, color: p.gray}
-		line.write(&b, prefix, width)
+		b.WriteString(prefix)
+		b.WriteString(p.gray.paint(fmt.Sprintf("%-*s", labelWidth, label)))
+		lines := strings.Split(ansi.Hardwrap(value, max(1, width-labelWidth), true), "\n")
+		b.WriteString(lines[0])
+		for _, part := range lines[1:] {
+			b.WriteString(prefix)
+			b.WriteString(strings.Repeat(" ", labelWidth))
+			b.WriteString(part)
+		}
 	}
 	if s.Tool != "" {
 		b.WriteString(p.gray.paint("  ·  Tool: "))
@@ -113,9 +118,10 @@ func (m *tui) consentPanel(width int, hint string) string {
 		b.WriteString(prefix)
 		b.WriteString(strings.ReplaceAll(ansi.Wrap(text, width, ""), "\n", prefix))
 	}
-	line(request.Warning)
-	line(p.gray.paint("Results stay in context after a provider change. /clear excludes them from future requests, not past ones."))
-	line(p.gray.paint("This approval applies to this call only."))
+	if request.Warning != "" {
+		line(request.Warning)
+	}
+	line(p.gray.paint("One call only."))
 	b.WriteByte('\n')
 	for i, action := range m.consentActions() {
 		b.WriteString(prefix)
@@ -127,8 +133,6 @@ func (m *tui) consentPanel(width int, hint string) string {
 			b.WriteString(row)
 		}
 	}
-	b.WriteString(prefix)
-	b.WriteString(p.gray.paint(hint))
 	return b.String()
 }
 

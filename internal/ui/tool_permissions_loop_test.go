@@ -109,7 +109,7 @@ func checkPendingToolConsent(t *testing.T, m *tui, tool string) {
 	t.Helper()
 	view := strings.Join(strings.Fields(m.View()), " ")
 	for _, want := range []string{"Tool: " + tool, `path="/`, "Target outside the launch directory",
-		`Ollama / "test"`, "Ctrl+Y", "Esc", "This approval applies to this call only.", "/clear"} {
+		`Ollama / "test"`, "Ctrl+Y", "Esc", "One call only."} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("%q absent du dialogue : %s", want, view)
 		}
@@ -117,12 +117,12 @@ func checkPendingToolConsent(t *testing.T, m *tui, tool string) {
 	if strings.Contains(view, "Ctrl+G") || strings.Contains(view, "Allow for this session") {
 		t.Fatalf("accord de session proposé : %s", view)
 	}
-	key(m, tea.KeyEnter)
 	key(m, tea.KeyCtrlG)
 	m.Update(tea.KeyMsg{Type: tea.KeyCtrlY, Paste: true})
 	m.resize(20, 3)
 	key(m, tea.KeyCtrlY)
 	m.resize(100, 25)
+	key(m, tea.KeyEnter)
 	if m.toolConsent == nil {
 		t.Fatal("une interaction implicite ou invisible a autorisé l’appel")
 	}

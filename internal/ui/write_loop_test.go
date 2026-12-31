@@ -26,7 +26,7 @@ func TestWriteApprovalIsOneShotAndRespectsExistingEntry(t *testing.T) {
 	submitModelTest(m, "Crée le fichier d’essai")
 	awaitToolConsent(t, m, "write")
 	view := strings.Join(strings.Fields(m.View()), " ")
-	for _, want := range []string{`operation "create"`, "7 bytes", `content="nouveau"`, "without overwriting", "Ctrl+Y", "This approval applies to this call only."} {
+	for _, want := range []string{`operation "create"`, "7 bytes", `content="nouveau"`, "without overwriting", "Ctrl+Y", "One call only."} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("dialogue incomplet : %q absent de %q", want, view)
 		}

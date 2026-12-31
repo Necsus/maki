@@ -60,17 +60,17 @@ func (m *tui) inset() int {
 func (m *tui) reflow() {
 	m.rows = nil
 	if m.inspection != "" {
-		if m.inspectedStats != nil {
+		var content string
+		switch {
+		case m.inspectedStats != nil:
 			m.inspection = m.inspectedStats.detailWidth(m.width)
-			m.viewport.SetContent(m.styles.statsView(m.inspection, m.width))
-		} else if m.inspectedContext != nil {
-			content, rows := m.styles.contextView(m.inspectedContext, m.width)
-			m.rows = rows
-			m.viewport.SetContent(content)
-		} else {
-			text := lipgloss.NewStyle().Width(m.width).Render(m.inspection)
-			m.viewport.SetContent(m.styles.command.paint(text))
+			content, m.rows = m.styles.statsPanelView(m.inspection, m.width)
+		case m.inspectedContext != nil:
+			content, m.rows = m.styles.contextView(m.inspectedContext, m.width)
+		default:
+			content, m.rows = m.styles.plainPanelView(m.inspection, m.width)
 		}
+		m.viewport.SetContent(content)
 		return
 	}
 	m.inspectedContext = nil

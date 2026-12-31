@@ -1,33 +1,43 @@
 package ui
 
-import (
-	"strings"
-
-	"github.com/charmbracelet/x/ansi"
-)
+import "strings"
 
 // statsView rend le bilan de detail() selon la palette. Le texte brut reste
 // celui de detail(), utilisé par les tests et les vues locales.
 func (p palette) statsView(detail string, width int) string {
+	view, _ := p.statsPanelView(detail, width)
+	return view
+}
+
+// statsPanelView rend /stats et associe chaque ligne affichée au texte de
+// detail() pour que la sélection copie le texte source, sans les barres ni
+// les coupures dues à la largeur du panneau.
+func (p palette) statsPanelView(detail string, width int) (string, textRows) {
 	if width < 1 {
 		width = 1
 	}
 	var out []string
-	wrap := func(text string, space int) []string {
-		wrapped := ansi.Wordwrap(text, max(1, space), "")
-		wrapped = ansi.Hardwrap(wrapped, max(1, space), true)
-		return strings.Split(wrapped, "\n")
-	}
+	var rows textRows
 	add := func(text string, color tint) {
-		for _, piece := range wrap(text, width) {
+		pieces := wrapPanelText(text, width)
+		for _, piece := range pieces {
 			out = append(out, color.paint(piece))
 		}
+		rows.wrapped(text, strings.Join(pieces, "\n"), 0, contextWrap)
+	}
+	addBody := func(body string, render func(string) string) {
+		pieces := wrapPanelText(body, width-2)
+		for _, piece := range pieces {
+			out = append(out, render(piece))
+		}
+		rows.wrapped(body, strings.Join(pieces, "\n"), 2, contextWrap)
 	}
 	section := ""
 	for _, line := range strings.Split(detail, "\n") {
 		switch {
 		case line == "":
 			out = append(out, "")
+			rows.wrapped("", "", 0, contextWrap)
 			section = ""
 		case line == "Stats · Esc to return":
 			section = ""
@@ -47,26 +57,27 @@ func (p palette) statsView(detail string, width int) string {
 		case line == "Last successful turn":
 			section = ""
 			out = append(out, p.rule.paint(strings.Repeat("─", width)))
+			rows = append(rows, textRow{})
 			add(line, p.command)
 		case line == "No turn recorded since startup." || line == "No successful turn since startup.":
 			section = ""
 			add(line, p.gray)
 		case strings.HasPrefix(line, "Inference "):
 			section = "usage"
-			for _, piece := range wrap(line, width) {
-				piece = strings.Replace(piece, "confirmed", p.green.paint("confirmed"), 1)
-				piece = strings.Replace(piece, "incomplete", p.yellow.paint("incomplete"), 1)
-				piece = strings.ReplaceAll(piece, "—", p.gray.paint("—"))
-				out = append(out, piece)
+			pieces := wrapPanelText(line, width)
+			for _, piece := range pieces {
+				styled := strings.Replace(piece, "confirmed", p.green.paint("confirmed"), 1)
+				styled = strings.Replace(styled, "incomplete", p.yellow.paint("incomplete"), 1)
+				styled = strings.ReplaceAll(styled, "—", p.gray.paint("—"))
+				out = append(out, styled)
 			}
+			rows.wrapped(line, strings.Join(pieces, "\n"), 0, contextWrap)
 		case strings.HasPrefix(line, "  "):
 			body := strings.TrimPrefix(line, "  ")
 			if section == "tool" {
 				prefix := p.command.paint("│") + " "
 				color := p.toolFieldTint(body)
-				for _, piece := range wrap(body, width-2) {
-					out = append(out, prefix+color.paint(piece))
-				}
+				addBody(body, func(piece string) string { return prefix + color.paint(piece) })
 				continue
 			}
 			if strings.HasPrefix(body, "Cells: first 4 hex") {
@@ -76,15 +87,11 @@ func (p palette) statsView(detail string, width int) string {
 				if body == "Provider cache counters (per inference)" {
 					section = ""
 				} else {
-					for _, piece := range wrap(body, width-2) {
-						out = append(out, "  "+p.cacheGridLine(piece))
-					}
+					addBody(body, func(piece string) string { return "  " + p.cacheGridLine(piece) })
 					continue
 				}
 			}
-			for _, piece := range wrap(body, width-2) {
-				out = append(out, "  "+p.gray.paint(piece))
-			}
+			addBody(body, func(piece string) string { return "  " + p.gray.paint(piece) })
 		case strings.HasPrefix(line, "Tool: "):
 			section = "tool"
 			add(line, p.command)
@@ -102,7 +109,7 @@ func (p palette) statsView(detail string, width int) string {
 			add(line, "")
 		}
 	}
-	return strings.Join(out, "\n")
+	return strings.Join(out, "\n"), rows
 }
 
 // cacheGridLine colore les empreintes de la grille : vert sans divergence,

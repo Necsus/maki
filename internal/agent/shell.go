@@ -128,7 +128,7 @@ func runShellTool(ctx context.Context, name string, executor ShellExecutor, args
 		return out, err
 	}
 	scope := ToolScope{Tool: name, Path: dir, Command: command, TimeoutSec: timeout}
-	const warning = "Runs with your privileges, including network and file access outside the project. Output goes to the model."
+	const warning = "Your privileges: network, files outside project. Output goes to the model."
 	if err := requireToolException(authorize, scope, warning, errShellNoApproval); err != nil {
 		return "", err
 	}

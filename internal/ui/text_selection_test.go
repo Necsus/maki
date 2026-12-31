@@ -372,3 +372,73 @@ func TestContextSelection(t *testing.T) {
 		t.Fatal("un seul Ctrl+C doit laisser /context ouvert")
 	}
 }
+
+func TestCopyStatsPanel(t *testing.T) {
+	d := func(value time.Duration) *time.Duration { return &value }
+	i := func(value int) *int { return &value }
+	report := &agent.TurnReport{Stop: agent.StopComplete, Steps: []agent.TurnStep{
+		{Inference: &agent.Inference{Confirmed: true, Duration: d(time.Second), FirstText: d(300 * time.Millisecond), Usage: agent.Usage{Input: i(1200), Output: i(80), Cached: i(600)}}},
+		{Tool: &agent.ToolRecord{Name: "read", Rule: agent.ToolRuleAutomatic, Outcome: agent.ToolOutcomeSucceeded,
+			Execution: d(3 * time.Millisecond), ResultBytes: 12, Delivery: agent.DeliveryConfirmed}},
+	}}
+	m := newTUI(t.Context(), nil, SessionInfo{}, false)
+	m.styles = palette{command: tint("35"), green: tint("32"), blue: tint("34"), yellow: tint("33"), red: tint("31"), gray: tint("90"), rule: tint("90")}
+	m.resize(32, 60)
+	var copied string
+	m.copyText = func(_ context.Context, text string) error {
+		copied = text
+		return nil
+	}
+	m.inspectStats(statsSnapshot{turns: sessionStats{attempt: report, success: report}})
+	if len(m.rows) != m.viewport.TotalLineCount() {
+		t.Fatalf("%d repères pour %d lignes", len(m.rows), m.viewport.TotalLineCount())
+	}
+	view := ansi.Strip(m.viewport.View())
+	start := strings.Index(view, "Last attempt")
+	end := strings.Index(view, "Stop: final answer")
+	if start < 0 || end < start {
+		t.Fatalf("passage absent : %q", view)
+	}
+	from := image.Pt(0, strings.Count(view[:start], "\n"))
+	to := image.Pt(31, strings.Count(view[:end], "\n"))
+	dragCopy(t, m, from, to)
+	want := "Last attempt\n" +
+		"Inference 1 · confirmed · duration 1000 ms · first text 300 ms · throughput 80.0 tokens/s\n" +
+		"Input: 1200   Output: 80\n" +
+		"Cached: 600   Cache rate: 50.0%   Uncached: 600\n" +
+		"Tool: read\n" +
+		"Rule: automatic\n" +
+		"Approval wait: — (not applicable)\n" +
+		"Execution: 3 ms\n" +
+		"Result: sent (12 bytes, confirmed)\n" +
+		"Stop: final answer"
+	if copied != want {
+		t.Fatalf("copie %q, attendu %q : %q", copied, want, view)
+	}
+}
+
+func TestCopyTextPanels(t *testing.T) {
+	for _, command := range []string{"/session", "/cost", "/tools", "/permissions"} {
+		t.Run(command, func(t *testing.T) {
+			m := newTUI(t.Context(), nil, SessionInfo{}, false)
+			m.styles = palette{command: tint("35")}
+			m.resize(24, 60)
+			var copied string
+			m.copyText = func(_ context.Context, text string) error {
+				copied = text
+				return nil
+			}
+			submitModelTest(m, command)
+			if m.inspection == "" {
+				t.Fatal("panneau vide")
+			}
+			if len(m.rows) != m.viewport.TotalLineCount() {
+				t.Fatalf("%d repères pour %d lignes", len(m.rows), m.viewport.TotalLineCount())
+			}
+			dragCopy(t, m, image.Pt(0, 0), image.Pt(23, len(m.rows)-1))
+			if copied != m.inspection {
+				t.Fatalf("copie %q, attendu %q", copied, m.inspection)
+			}
+		})
+	}
+}

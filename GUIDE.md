@@ -262,11 +262,11 @@ En plein écran, saisis ta question entre les deux traits. Le fournisseur et le 
 | `Entrée` | Envoyer la question. |
 | `Échap` | Interrompre la génération, quitter `/context` ou annuler une sélection. |
 | `Ctrl+S` | Dans la vue plein écran `/context`, [exporter le contenu du prochain envoi en JSON](#exporter-le-contexte-en-json). |
-| Clic-glisser sur macOS | Sélectionner le texte visible dans la conversation ou `/context`. Relâcher pour le copier. |
+| Clic-glisser sur macOS | Sélectionner le texte visible dans la conversation ou un panneau textuel (`/context`, `/stats`, `/session`, `/cost`, `/tools`, `/permissions`, etc.). Relâcher pour le copier. |
 | Molette, pavé tactile, `Page précédente` ou `Page suivante` | Faire défiler la conversation. |
 | `Ctrl+C` | Vider le brouillon. Une seconde pression à moins de 500 ms quitte Maki, même si le brouillon était vide ou si une génération est en cours. |
 
-Sur macOS, fais glisser la souris **sans `Maj`** pour limiter la sélection au panneau Maki, même sous Herdr. Le texte reste fixe pendant le geste. Au relâchement, Maki remplace le contenu du presse-papiers via `pbcopy`, sans `Cmd+C`. La copie conserve les retours à la ligne et l’indentation du texte, sans les coupures dues à la largeur du panneau ni les barres ajoutées par `/context`. Un clic simple ou un glissement limité à la marge ne copie rien. Si tu fais défiler le texte pendant le geste, la sélection est annulée.
+Sur macOS, fais glisser la souris **sans `Maj`** pour limiter la sélection au panneau Maki, même sous Herdr. Le texte reste fixe pendant le geste. Au relâchement, Maki remplace le contenu du presse-papiers via `pbcopy`, sans `Cmd+C`. La copie conserve les retours à la ligne et l’indentation propre au contenu, sans les coupures dues à la largeur du panneau ni les marges et barres ajoutées par `/context` ou `/stats`. Un clic simple ou un glissement limité à la marge ne copie rien. Si tu fais défiler le texte pendant le geste, la sélection est annulée.
 
 Le premier `Ctrl+C` ne touche ni au contexte ni aux questions déjà envoyées. Les écrans modaux gardent leurs propres raccourcis.
 
@@ -455,7 +455,7 @@ Dans le périmètre automatique, `grep` lit plusieurs fichiers et peut transmett
 - **Réponse automatique** : pour `pwd` avec les deux outils ou `Get-Location` avec PowerShell, Maki renvoie le chemin du dossier de lancement sans démarrer de processus ni demander d’accord. Le fil indique `automatic (no shell started)`. Le résultat contient le chemin seul, sans tableau PowerShell. Le nom, la casse et les espaces doivent correspondre exactement.
 - **Accord ponctuel** : toute autre commande valide, y compris `pwd -P`, `pwd; echo suite` ou `git status`, attend ton accord. Le panneau affiche la commande entière entre guillemets, le délai, le dossier de lancement, le motif et le destinataire. Les caractères de contrôle sont échappés : `\n` représente un saut de ligne. Maki exécute la commande originale, sans la réécrire.
 
-Choisis `Allow once` puis `Entrée`, ou utilise `Ctrl+Y`. Si les détails ne tiennent pas à l’écran, agrandis la fenêtre pour pouvoir confirmer. `Échap` refuse et arrête le tour sans exécuter la commande ni transmettre de résultat pour cet appel. Une commande identique redemande ton accord, même dans le même tour.
+`Allow once` est sélectionné par défaut : `Entrée` confirme, ou utilise `Ctrl+Y`. Si les détails ne tiennent pas à l’écran, agrandis la fenêtre pour pouvoir confirmer. `Échap` refuse et arrête le tour sans exécuter la commande ni transmettre de résultat pour cet appel. Une commande identique redemande ton accord, même dans le même tour.
 
 Une commande approuvée s’exécute **avec tes droits, sans confinement**. Le modèle reçoit sa sortie, même à distance. Le shell hérite de l’environnement et peut accéder au réseau, lire ou modifier des fichiers ignorés ou extérieurs au projet. Ni `.agentignore` ni la désactivation des outils de fichiers ne l’en empêchent. Tape `/tools disable bash` (ou `/tools disable powershell` sous Windows) pour empêcher de nouvelles exécutions. Les résultats déjà transmis restent dans `/context` après un changement de fournisseur ; `/clear` les retire des prochains envois sans annuler un envoi passé ni annuler les effets locaux de la commande.
 

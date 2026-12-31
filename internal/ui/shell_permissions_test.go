@@ -32,16 +32,20 @@ func TestShellConsentIsVisibleExactAndForOneCallOnly(t *testing.T) {
 			awaitToolConsent(t, m, name)
 			view := strings.Join(strings.Fields(m.View()), " ")
 			for _, want := range []string{"Tool: " + name, `Command "echo maki\necho \x1b[31m"`, "Timeout 120s", `Launch dir "/test/project"`,
-				"Reason Requires a local shell process.", `Recipient Ollama / "test"`, "your privileges", "network", "outside the project", "Output goes to the model."} {
+				"Reason Requires a local shell process.", `Recipient Ollama / "test"`, "Your privileges", "network", "outside project", "Output goes to the model.", "One call only."} {
 				if !strings.Contains(view, want) {
 					t.Fatalf("%q absent du panneau : %s", want, view)
 				}
 			}
-			key(m, tea.KeyEnter)
+			if !strings.Contains(m.View(), "❯ Allow once") {
+				t.Fatal("Allow once non sélectionné par défaut")
+			}
 			m.Update(tea.KeyMsg{Type: tea.KeyCtrlY, Paste: true})
+			key(m, tea.KeyCtrlG)
 			key(m, tea.KeyDown)
 			m.resize(40, 6)
 			key(m, tea.KeyCtrlY)
+			key(m, tea.KeyEnter)
 			m.resize(80, 24)
 			key(m, tea.KeyEnter)
 			if m.toolConsent == nil || launches != 0 || len(tr.requests) != 1 {

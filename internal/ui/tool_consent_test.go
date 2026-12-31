@@ -35,18 +35,19 @@ func TestToolConsentPanelAndNavigation(t *testing.T) {
 		keys  []tea.KeyType
 		want  agent.ToolDecision
 	}{
-		{"Allow once", []tea.KeyType{tea.KeyDown}, agent.ToolApproved},
-		{"Deny and stop this turn", []tea.KeyType{tea.KeyUp}, agent.ToolRefused},
+		{"Allow once", nil, agent.ToolApproved},
+		{"Deny and stop this turn", []tea.KeyType{tea.KeyDown}, agent.ToolRefused},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			m, decisions := pendingConsent(t)
 			m.styles = palette{salmon: "91", removed: "41", added: "42", command: "35"}
 			view := m.View()
 			if lipgloss.Height(view) != m.height || lipgloss.Width(view) != m.width ||
-				!strings.Contains(view, "Question en cours") || strings.Contains(view, "Brouillon masqué") || strings.Contains(view, "❯") {
+				!strings.Contains(view, "Question en cours") || strings.Contains(view, "Brouillon masqué") ||
+				!strings.Contains(view, "\x1b[35m❯ Allow once") {
 				t.Fatalf("panneau initial : %q", view)
 			}
-			for _, want := range []string{"\x1b[91mApproval required", "\x1b[41m  - old_text=\"avant\"", "\x1b[42m  + new_text=\"apr\\u00e8s\\n\"", "Target ignored by .agentignore.", "This approval applies to this call only."} {
+			for _, want := range []string{"\x1b[91mApproval required", "\x1b[41m  - old_text=\"avant\"", "\x1b[42m  + new_text=\"apr\\u00e8s\\n\"", "Target ignored by .agentignore.", "One call only."} {
 				if !strings.Contains(view, want) {
 					t.Fatalf("%q absent du panneau : %q", want, view)
 				}
@@ -54,7 +55,6 @@ func TestToolConsentPanelAndNavigation(t *testing.T) {
 			if strings.Contains(view, "Ctrl+G") || strings.Contains(view, "Allow for this session") {
 				t.Fatalf("option de session inattendue : %q", view)
 			}
-			key(m, tea.KeyEnter)
 			key(m, tea.KeyCtrlG)
 			m.Update(tea.KeyMsg{Type: tea.KeyDown, Paste: true})
 			for _, k := range tc.keys {
@@ -115,5 +115,39 @@ func TestToolConsentShowsIgnoreRuleReason(t *testing.T) {
 	key(m, tea.KeyEsc)
 	if len(decisions) != 1 || <-decisions != agent.ToolRefused {
 		t.Fatal("refus attendu")
+	}
+}
+
+func TestToolConsentWrapsFieldsUnderValueColumn(t *testing.T) {
+	m, _ := pendingConsent(t)
+	m.toolConsent.request.Scope = agent.ToolScope{
+		Tool:       "powershell",
+		Command:    `Get-ChildItem -Force | Select-Object Mode,Length,Name | Format-Table -AutoSize`,
+		Path:       `C:\travail`,
+		TimeoutSec: 120,
+	}
+	m.resize(50, 24)
+	panel, visible := m.toolConsentView()
+	if !visible {
+		t.Fatal("panneau tronqué")
+	}
+	lines := strings.Split(ansi.Strip(panel), "\n")
+	start, end := -1, -1
+	for i, line := range lines {
+		switch {
+		case strings.Contains(line, "Command"):
+			start = i
+		case strings.Contains(line, "Timeout"):
+			end = i
+		}
+	}
+	if start < 0 || end <= start+1 {
+		t.Fatalf("commande non repliée : %q", lines)
+	}
+	indent := strings.Repeat(" ", m.inset()+16)
+	for _, line := range lines[start+1 : end] {
+		if !strings.HasPrefix(line, indent) || strings.TrimSpace(line) == "" {
+			t.Fatalf("continuation mal alignée : %q", line)
+		}
 	}
 }

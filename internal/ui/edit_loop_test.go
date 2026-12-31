@@ -28,7 +28,7 @@ func TestEditPermissionOnlyOutsideAutomaticScope(t *testing.T) {
 		submitModelTest(m, "Applique le plan")
 		awaitToolConsent(t, m, "edit")
 		view := strings.Join(strings.Fields(m.View()), " ")
-		for _, want := range []string{`old_text="ancien"`, `new_text="nouveau"`, "edit shown above", "without a second confirmation", "Ctrl+Y", "This approval applies to this call only."} {
+		for _, want := range []string{`old_text="ancien"`, `new_text="nouveau"`, "edit shown above", "without a second confirmation", "Ctrl+Y", "One call only."} {
 			if !strings.Contains(view, want) {
 				t.Fatalf("dialogue d’édition incomplet : %q absent de %q", want, view)
 			}

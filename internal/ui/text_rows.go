@@ -23,6 +23,15 @@ func (rows *textRows) blank() {
 
 const displayedTab = "    " // largeur par défaut de Lip Gloss et de /context
 
+// wrapPanelText replie une ligne de panneau sans couper les mots lorsque
+// c’est possible. Le texte source reste distinct des lignes affichées.
+func wrapPanelText(text string, width int) []string {
+	width = max(1, width)
+	wrapped := ansi.Wordwrap(text, width, "")
+	wrapped = ansi.Hardwrap(wrapped, width, true)
+	return strings.Split(wrapped, "\n")
+}
+
 func (rows *textRows) add(left int, text, before string) {
 	row := textRow{left: left, before: before}
 	if strings.ContainsRune(text, '\t') {

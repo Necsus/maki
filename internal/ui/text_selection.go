@@ -40,10 +40,7 @@ func (m *tui) mouse(msg tea.MouseMsg) tea.Cmd {
 		m.viewport, _ = m.viewport.Update(msg)
 		return nil
 	}
-	if m.copyText == nil || m.copying || m.toolConsent != nil || m.compactConsent != noCompactConsent {
-		return nil
-	}
-	if len(m.inspectedContext) == 0 && (m.inspection != "" || len(m.exchanges) == 0) {
+	if m.copyText == nil || m.copying || m.toolConsent != nil || m.compactConsent != noCompactConsent || len(m.rows) == 0 {
 		return nil
 	}
 	point := image.Pt(msg.X, msg.Y)
