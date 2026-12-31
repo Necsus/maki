@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/necsus/maki/internal/settings"
 	"github.com/necsus/maki/internal/version"
 )
 
@@ -70,7 +71,13 @@ func releaseRedirect(req *http.Request, via []*http.Request) error {
 }
 
 func (c *Client) Automatic() bool {
-	return version.Stable(c.Current) && os.Getenv("MAKI_NO_UPDATE_CHECK") != "1"
+	if !version.Stable(c.Current) {
+		return false
+	}
+	// An unreadable or invalid settings file keeps automatic checks disabled:
+	// send no request when the opt-out cannot be verified.
+	disabled, err := settings.NoUpdateCheck(settings.File())
+	return err == nil && !disabled
 }
 
 func (c *Client) Check(ctx context.Context, automatic bool) (Release, error) {

@@ -12,7 +12,7 @@ import (
 )
 
 func TestBackgroundUpdateDoesNotBlockOrInterrupt(t *testing.T) {
-	t.Setenv("MAKI_NO_UPDATE_CHECK", "")
+	setTestSettings(t, `{}`)
 	m := newTUI(t.Context(), nil, SessionInfo{Provider: "ollama"}, false)
 	m.updates.client.Current = "v0.9.0"
 	if m.Init() == nil || m.updates.open {
@@ -25,7 +25,7 @@ func TestBackgroundUpdateDoesNotBlockOrInterrupt(t *testing.T) {
 	if m.editor.Value() != "draft" || strings.Contains(m.View(), "deadline") || m.updates.open {
 		t.Fatal(m.View())
 	}
-	t.Setenv("MAKI_NO_UPDATE_CHECK", "1")
+	setTestSettings(t, `{"no_update_check":true}`)
 	if m.Init() != nil || submitModelTest(m, "/update") == nil {
 		t.Fatal("manual checks must survive opt-out")
 	}
@@ -38,7 +38,7 @@ func TestBackgroundUpdateDoesNotBlockOrInterrupt(t *testing.T) {
 }
 
 func TestUpdateOfferAndRestart(t *testing.T) {
-	t.Setenv("MAKI_NO_UPDATE_CHECK", "")
+	setTestSettings(t, `{}`)
 	backend := &modelBackend{}
 	m := selectionTestTUI(t, "ollama", backend)
 	m.updates.client.Current = "v0.9.0"

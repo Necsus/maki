@@ -31,7 +31,7 @@ Maki est aussi un [projet d’apprentissage](CADRAGE.md) : chaque mécanisme du 
 
 Maki est disponible pour **macOS, Linux et Windows** sur x64 et ARM64. La [page de téléchargement](https://maki.necsus.dev/telecharger.html) décrit l’installation, avec ou sans script. Les [versions publiées](https://github.com/necsus/maki/releases) et leurs installateurs sont aussi disponibles sur GitHub. Le script d’installation crée aussi `~/.maki`, un `AGENTS.md` vide et un `settings.json` contenant `{}` s’ils n’existent pas (`%USERPROFILE%\.maki\` sous Windows), sans jamais écraser un fichier existant.
 
-Le binaire publié vérifie les mises à jour sur GitHub au démarrage en plein écran, même avec un modèle local. Pour éviter cette requête, définis `MAKI_NO_UPDATE_CHECK=1`. [Gérer les mises à jour](GUIDE.md#mises-à-jour).
+Le binaire publié vérifie les mises à jour sur GitHub au démarrage en plein écran, même avec un modèle local. Pour éviter cette requête, ajoute `"no_update_check":true` dans `~/.maki/settings.json`. [Gérer les mises à jour](GUIDE.md#mises-à-jour).
 
 ### Lancer depuis les sources
 

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,8 +20,25 @@ func response(body string) *http.Response {
 	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}
 }
 
+func setSettings(t *testing.T, content string) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if content == "" {
+		return
+	}
+	dir := filepath.Join(home, ".maki")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCheckFrequencyAndPrivacy(t *testing.T) {
-	t.Setenv("MAKI_NO_UPDATE_CHECK", "")
+	setSettings(t, `{}`)
 	calls := 0
 	tr := transport(func(req *http.Request) (*http.Response, error) {
 		calls++
@@ -43,7 +62,7 @@ func TestCheckFrequencyAndPrivacy(t *testing.T) {
 	c := New()
 	c.http.Transport = tr
 	_, _ = c.Check(t.Context(), true) // dev
-	t.Setenv("MAKI_NO_UPDATE_CHECK", "1")
+	setSettings(t, `{"no_update_check":true}`)
 	c.Current = "v0.9.0"
 	_, _ = c.Check(t.Context(), true)
 	if calls != 2 {
@@ -51,6 +70,14 @@ func TestCheckFrequencyAndPrivacy(t *testing.T) {
 	}
 	if _, err := c.Check(t.Context(), false); err != nil || calls != 3 {
 		t.Fatal("manual check suppressed", err)
+	}
+	setSettings(t, `{"no_update_check":false}`)
+	if _, err := c.Check(t.Context(), true); err != nil || calls != 4 {
+		t.Fatal("explicit false suppressed automatic check", err)
+	}
+	setSettings(t, `{"no_update_check":"true"}`)
+	if _, err := c.Check(t.Context(), true); err != nil || calls != 4 {
+		t.Fatal("malformed settings triggered automatic check", err)
 	}
 }
 
@@ -79,7 +106,7 @@ func TestCheckFailures(t *testing.T) {
 }
 
 func TestAutomaticDeadline(t *testing.T) {
-	t.Setenv("MAKI_NO_UPDATE_CHECK", "")
+	setSettings(t, `{}`)
 	c := New()
 	c.Current = "v0.1.0"
 	calls := 0

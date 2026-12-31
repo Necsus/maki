@@ -11,7 +11,14 @@ import (
 
 const maxSettingsBytes = 64 << 10
 
-const noColorKey = "no_color"
+const (
+	noColorKey       = "no_color"
+	noUpdateCheckKey = "no_update_check"
+)
+
+func isBoolSetting(name string) bool {
+	return name == noColorKey || name == noUpdateCheckKey
+}
 
 // Dir returns Maki's configuration directory, shared with state.json and AGENTS.md.
 func Dir() string {
@@ -49,7 +56,7 @@ func ReadKey(path, providerName string) (string, error) {
 	return key, nil
 }
 
-// ReadKeys returns the string entries of the settings file, excluding no_color.
+// ReadKeys returns the string entries of the settings file, excluding boolean settings.
 func ReadKeys(path string) (map[string]string, error) {
 	entries, err := read(path)
 	if err != nil {
@@ -57,7 +64,7 @@ func ReadKeys(path string) (map[string]string, error) {
 	}
 	keys := make(map[string]string, len(entries))
 	for name, value := range entries {
-		if name == noColorKey {
+		if isBoolSetting(name) {
 			continue
 		}
 		var key string
@@ -72,19 +79,29 @@ func ReadKeys(path string) (map[string]string, error) {
 // NoColor reports whether the settings file disables colors.
 // A missing file or entry means colors stay enabled.
 func NoColor(path string) (bool, error) {
+	return readBool(path, noColorKey)
+}
+
+// NoUpdateCheck reports whether the settings file disables automatic update checks.
+// A missing file or entry means automatic checks stay enabled.
+func NoUpdateCheck(path string) (bool, error) {
+	return readBool(path, noUpdateCheckKey)
+}
+
+func readBool(path, key string) (bool, error) {
 	entries, err := read(path)
 	if err != nil {
 		return false, err
 	}
-	value, ok := entries[noColorKey]
+	value, ok := entries[key]
 	if !ok {
 		return false, nil
 	}
-	var disabled bool
-	if err := json.Unmarshal(value, &disabled); err != nil {
+	var enabled bool
+	if err := json.Unmarshal(value, &enabled); err != nil {
 		return false, fmt.Errorf("%s: invalid settings file", path)
 	}
-	return disabled, nil
+	return enabled, nil
 }
 
 // SaveKey atomically replaces the file with the provider entry updated, preserving other entries.
@@ -93,8 +110,8 @@ func SaveKey(path, providerName, key string) error {
 	if path == "" {
 		return errors.New("configuration directory unavailable")
 	}
-	if providerName == noColorKey {
-		return fmt.Errorf("%s: %s is not a provider key", path, noColorKey)
+	if isBoolSetting(providerName) {
+		return fmt.Errorf("%s: %s is not a provider key", path, providerName)
 	}
 	entries, err := read(path)
 	if err != nil {
@@ -165,9 +182,9 @@ func read(path string) (map[string]json.RawMessage, error) {
 		if len(value) == 0 {
 			return nil, fmt.Errorf("%s: invalid settings file", path)
 		}
-		if name == noColorKey {
-			var disabled bool
-			if value[0] != 't' && value[0] != 'f' || json.Unmarshal(value, &disabled) != nil {
+		if isBoolSetting(name) {
+			var enabled bool
+			if value[0] != 't' && value[0] != 'f' || json.Unmarshal(value, &enabled) != nil {
 				return nil, fmt.Errorf("%s: invalid settings file", path)
 			}
 			continue
